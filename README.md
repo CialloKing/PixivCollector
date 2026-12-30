@@ -19,12 +19,13 @@
 | [下载与调度](docs/DOWNLOAD.md) | 如何筛选多页作品、跟踪订阅、重评热度和恢复中断 |
 | [存储与归档](docs/STORAGE.md) | 如何导入旧目录、保存原件、核实第三方候选并恢复图库 |
 | [账号与联网](docs/SECURITY.md) | 哪些数据可以迁移，哪些留在本机，来源和凭据如何隔离 |
+| [数据源核查](docs/SOURCES.md) | 各站入口、程序访问限制、候选证据及分发前待办 |
 | [版本路线](docs/ROADMAP.md) | v0.1.0 至 v1.0.0 各交付什么，如何打包、升级和回退 |
 | [验收标准](docs/ACCEPTANCE.md) | 如何验证功能、真实站点、数据完整性、兼容性和百万级性能 |
 
 ## 使用与发布边界
 
-PixivCollector 是独立第三方项目，与 pixiv 官方无隶属关系。Pixiv 为计划中的主要来源，Danbooru 和 Gelbooru 用于辅助查找失效作品的候选备份。原图与第三方取得的文件分别记录来源。
+PixivCollector 是独立第三方应用，由项目维护者开发和分发，与 pixiv 官方无隶属关系。Pixiv 为计划中的主要来源，Danbooru 和 Gelbooru 用于辅助查找失效作品的候选备份。原图与第三方取得的文件分别记录来源。
 
 项目名称按访谈结论保留。公开命名与程序自动收集作品涉及 [pixiv 指南](https://policies.pixiv.net/#brand)，尚需核实本项目适用的许可和接入范围。相关要求见[账号与联网边界](docs/SECURITY.md)。
 
