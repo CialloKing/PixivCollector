@@ -1,0 +1,40 @@
+QMainWindow, QDialog, QScrollArea, QWidget#canvas { background: @background; }
+QFrame[role="panel"], QFrame#header, QFrame#footer, QWidget#navigation { background: @panel; }
+QFrame#header { border-bottom: 1px solid @line; }
+QFrame#footer { border-top: 1px solid @line; }
+QSplitter::handle { background: @line; }
+QSplitter::handle:hover { background: #3478f6; }
+QLabel { color: @text; background: transparent; }
+QLabel[role="title"] { font-size: @titlepx; font-weight: 600; }
+QLabel[role="heading"] { font-size: @headingpx; font-weight: 600; }
+QLabel[role="muted"] { color: @secondary; }
+QLabel[role="note"], QLabel[role="group"] { color: @secondary; font-size: @smallpx; }
+QLabel[role="group"] { padding: 10px 10px 4px; font-weight: 600; }
+QLabel[role="count"] { background: @selected; color: @accent; border-radius: 8px; padding: 2px 8px; }
+QPushButton, QComboBox, QLineEdit {
+    color: @text;
+    background: @panel;
+    border: 1px solid @line;
+    border-radius: 7px;
+    min-height: @rowpx;
+    padding: 0 12px;
+}
+QLineEdit { color: @secondary; background: @background; border-color: transparent; }
+QComboBox QAbstractItemView { background: @panel; color: @text; selection-background-color: #3478f6; }
+QPushButton[role="icon"], QPushButton[role="flat"], QPushButton[role="nav"] {
+    background: transparent; border-color: transparent; padding: 0 8px;
+}
+QPushButton[role="nav"], QPushButton[role="selected"] { text-align: left; padding: 0 10px; }
+QPushButton:disabled { color: @secondary; }
+QPushButton[role="selected"], QPushButton[role="primary"] {
+    background: @selected; border-color: transparent; color: @accent; font-weight: 600;
+}
+QPushButton[role="primary"] { background: #3478f6; color: white; }
+QPushButton:hover:enabled, QComboBox:hover { background: @selected; color: @accent; }
+QPushButton:pressed:enabled { background: @line; }
+QPushButton:focus, QComboBox:focus { border: 1px solid #3478f6; }
+QScrollArea { border: none; }
+QScrollBar:vertical { background: @panel; width: 8px; }
+QScrollBar::handle:vertical { background: @line; border-radius: 4px; min-height: 32px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
