@@ -1,0 +1,5 @@
+find_package(Qt6 REQUIRED COMPONENTS Test)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+qt_add_executable(settings_test settings_test.cpp)
+target_link_libraries(settings_test PRIVATE collector_core Qt6::Test)
+add_test(NAME settings COMMAND settings_test -o -,txt)

@@ -10,9 +10,13 @@ endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg)
 qt_standard_project_setup()
+add_library(collector_core STATIC src/core/Settings.cpp)
+target_include_directories(collector_core PUBLIC src)
+target_link_libraries(collector_core PUBLIC Qt6::Core)
+
 qt_add_executable(PixivCollector WIN32 apps/desktop/main.cpp)
 target_compile_definitions(PixivCollector PRIVATE APP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(PixivCollector PRIVATE Qt6::Widgets Qt6::Svg)
+target_link_libraries(PixivCollector PRIVATE collector_core Qt6::Widgets Qt6::Svg)
 
 # vcpkg 根据导入表部署 DLL，Qt 运行时按名称加载的平台插件需单独复制。
 if(WIN32)
@@ -21,4 +25,9 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::QWindowsIntegrationPlugin>"
                 "$<TARGET_FILE_DIR:PixivCollector>/platforms"
         VERBATIM)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
 endif()
