@@ -1,0 +1,17 @@
+{
+  "name": "pixivcollector",
+  "version-semver": "0.1.0",
+  "builtin-baseline": "a4f7ce4b92eefd9be070cf555dcf761e6cb204f4",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [
+        "async-io", "concurrent", "dnslookup", "freetype", "harfbuzz", "jpeg",
+        "network", "opengl", "pcre2", "png", "sessionmanager", "testlib",
+        "thread", "widgets", "windeployqt"
+      ]
+    },
+    "qtsvg"
+  ]
+}

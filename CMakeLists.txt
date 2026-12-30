@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 4.2)
+project(PixivCollector VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(MSVC)
+    add_compile_options(/utf-8 /permissive- /W4 /MP)
+endif()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg)
+qt_standard_project_setup()
+qt_add_executable(PixivCollector WIN32 apps/desktop/main.cpp)
+target_compile_definitions(PixivCollector PRIVATE APP_VERSION="${PROJECT_VERSION}")
+target_link_libraries(PixivCollector PRIVATE Qt6::Widgets Qt6::Svg)
+
+# vcpkg 根据导入表部署 DLL，Qt 运行时按名称加载的平台插件需单独复制。
+if(WIN32)
+    add_custom_command(TARGET PixivCollector POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:PixivCollector>/platforms"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::QWindowsIntegrationPlugin>"
+                "$<TARGET_FILE_DIR:PixivCollector>/platforms"
+        VERBATIM)
+endif()
