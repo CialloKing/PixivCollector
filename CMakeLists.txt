@@ -14,18 +14,31 @@ add_library(collector_core STATIC src/core/Settings.cpp)
 target_include_directories(collector_core PUBLIC src)
 target_link_libraries(collector_core PUBLIC Qt6::Core)
 
+add_library(collector_desktop STATIC
+    apps/desktop/MainWindow.cpp
+    apps/desktop/Preferences.cpp
+    apps/desktop/Style.cpp)
+target_include_directories(collector_desktop PUBLIC apps/desktop)
+target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets PRIVATE Qt6::Svg)
+qt_add_resources(collector_desktop desktop_resources
+    PREFIX "/" BASE resources
+    FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg)
+
 qt_add_executable(PixivCollector WIN32 apps/desktop/main.cpp)
 target_compile_definitions(PixivCollector PRIVATE APP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(PixivCollector PRIVATE collector_core Qt6::Widgets Qt6::Svg)
+target_link_libraries(PixivCollector PRIVATE collector_desktop)
 
 # vcpkg 根据导入表部署 DLL，Qt 运行时按名称加载的平台插件需单独复制。
-if(WIN32)
-    add_custom_command(TARGET PixivCollector POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:PixivCollector>/platforms"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::QWindowsIntegrationPlugin>"
-                "$<TARGET_FILE_DIR:PixivCollector>/platforms"
-        VERBATIM)
-endif()
+function(deploy_platform target plugin)
+    if(WIN32)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/platforms"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::${plugin}>"
+                    "$<TARGET_FILE_DIR:${target}>/platforms"
+            VERBATIM)
+    endif()
+endfunction()
+deploy_platform(PixivCollector QWindowsIntegrationPlugin)
 
 include(CTest)
 if(BUILD_TESTING)

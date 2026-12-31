@@ -1,0 +1,144 @@
+#include "MainWindow.h"
+#include "Style.h"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSignalBlocker>
+
+void MainWindow::openSettings()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle("设置");
+    auto *column = new QVBoxLayout(&dialog);
+    column->setSizeConstraint(QLayout::SetFixedSize);
+    column->setContentsMargins(24, 20, 24, 20);
+    column->setSpacing(14);
+    column->addWidget(Style::label("外观", "heading"));
+    auto *form = new QFormLayout;
+    auto *theme = new QComboBox;
+    theme->setObjectName("theme");
+    theme->addItem("跟随系统", "system");
+    theme->addItem("浅色", "light");
+    theme->addItem("深色", "dark");
+    auto *density = new QComboBox;
+    density->setObjectName("density");
+    density->addItem("紧凑", "compact");
+    density->addItem("标准", "standard");
+    density->addItem("宽松", "relaxed");
+    auto *scale = new QComboBox;
+    scale->setObjectName("scale");
+    for (int i = 80; i <= 150; i += 10)
+    {
+        scale->addItem(QString::number(i) + "%", i);
+    }
+    form->addRow("主题", theme);
+    form->addRow("界面密度", density);
+    form->addRow("界面缩放", scale);
+    column->addLayout(form);
+
+    auto *actions = new QHBoxLayout;
+    auto *load = new QPushButton("导入外观");
+    auto *save = new QPushButton("导出外观");
+    auto *reset = new QPushButton("恢复默认外观");
+    reset->setObjectName("resetAppearance");
+    actions->addWidget(load);
+    actions->addWidget(save);
+    actions->addStretch();
+    actions->addWidget(reset);
+    column->addLayout(actions);
+    column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", "note"));
+    auto *about = Style::label("PixivCollector " + QApplication::applicationVersion()
+        + "  ·  独立第三方应用，由项目维护者开发和分发，与 pixiv 官方无隶属关系。", "note");
+    about->setWordWrap(true);
+    column->addWidget(about);
+
+    auto *buttons = new QHBoxLayout;
+    auto *cancel = new QPushButton("取消");
+    auto *accept = Style::button("保存", "", "primary");
+    accept->setObjectName("saveAppearance");
+    accept->setDefault(true);
+    buttons->addStretch();
+    buttons->addWidget(cancel);
+    buttons->addWidget(accept);
+    column->addLayout(buttons);
+
+    const auto previous = appearance_;
+    bool imported = false;
+    const auto select = [&](const Appearance &value)
+    {
+        const QSignalBlocker a(theme), b(density), c(scale);
+        theme->setCurrentIndex(theme->findData(value.theme));
+        density->setCurrentIndex(density->findData(value.density));
+        scale->setCurrentIndex(scale->findData(value.scale));
+    };
+    select(previous);
+    const auto preview = [&]()
+    {
+        Appearance value;
+        value.theme = theme->currentData().toString();
+        value.density = density->currentData().toString();
+        value.scale = scale->currentData().toInt();
+        applyAppearance(value);
+    };
+    connect(theme, &QComboBox::currentIndexChanged, &dialog, preview);
+    connect(density, &QComboBox::currentIndexChanged, &dialog, preview);
+    connect(scale, &QComboBox::currentIndexChanged, &dialog, preview);
+    connect(reset, &QPushButton::clicked, &dialog, [&]()
+    {
+        select(Appearance());
+        preview();
+    });
+    connect(load, &QPushButton::clicked, &dialog, [&]()
+    {
+        const auto path = QFileDialog::getOpenFileName(&dialog, "导入外观", QString(), "JSON (*.json)");
+        if (path.isEmpty())
+        {
+            return;
+        }
+        auto value = appearance_;
+        const auto error = Settings::importAppearance(path, value);
+        if (!error.isEmpty())
+        {
+            QMessageBox::warning(&dialog, "无法导入外观", error);
+            return;
+        }
+        imported = true;
+        select(value);
+        preview();
+    });
+    connect(save, &QPushButton::clicked, &dialog, [&]()
+    {
+        const auto path = QFileDialog::getSaveFileName(&dialog, "导出外观", "appearance.json", "JSON (*.json)");
+        if (!path.isEmpty())
+        {
+            const auto error = settings_.exportAppearance(path, appearance_);
+            if (!error.isEmpty())
+            {
+                QMessageBox::warning(&dialog, "无法导出外观", error);
+            }
+        }
+    });
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(accept, &QPushButton::clicked, &dialog, [&]()
+    {
+        const auto error = settings_.save(appearance_, layoutState(), imported);
+        if (error.isEmpty())
+        {
+            dialog.accept();
+        }
+        else
+        {
+            QMessageBox::warning(&dialog, "无法保存设置", error);
+        }
+    });
+    if (dialog.exec() != QDialog::Accepted)
+    {
+        applyAppearance(previous);
+    }
+}

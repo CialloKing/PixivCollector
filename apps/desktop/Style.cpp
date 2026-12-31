@@ -131,7 +131,7 @@ void Style::apply(QWidget *window, const Appearance &appearance)
             continue;
         }
         const auto role = button->property("role").toString();
-        const auto color = role == "selected" ? accent : role == "primary" ? "#ffffff" : secondary;
+        const auto color = role == "selected" || role == "primary" ? accent : secondary;
         const QString source = QString(R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
             <path fill="none" stroke="%1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="%2"/>
             </svg>)").arg(color, path);

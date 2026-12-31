@@ -8,6 +8,7 @@ QLabel { color: @text; background: transparent; }
 QLabel[role="title"] { font-size: @titlepx; font-weight: 600; }
 QLabel[role="heading"] { font-size: @headingpx; font-weight: 600; }
 QLabel[role="muted"] { color: @secondary; }
+QLabel[role="section"] { color: @secondary; min-height: @rowpx; }
 QLabel[role="note"], QLabel[role="group"] { color: @secondary; font-size: @smallpx; }
 QLabel[role="group"] { padding: 10px 10px 4px; font-weight: 600; }
 QLabel[role="count"] { background: @selected; color: @accent; border-radius: 8px; padding: 2px 8px; }
@@ -30,6 +31,7 @@ QPushButton[role="selected"], QPushButton[role="primary"] {
     background: @selected; border-color: transparent; color: @accent; font-weight: 600;
 }
 QPushButton[role="primary"] { background: #3478f6; color: white; }
+QPushButton[role="primary"]:disabled { background: @selected; color: @accent; }
 QPushButton:hover:enabled, QComboBox:hover { background: @selected; color: @accent; }
 QPushButton:pressed:enabled { background: @line; }
 QPushButton:focus, QComboBox:focus { border: 1px solid #3478f6; }
