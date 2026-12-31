@@ -2,6 +2,24 @@
 
 面向 Windows 10/11 x64 的个人插画收藏与归档桌面软件。计划支持多账号、作品筛选、批量下载、画师订阅、离线图库和长期归档。桌面端与命令行共用同一套任务和图库逻辑。
 
+**v0.1.0 已可离线启动。** 默认进入简体中文空图库。拖动分隔线调整两侧宽度，点击顶栏两端的按钮折叠或展开侧栏。通过「设置」或 `Ctrl+,` 预览主题、密度和缩放，保存后重启保留布局。当前关闭窗口即退出。目录导入、登录、下载等灰显入口尚未开放。
+
+## Windows x64 构建
+
+安装 Visual Studio 2026 的 C++ 桌面开发工具、Windows SDK、vcpkg 和 CMake 4.2 或更高版本。在仓库根目录运行以下 PowerShell 命令。示例使用 Community 版附带的 vcpkg，其他安装位置请调整首行。首次配置需要下载依赖或命中本机 vcpkg 缓存。
+
+```powershell
+$env:VCPKG_ROOT = "$env:ProgramFiles\Microsoft Visual Studio\18\Community\VC\vcpkg"
+cmake --preset windows-x64
+cmake --build --preset windows-x64 --parallel 4
+ctest --preset windows-x64
+& .\out\windows-x64\Release\PixivCollector.exe
+```
+
+配置位于程序目录下的 `config/settings.json`，与启动工作目录无关。外观导入只接受「导出外观」生成的格式，确认保存前可取消。替换已有配置时，导入前的内容保留在 `settings.json.bak`。恢复默认外观会切回跟随系统、标准密度和 100% 缩放，保留图库及窗口布局。详见 [v0.1.0 验收记录](docs/VALIDATION-v0.1.0.md)。
+
+## 开发范围
+
 **本地开发与真实站点验证并行。** PixivCollector 按[开发计划](docs/ROADMAP.md)推进全部功能，包括 Pixiv 适配器、下载和订阅，无需先取得 Pixiv 官方自动采集许可。文档中的性能数值为验收目标。
 
 ## 从哪里读起
