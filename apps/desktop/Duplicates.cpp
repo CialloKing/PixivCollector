@@ -316,6 +316,11 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
             }
         });
         Style::action(bar, "刷新", reload);
+        Style::action(header, "相似图片审核", [&]()
+        {
+            Review::similar(&dialog, library_);
+            reload();
+        })->setObjectName("similarReview");
         reload();
         dialog.exec();
     }

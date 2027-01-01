@@ -114,6 +114,11 @@ void applyCopy(Database &db, const CopyPlan &plan, bool confirmedLast, bool (*re
             throw std::runtime_error("路径、版本或引用已变化，或目录正在扫描，请刷新后重试。");
         }
         const auto checked = planCopy(group, action, plan.index, plan.reference, plan.keep);
+        if (plan.preserve && (!copies(db, plan.preserve->content).contains(*plan.preserve)
+            || !verified(plan.preserve->file)))
+        {
+            throw std::runtime_error("相似图中要保留的文件或关联已变化，已停止操作。");
+        }
         if (checked.last != plan.last || checked.physical != plan.physical || (checked.last && !confirmedLast))
         {
             throw std::runtime_error("最后一份有效文件须单独确认，请重新核对。");

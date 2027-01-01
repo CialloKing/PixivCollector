@@ -15,6 +15,7 @@ struct CopyPlan
     int index = -1;
     int reference = 0;
     int keep = -1;
+    std::optional<Copy> preserve;
     bool physical = false;
     bool last = false;
 

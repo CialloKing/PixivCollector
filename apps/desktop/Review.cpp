@@ -57,6 +57,10 @@ bool Review::confirm(QWidget *parent, Database &db, const CopyPlan &plan)
     note->setWordWrap(true);
     column->addWidget(note);
     QStringList paths;
+    if (plan.preserve)
+    {
+        paths << "保留的相似图   " + QDir::toNativeSeparators(plan.preserve->file.path()) << "";
+    }
     for (int i = 0; i < plan.group.size(); ++i)
     {
         const auto &copy = plan.group.at(i);
