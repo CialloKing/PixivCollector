@@ -13,13 +13,13 @@ Q_NAMESPACE
 
 enum class Text
 {
-    Body, Title, Heading, Muted, Section, Group, Note, Count, Success, Danger
+    Body, Title, Heading, CardTitle, Metric, Muted, Section, Group, Note, Count, Success, Danger
 };
 Q_ENUM_NS(Text)
 
 enum class Button
 {
-    Outline, Primary, Flat, Icon, Nav, Danger
+    Outline, Primary, Flat, Link, Icon, Nav, Danger
 };
 Q_ENUM_NS(Button)
 

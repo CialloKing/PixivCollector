@@ -60,6 +60,7 @@ target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurren
 target_link_libraries(collector_core PRIVATE LibArchive::LibArchive)
 
 add_library(collector_widgets STATIC
+    apps/desktop/components/ControlStyle.cpp
     apps/desktop/components/Feedback.cpp
     apps/desktop/components/Layouts.cpp
     apps/desktop/components/Theme.cpp
@@ -69,8 +70,7 @@ target_include_directories(collector_widgets PUBLIC apps/desktop)
 target_link_libraries(collector_widgets PUBLIC Qt6::Widgets PRIVATE Qt6::Svg)
 qt_add_resources(collector_widgets widget_resources
     PREFIX "/" BASE apps/desktop
-    FILES apps/desktop/components/controls.qss
-        apps/desktop/components/chevron.png apps/desktop/components/tick.png)
+    FILES apps/desktop/components/controls.qss)
 
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp

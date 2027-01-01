@@ -4,9 +4,3 @@ QFrame#header { border-bottom: 1px solid @line; }
 QFrame#footer { border-top: 1px solid @line; }
 QSplitter::handle { background: @line; }
 QSplitter::handle:hover { background: @brand; }
-QPlainTextEdit#taskInput, QPlainTextEdit#artistIds, QDialog#newTask QLineEdit, QDialog#downloadFilters QLineEdit,
-QDialog#subscribe > QLineEdit, QDialog#schedule > QLineEdit,
-QDialog#subscribe QAbstractSpinBox, QDialog#schedule QAbstractSpinBox,
-QDialog#downloadNetwork QLineEdit, QDialog#downloadNetwork QSpinBox, QDialog#newTask QSpinBox {
-    background: @panel; color: @text; border: 1px solid @line; border-radius: 6px;
-}

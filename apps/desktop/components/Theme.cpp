@@ -1,4 +1,5 @@
 #include "Theme.h"
+#include "ControlStyle.h"
 #include "Widgets.h"
 
 #include <QAction>
@@ -7,7 +8,10 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QStyle>
 #include <QSvgRenderer>
+#include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -63,6 +67,81 @@ QString sheet(const QString &path)
     return QString::fromUtf8(file.readAll());
 }
 
+// 色板及对比度计算参考 ATRIBOX 的 components/appearance.cpp。
+QColor mix(const QColor &from, const QColor &to, int weight)
+{
+    const auto channel = [weight](int a, int b)
+    {
+        return (a * (100 - weight) + b * weight + 50) / 100;
+    };
+    return QColor(channel(from.red(), to.red()), channel(from.green(), to.green()),
+                  channel(from.blue(), to.blue()));
+}
+
+double luminance(const QColor &color)
+{
+    const auto linear = [](int channel)
+    {
+        const double c = channel / 255.0;
+        return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue());
+}
+
+QColor readableColor(const QColor &original, const QColor &background)
+{
+    // 同一颜色用作链接、焦点和选中框。只调整显示副本，保持用户保存的原色。
+    const auto base = luminance(background) + 0.05;
+    const QColor end = base > 0.23 ? Qt::black : Qt::white;
+    for (int amount = 0; amount < 100; amount += 4)
+    {
+        const auto adjusted = mix(original, end, amount);
+        const auto value = luminance(adjusted) + 0.05;
+        if (value >= base * 4.5 || base >= value * 4.5)
+        {
+            return adjusted;
+        }
+    }
+    return end;
+}
+
+QPalette themePalette(bool dark, const QColor &accent)
+{
+    const QColor surface(dark ? "#10141c" : "#f5f8fc");
+    const QColor base(dark ? "#19212f" : "#ffffff");
+    const QColor text(dark ? "#e1ebfa" : "#203652");
+    const QColor tint = mix(base, accent, dark ? 16 : 9);
+    // 极浅或极深的强调色会让选中背景比普通背景更亮或更暗，按对比度最小的一项校正。
+    const auto lessContrast = [dark](const QColor &a, const QColor &b)
+    {
+        return dark ? luminance(a) > luminance(b) : luminance(a) < luminance(b);
+    };
+    const auto background = std::min(std::min(surface, base, lessContrast), tint, lessContrast);
+    const auto adjusted = readableColor(accent, background);
+    const auto muted = readableColor(QColor(dark ? "#a6b9d1" : "#607894"), background);
+    const QColor highlighted = dark ? Qt::black : Qt::white;
+    auto palette = qApp->style()->standardPalette();
+    palette.setColor(QPalette::Window, surface);
+    palette.setColor(QPalette::Base, base);
+    palette.setColor(QPalette::AlternateBase, tint);
+    palette.setColor(QPalette::Button, base);
+    palette.setColor(QPalette::Mid, QColor(dark ? "#394a63" : "#dce5f0"));
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::WindowText, text);
+    palette.setColor(QPalette::ButtonText, text);
+    palette.setColor(QPalette::PlaceholderText, muted);
+    palette.setColor(QPalette::ToolTipBase, base);
+    palette.setColor(QPalette::ToolTipText, text);
+    palette.setColor(QPalette::Link, adjusted);
+    palette.setColor(QPalette::Accent, adjusted);
+    palette.setColor(QPalette::Highlight, adjusted);
+    palette.setColor(QPalette::HighlightedText, highlighted);
+    palette.setColor(QPalette::Midlight, palette.mid().color());
+    palette.setColor(QPalette::Disabled, QPalette::Text, muted);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, muted);
+    return palette;
+}
+
 QIcon glyph(const QString &name, bool solid = false)
 {
     const auto color = qApp->palette().color(solid ? QPalette::HighlightedText : QPalette::PlaceholderText);
@@ -93,7 +172,7 @@ void refreshIcon(QPushButton &button)
     const auto role = button.property("role").toString();
     const int size = qMax(14, qRound(qApp->font().pixelSize() * 1.3));
     button.setIconSize(QSize(size, size));
-    button.setIcon(glyph(name, role == "primary" || role == "danger"));
+    button.setIcon(glyph(name, role == "primary"));
 }
 
 void setupSearch(QLineEdit &field, const QString &prompt)
@@ -117,29 +196,8 @@ void applyTheme(bool dark, const QString &density, int scale, const QString &pag
     {
         return qRound(size * scale / 100.0);
     };
-    const QString background = dark ? "#18191c" : "#f5f6f8";
-    const QString panel = dark ? "#212328" : "#ffffff";
-    const QString text = dark ? "#edf1fa" : "#202738";
-    const QString secondary = dark ? "#a3acbe" : "#606b80";
-    const QString line = dark ? "#343842" : "#e2e6ee";
-    const QString selected = dark ? "#263e62" : "#e9f1ff";
-    const QString accent = dark ? "#88b5ff" : "#235fcf";
-
-    QPalette palette;
-    palette.setColor(QPalette::Window, QColor(background));
-    palette.setColor(QPalette::Base, QColor(panel));
-    palette.setColor(QPalette::Midlight, QColor(line));
-    palette.setColor(QPalette::Button, QColor(panel));
-    palette.setColor(QPalette::WindowText, QColor(text));
-    palette.setColor(QPalette::ButtonText, QColor(text));
-    palette.setColor(QPalette::Text, QColor(text));
-    palette.setColor(QPalette::Highlight, QColor("#2463d6"));
-    palette.setColor(QPalette::HighlightedText, Qt::white);
-    palette.setColor(QPalette::PlaceholderText, QColor(secondary));
-    palette.setColor(QPalette::AlternateBase, QColor(dark ? "#272a31" : "#f8faff"));
-    palette.setColor(QPalette::Link, QColor(accent));
-    palette.setColor(QPalette::Disabled, QPalette::Text, QColor(secondary));
-    palette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(secondary));
+    configureControls(scale, row);
+    const auto palette = themePalette(dark, QColor(dark ? "#69b5ff" : "#368ceb"));
     QApplication::setPalette(palette);
 
     QFont font;
@@ -152,16 +210,34 @@ void applyTheme(bool dark, const QString &density, int scale, const QString &pag
     {
         css += '\n' + sheet(pageSheet);
     }
-    css.replace("@danger", dark ? "#ffaba8" : "#b52b34")
+    const auto accent = palette.highlight().color();
+    const QColor danger(dark ? "#ff9197" : "#bd3040");
+    css.replace("@danger", danger.name())
+        .replace("@warning", mix(palette.base().color(), danger, 9).name())
         .replace("@success", dark ? "#77dab2" : "#14734d")
-        .replace("@brand", palette.highlight().color().name());
-    css.replace("@background", background).replace("@panel", panel).replace("@line", line)
-        .replace("@text", text).replace("@secondary", secondary).replace("@selected", selected)
-        .replace("@accent", accent).replace("@row", QString::number(px(row)))
+        .replace("@brand", accent.name())
+        .replace("@accent", accent.name())
+        .replace("@hover", mix(accent, dark ? Qt::white : Qt::black, 15).name())
+        .replace("@onAccent", palette.highlightedText().color().name())
+        .replace("@background", palette.window().color().name())
+        .replace("@chrome", mix(palette.base().color(), palette.window().color(), 50).name())
+        .replace("@panel", palette.base().color().name())
+        .replace("@line", palette.mid().color().name())
+        .replace("@text", palette.text().color().name())
+        .replace("@secondary", palette.placeholderText().color().name())
+        .replace("@handle", dark ? "#415575" : "#cdd9e8")
+        .replace("@selected", palette.alternateBase().color().name())
+        .replace("@row", QString::number(px(row - 2)))
+        .replace("@segment", QString::number(px(row - 10)))
+        .replace("@metric", QString::number(px(25)))
+        .replace("@cardTitle", QString::number(px(16)))
         .replace("@body", QString::number(px(14)))
-        .replace("@small", QString::number(px(12))).replace("@heading", QString::number(px(18)))
+        .replace("@small", QString::number(px(13))).replace("@heading", QString::number(px(18)))
         .replace("@title", QString::number(px(22)));
-    qApp->setStyleSheet(css);
+    if (qApp->styleSheet() != css)
+    {
+        qApp->setStyleSheet(css);
+    }
 
     // 主题预览也要刷新已打开的对话框，不能假设所有控件都属于同一主窗口。
     for (auto *widget : QApplication::allWidgets())

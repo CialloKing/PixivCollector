@@ -80,12 +80,12 @@ QVBoxLayout *content(QFrame *frame, const QString &title, QWidget *action = null
 {
     frame->setProperty("role", "card");
     auto *column = new QVBoxLayout(frame);
-    column->setContentsMargins(18, 16, 18, 16);
-    column->setSpacing(12);
+    column->setContentsMargins(18, 14, 18, 14);
+    column->setSpacing(9);
     if (!title.isEmpty())
     {
         auto *header = new QHBoxLayout;
-        header->addWidget(label(title, Text::Heading), 1);
+        header->addWidget(label(title, Text::CardTitle), 1);
         if (action)
         {
             header->addWidget(action);
@@ -106,9 +106,10 @@ QVBoxLayout *card(QBoxLayout *parent, const QString &title, QWidget *action)
 QLabel *metric(QBoxLayout *parent, const QString &name, const QString &value)
 {
     auto *column = card(parent, QString());
+    column->setContentsMargins(16, 12, 16, 12);
     column->setSpacing(4);
-    column->addWidget(label(name, Text::Muted));
-    auto *number = label(value, Text::Title);
+    column->addWidget(label(name, Text::Note));
+    auto *number = label(value, Text::Metric);
     number->setAccessibleName(name);
     column->addWidget(number);
     return number;
