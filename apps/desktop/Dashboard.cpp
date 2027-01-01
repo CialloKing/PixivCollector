@@ -44,7 +44,7 @@ void MainWindow::dashboard()
     auto *column = new QVBoxLayout(&dialog);
     auto *top = new QHBoxLayout;
     column->addLayout(top);
-    auto *summary = Style::label("", "heading");
+    auto *summary = Style::label("", Style::Text::Heading);
     summary->setObjectName("totals");
     top->addWidget(summary, 1);
     auto *tabs = new QTabWidget;
@@ -65,7 +65,7 @@ void MainWindow::dashboard()
     {
         auto *group = new QVBoxLayout;
         lists->addLayout(group);
-        group->addWidget(Style::label(title, "muted"));
+        group->addWidget(Style::label(title, Style::Text::Muted));
         auto *list = new QListWidget;
         group->addWidget(list);
         connect(list, &QListWidget::itemActivated, &dialog, [&](QListWidgetItem *item)
@@ -101,7 +101,7 @@ void MainWindow::dashboard()
         << "文件格式" << "分辨率" << "宽高比" << "磁盘占用");
     distribution->addWidget(field);
     auto *ranking = table(distribution, QStringList() << "项目" << "数量" << "相对最高值");
-    auto *space = Style::label("", "note");
+    auto *space = Style::label("", Style::Text::Note);
     distribution->addWidget(space);
     const auto rank = [&]()
     {
@@ -151,10 +151,10 @@ void MainWindow::dashboard()
     link(actions, "副本审核", "copies");
     actions->addStretch();
     auto *tasks = page("下载任务");
-    auto *network = Style::label("", "muted");
+    auto *network = Style::label("", Style::Text::Muted);
     tasks->addWidget(network);
     auto *runs = table(tasks, QStringList() << "编号" << "入口" << "状态" << "已处理 / 总页数" << "成功" << "异常" << "接收流量");
-    tasks->addWidget(Style::label("成功计入已归档与复用页，异常计入失败与档案待修复页。流量累计已结束的传输尝试。", "note"));
+    tasks->addWidget(Style::label("成功计入已归档与复用页，异常计入失败与档案待修复页。流量累计已结束的传输尝试。", Style::Text::Note));
     auto *manage = new QHBoxLayout;
     tasks->addLayout(manage);
     link(manage, "打开下载管理", "download");

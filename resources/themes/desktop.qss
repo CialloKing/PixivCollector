@@ -1,52 +1,9 @@
-QMainWindow, QDialog, QScrollArea, QWidget#canvas { background: @background; }
+QWidget#canvas { background: @background; }
 QFrame[role="panel"], QFrame#header, QFrame#footer, QWidget#navigation { background: @panel; }
 QFrame#header { border-bottom: 1px solid @line; }
 QFrame#footer { border-top: 1px solid @line; }
 QSplitter::handle { background: @line; }
-QSplitter::handle:hover { background: #3478f6; }
-QLabel { color: @text; background: transparent; }
-QLabel[role="title"] { font-size: @titlepx; font-weight: 600; }
-QLabel[role="heading"] { font-size: @headingpx; font-weight: 600; }
-QLabel[role="muted"] { color: @secondary; }
-QLabel[role="section"] { color: @secondary; min-height: @rowpx; }
-QLabel[role="note"], QLabel[role="group"] { color: @secondary; font-size: @smallpx; }
-QLabel[role="group"] { padding: 10px 10px 4px; font-weight: 600; }
-QLabel[role="count"] { background: @selected; color: @accent; border-radius: 8px; padding: 2px 8px; }
-QPushButton, QComboBox, QLineEdit {
-    color: @text;
-    background: @panel;
-    border: 1px solid @line;
-    border-radius: 7px;
-    min-height: @rowpx;
-    padding: 0 12px;
-}
-QLineEdit { color: @secondary; background: @background; border-color: transparent; }
-QComboBox QAbstractItemView { background: @panel; color: @text; selection-background-color: #3478f6; }
-QListWidget { border: 1px solid @line; border-radius: 8px; background: @panel; color: @text; }
-QListWidget::item { border-radius: 6px; padding: 12px; }
-QListWidget::item:selected { background: @selected; color: @accent; }
-QCheckBox { color: @text; }
-QMenu, QTableWidget { color: @text; background: @panel; border: 1px solid @line; }
-QMenu::item { padding: 7px 24px; }
-QMenu::item:selected { color: @accent; background: @selected; }
-QHeaderView::section { background: @background; color: @secondary; padding: 6px; border: none; }
-QTableWidget { gridline-color: @line; selection-background-color: @selected; selection-color: @text; }
-QPushButton::menu-indicator { width: 0; height: 0; }
-QPushButton[role="icon"], QPushButton[role="flat"], QPushButton[role="nav"] {
-    background: transparent; border-color: transparent; padding: 0 8px;
-}
-QPushButton[role="nav"], QPushButton[role="selected"] { text-align: left; padding: 0 10px; }
-QPushButton:disabled { color: @secondary; }
-QPushButton[role="nav"]:checked, QPushButton[role="primary"] {
-    background: @selected; border-color: transparent; color: @accent; font-weight: 600;
-}
-QPushButton[role="primary"] { background: #3478f6; color: white; }
-QPushButton[role="primary"]:disabled { background: @selected; color: @accent; }
-QPushButton:hover:enabled, QComboBox:hover { background: @selected; color: @accent; }
-QPushButton:pressed:enabled { background: @line; }
-QPushButton:focus, QComboBox:focus { border: 1px solid #3478f6; }
-QScrollArea { border: none; }
-QPlainTextEdit { background: @background; color: @text; border: none; border-radius: 6px; padding: 5px; font-size: @smallpx; }
+QSplitter::handle:hover { background: @brand; }
 QPlainTextEdit#taskInput, QPlainTextEdit#artistIds, QDialog#newTask QLineEdit, QDialog#downloadFilters QLineEdit,
 QDialog#subscribe > QLineEdit, QDialog#schedule > QLineEdit,
 QDialog#subscribe QAbstractSpinBox, QDialog#schedule QAbstractSpinBox,
@@ -61,7 +18,3 @@ QTreeWidget#taskPages, QDialog#downloadFilters QTreeWidget, QTreeWidget#plans, Q
 QTreeWidget#copyList::item, QTreeWidget#exclusions::item,
 QTreeWidget#taskPages::item, QDialog#downloadFilters QTreeWidget::item,
 QTreeWidget#plans::item, QTreeWidget#reviews::item { padding: 4px; }
-QScrollBar:vertical { background: @panel; width: 8px; }
-QScrollBar::handle:vertical { background: @line; border-radius: 4px; min-height: 32px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }

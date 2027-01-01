@@ -143,7 +143,7 @@ void Keys::edit(QWidget *parent, QJsonObject &bindings)
         table->setRowHeight(i, editor->sizeHint().height() + 4);
         editors << editor;
     }
-    auto *status = Style::label("同一作用域内的按键不能重复。", "note");
+    auto *status = Style::label("同一作用域内的按键不能重复。", Style::Text::Note);
     layout->addWidget(status);
     auto *row = new QHBoxLayout;
     auto *reset = new QPushButton("恢复默认");

@@ -52,8 +52,8 @@ bool Review::confirm(QWidget *parent, Database &db, const CopyPlan &plan)
     dialog.setObjectName("copyPreview");
     dialog.resize(660, 420);
     auto *column = new QVBoxLayout(&dialog);
-    column->addWidget(Style::label(actionName(plan.action) + "  ·  " + describe(plan.ref()), "heading"));
-    auto *note = Style::label(effect(plan), "muted");
+    column->addWidget(Style::label(actionName(plan.action) + "  ·  " + describe(plan.ref()), Style::Text::Heading));
+    auto *note = Style::label(effect(plan), Style::Text::Muted);
     note->setWordWrap(true);
     column->addWidget(note);
     QStringList paths;

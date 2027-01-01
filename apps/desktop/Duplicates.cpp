@@ -23,7 +23,7 @@ void exclusions(QWidget *parent, Database &db)
     dialog.setWindowTitle("下载排除规则");
     dialog.resize(570, 400);
     auto *column = new QVBoxLayout(&dialog);
-    column->addWidget(Style::label("所有账号共用。撤销后，下次新建或重跑任务时重新判断。", "note"));
+    column->addWidget(Style::label("所有账号共用。撤销后，下次新建或重跑任务时重新判断。", Style::Text::Note));
     QTreeWidget list;
     list.setObjectName("exclusions");
     list.setRootIsDecorated(false);
@@ -95,7 +95,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
         column->setSpacing(12);
         auto *header = new QHBoxLayout;
         column->addLayout(header);
-        header->addWidget(Style::label("完全相同的文件", "heading"));
+        header->addWidget(Style::label("完全相同的文件", Style::Text::Heading));
         header->addStretch();
         Style::action(header, "排除规则", [&]()
         {
@@ -108,9 +108,9 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
         groups.setMinimumContentsLength(14);
         groups.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         bar->addWidget(&groups, 1);
-        auto *summary = Style::label("", "muted");
+        auto *summary = Style::label("", Style::Text::Muted);
         bar->addWidget(summary);
-        auto *digest = Style::label("", "note");
+        auto *digest = Style::label("", Style::Text::Note);
         digest->setTextInteractionFlags(Qt::TextSelectableByMouse);
         digest->setWordWrap(true);
         column->addWidget(digest);
@@ -123,7 +123,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
         table.setColumnWidth(2, 126);
         table.setTextElideMode(Qt::ElideMiddle);
         column->addWidget(&table, 1);
-        auto *hint = Style::label("原有副本默认全部保留。选择一条关联后预览操作，统一引用不会清理磁盘文件。", "note");
+        auto *hint = Style::label("原有副本默认全部保留。选择一条关联后预览操作，统一引用不会清理磁盘文件。", Style::Text::Note);
         hint->setWordWrap(true);
         column->addWidget(hint);
         auto *row = new QHBoxLayout;
@@ -132,7 +132,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
         actions.setObjectName("copyActions");
         keep.setObjectName("keepPath");
         keep.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        auto *caption = Style::label("保留路径", "muted");
+        auto *caption = Style::label("保留路径", Style::Text::Muted);
         row->addWidget(&actions);
         row->addWidget(caption);
         row->addWidget(&keep, 1);
@@ -150,7 +150,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
         {
             Style::locate(&dialog, group.at(selected(Qt::UserRole)).file);
         });
-        auto *preview = Style::button("预览操作", "", "primary");
+        auto *preview = Style::button("预览操作", "", Style::Button::Primary);
         preview->setObjectName("previewCopy");
         row->addWidget(preview);
         const auto update = [&]()

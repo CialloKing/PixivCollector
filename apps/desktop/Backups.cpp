@@ -66,7 +66,7 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
     key->setPlaceholderText("本站 API Key · 仅本窗口有效");
     sites->addWidget(user);
     sites->addWidget(key);
-    auto *preview = Style::label("", "note");
+    auto *preview = Style::label("", Style::Text::Note);
     preview->setTextFormat(Qt::PlainText);
     preview->setWordWrap(true);
     preview->setMaximumHeight(74);
@@ -76,7 +76,7 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
     list->setHeaderLabels(QStringList() << "PID" << "来源" << "帖子" << "尺寸" << "页号" << "证据 / 结果" << "原链接");
     list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     layout->addWidget(list, 1);
-    auto *note = Style::label("未发送请求。仅在有权访问所选来源时查询。", "note");
+    auto *note = Style::label("未发送请求。仅在有权访问所选来源时查询。", Style::Text::Note);
     note->setTextFormat(Qt::PlainText);
     note->setWordWrap(true);
     note->setTextInteractionFlags(Qt::TextSelectableByMouse);

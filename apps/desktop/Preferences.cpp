@@ -21,7 +21,7 @@ void MainWindow::openSettings()
     column->setSizeConstraint(QLayout::SetFixedSize);
     column->setContentsMargins(24, 20, 24, 20);
     column->setSpacing(14);
-    column->addWidget(Style::label("外观", "heading"));
+    column->addWidget(Style::label("外观", Style::Text::Heading));
     auto *form = new QFormLayout;
     auto *theme = new QComboBox;
     theme->setObjectName("theme");
@@ -64,15 +64,15 @@ void MainWindow::openSettings()
     actions->addWidget(keys);
     actions->addWidget(accounts);
     column->addLayout(actions);
-    column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", "note"));
+    column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", Style::Text::Note));
     auto *about = Style::label("PixivCollector " + QApplication::applicationVersion()
-        + "  ·  独立第三方应用，由项目维护者开发和分发，与 pixiv 官方无隶属关系。", "note");
+        + "  ·  独立第三方应用，由项目维护者开发和分发，与 pixiv 官方无隶属关系。", Style::Text::Note);
     about->setWordWrap(true);
     column->addWidget(about);
 
     auto *buttons = new QHBoxLayout;
     auto *cancel = new QPushButton("取消");
-    auto *accept = Style::button("保存", "", "primary");
+    auto *accept = Style::button("保存", "", Style::Button::Primary);
     accept->setObjectName("saveAppearance");
     accept->setDefault(true);
     buttons->addStretch();

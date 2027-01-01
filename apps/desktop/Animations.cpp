@@ -75,7 +75,7 @@ void play(QWidget *parent, const Media &asset)
     auto *toggle = new QPushButton("暂停");
     auto *slider = new QSlider(Qt::Horizontal);
     slider->setRange(0, int(clip.frames.size() - 1));
-    auto *note = Style::label("", "note");
+    auto *note = Style::label("", Style::Text::Note);
     row->addWidget(toggle);
     row->addWidget(slider, 1);
     row->addWidget(note);
@@ -157,7 +157,7 @@ void exportClips(QWidget *parent, Library &library, const QList<Media> &clips)
     auto *format = new QComboBox;
     format->addItems(QStringList() << "Animated WebP" << "GIF" << "APNG" << "WebM" << "MP4" << "原始 ZIP 与帧表");
     top->addWidget(format);
-    auto *note = Style::label("选择目录预览目标。已有文件将跳过。", "note");
+    auto *note = Style::label("选择目录预览目标。已有文件将跳过。", Style::Text::Note);
     layout->addWidget(note);
     auto *preview = new QPlainTextEdit;
     preview->setReadOnly(true);
@@ -276,7 +276,7 @@ void MainWindow::animations(bool open)
     list->setHeaderLabels(QStringList() << "PID" << "帧数" << "时长" << "原包与版本");
     list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     column->addWidget(list, 1);
-    column->addWidget(Style::label("双击播放，Ctrl 或 Shift 多选后导出。导入会复制原包和 JSON 到默认归档目录。", "note"));
+    column->addWidget(Style::label("双击播放，Ctrl 或 Shift 多选后导出。导入会复制原包和 JSON 到默认归档目录。", Style::Text::Note));
     QList<Media> clips;
     qint64 focus = selected;
     const auto reload = [&]()

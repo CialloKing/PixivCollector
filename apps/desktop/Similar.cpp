@@ -65,7 +65,7 @@ void Review::similar(QWidget *parent, Library &library)
     column->setSpacing(10);
     auto *top = new QHBoxLayout;
     column->addLayout(top);
-    auto *title = Style::label("正在建立相似图索引…", "heading");
+    auto *title = Style::label("正在建立相似图索引…", Style::Text::Heading);
     top->addWidget(title, 1);
     auto *mode = new QComboBox;
     mode->setObjectName("compareMode");
@@ -89,7 +89,7 @@ void Review::similar(QWidget *parent, Library &library)
     {
         view->zoomBy(1.25);
     });
-    auto *evidence = Style::label("", "muted");
+    auto *evidence = Style::label("", Style::Text::Muted);
     column->addWidget(evidence);
     auto *info = new QHBoxLayout;
     auto *a = Style::label("");
@@ -104,7 +104,7 @@ void Review::similar(QWidget *parent, Library &library)
     }
     column->addLayout(info);
     column->addWidget(view, 1);
-    auto *note = Style::label("滚轮同步缩放，拖动平移。保留一侧会预览另一侧的处理范围，文件不会自动删除。", "note");
+    auto *note = Style::label("滚轮同步缩放，拖动平移。保留一侧会预览另一侧的处理范围，文件不会自动删除。", Style::Text::Note);
     note->setWordWrap(true);
     column->addWidget(note);
     auto *row = new QHBoxLayout;

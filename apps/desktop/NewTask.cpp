@@ -190,7 +190,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     source->addWidget(&kind);
     source->addWidget(&order);
     source->addWidget(&visibility);
-    auto *hint = Style::label("", "note");
+    auto *hint = Style::label("", Style::Text::Note);
     hint->setWordWrap(true);
     form->addRow(hint);
     const auto update = [&]()
@@ -248,7 +248,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     form->addRow("归档目录", &root);
     QLineEdit pattern(last.value("pattern").toString(defaultPattern));
     form->addRow("命名模板", &pattern);
-    auto *sample = Style::label("", "note");
+    auto *sample = Style::label("", Style::Text::Note);
     sample->setTextFormat(Qt::PlainText);
     sample->setWordWrap(true);
     form->addRow("多页示例", sample);
@@ -406,7 +406,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         dialog.accept();
     });
     submit->setObjectName("submitTask");
-    submit->setProperty("role", "primary");
+    Style::setRole(*submit, Style::Button::Primary);
     submit->setDefault(true);
     submit->setEnabled(account.count() > 0);
     QObject::connect(&entry, &QComboBox::currentIndexChanged, &dialog, update);

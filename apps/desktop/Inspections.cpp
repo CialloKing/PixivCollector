@@ -67,7 +67,7 @@ QWidget *ArchiveDialog::inspectionPage()
     };
     connect(weekly, &QCheckBox::toggled, this, save);
     connect(rate_, &QSpinBox::editingFinished, this, save);
-    column->addWidget(Style::label("逐盘检查全部归档目录。完整巡检复算 SHA-256，手动巡检另查孤立文件。继续时沿用原限速。", "note"));
+    column->addWidget(Style::label("逐盘检查全部归档目录。完整巡检复算 SHA-256，手动巡检另查孤立文件。继续时沿用原限速。", Style::Text::Note));
     runs_ = new QComboBox;
     column->addWidget(runs_);
     issues_ = new QTreeWidget;
@@ -100,7 +100,7 @@ QWidget *ArchiveDialog::inspectionPage()
         report("已补写作品档案，可重试该项核实结果。");
         emit indexChanged();
     });
-    detail->addWidget(Style::label("历史结果保留。要关联孤立文件，请到图库目录执行增量扫描。", "note"));
+    detail->addWidget(Style::label("历史结果保留。要关联孤立文件，请到图库目录执行增量扫描。", Style::Text::Note));
     return page;
 }
 

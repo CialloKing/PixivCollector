@@ -28,7 +28,7 @@ public:
         setWindowTitle("登录 Pixiv");
         resize(760, 720);
         auto *column = new QVBoxLayout(this);
-        status_ = Style::label("accounts.pixiv.net · 正在准备独立的浏览器配置…", "muted");
+        status_ = Style::label("accounts.pixiv.net · 正在准备独立的浏览器配置…", Style::Text::Muted);
         status_->setTextFormat(Qt::PlainText);
         status_->setWordWrap(true);
         column->addWidget(status_);
@@ -37,13 +37,13 @@ public:
         auto *actions = new QHBoxLayout;
         if (!login.expectedUid.isEmpty())
         {
-            auto *expected = Style::label("请登录 UID " + login.expectedUid, "note");
+            auto *expected = Style::label("请登录 UID " + login.expectedUid, Style::Text::Note);
             expected->setTextFormat(Qt::PlainText);
             actions->addWidget(expected);
         }
         actions->addStretch();
         auto *cancel = new QPushButton("取消");
-        auto *check = Style::button("核对身份", "", "primary");
+        auto *check = Style::button("核对身份", "", Style::Button::Primary);
         actions->addWidget(cancel);
         actions->addWidget(check);
         column->addLayout(actions);
@@ -136,19 +136,20 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
     column->setContentsMargins(20, 18, 20, 18);
     column->setSpacing(12);
     auto *header = new QHBoxLayout;
-    header->addWidget(Style::label("Pixiv 账号", "heading"));
+    header->addWidget(Style::label("Pixiv 账号", Style::Text::Heading));
     header->addStretch();
-    add_ = Style::button("添加账号", "add", "primary");
+    add_ = Style::button("添加账号", "add", Style::Button::Primary);
     add_->setObjectName("addAccount");
     header->addWidget(add_);
     column->addLayout(header);
-    auto *help = Style::label("登录使用系统网络。切换账号仅影响后续新建的任务，图库和本地整理始终共享。", "note");
+    auto *help = Style::label("登录使用系统网络。切换账号仅影响后续新建的任务，图库和本地整理始终共享。", Style::Text::Note);
     help->setWordWrap(true);
     column->addWidget(help);
-    runtime_ = Style::label("", "note");
+    runtime_ = Style::label("", Style::Text::Note);
     runtime_->setWordWrap(true);
     runtime_->setText("无法使用 WebView2。请检查程序旁的 WebView2Loader.dll 并"
         "<a href='https://developer.microsoft.com/microsoft-edge/webview2/'>安装微软 Evergreen 运行时</a>。离线图库仍可用。");
+    runtime_->setTextFormat(Qt::RichText);
     runtime_->setOpenExternalLinks(true);
     runtime_->hide();
     column->addWidget(runtime_);
@@ -163,7 +164,7 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setShowGrid(false);
     column->addWidget(table_, 1);
-    notice_ = Style::label("", "muted");
+    notice_ = Style::label("", Style::Text::Muted);
     notice_->setWordWrap(true);
     notice_->setTextFormat(Qt::PlainText);
     column->addWidget(notice_);

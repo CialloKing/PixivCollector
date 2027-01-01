@@ -33,11 +33,11 @@ QWidget *navigation()
     auto *rows = new QVBoxLayout(list);
     rows->setContentsMargins(12, 12, 12, 16);
     rows->setSpacing(2);
-    auto *home = button("首页", "home", "nav");
+    auto *home = button("首页", "home", Style::Button::Nav);
     home->setObjectName("home");
     rows->addWidget(home);
-    rows->addWidget(label("我的图库", "group"));
-    auto *selected = button("全部作品", "images", "nav");
+    rows->addWidget(label("我的图库", Style::Text::Group));
+    auto *selected = button("全部作品", "images", Style::Button::Nav);
     selected->setObjectName("all");
     selected->setCheckable(true);
     selected->setChecked(true);
@@ -45,7 +45,7 @@ QWidget *navigation()
     rows->addWidget(selected);
     const auto enabled = [rows](const QString &text, const QString &icon, bool scope = false)
     {
-        auto *action = button(text, icon, "nav");
+        auto *action = button(text, icon, Style::Button::Nav);
         action->setObjectName(icon);
         action->setCheckable(scope);
         action->setAutoExclusive(scope);
@@ -59,20 +59,20 @@ QWidget *navigation()
     enabled("智能分类", "smart");
     enabled("Ugoira 动图", "animation");
     enabled("隐藏作品", "hidden", true);
-    auto *pending = button("待识别", "unknown", "nav");
+    auto *pending = button("待识别", "unknown", Style::Button::Nav);
     pending->setObjectName("pending");
     pending->setCheckable(true);
     pending->setAutoExclusive(true);
     rows->addWidget(pending);
-    rows->addWidget(label("下载与订阅", "group"));
+    rows->addWidget(label("下载与订阅", Style::Text::Group));
     enabled("新建下载", "add");
     enabled("下载管理", "download");
     enabled("画师订阅", "follow");
     enabled("自动任务", "auto");
-    rows->addWidget(label("整理与维护", "group"));
+    rows->addWidget(label("整理与维护", Style::Text::Group));
     enabled("重复图片", "copies");
     enabled("失效作品", "alert");
-    auto *manage = button("归档管理", "archive", "nav");
+    auto *manage = button("归档管理", "archive", Style::Button::Nav);
     manage->setObjectName("archive");
     rows->addWidget(manage);
     rows->addStretch();
@@ -91,10 +91,10 @@ QWidget *MainWindow::makeFooter()
     bar->setObjectName("footer");
     auto *layout = new QHBoxLayout(bar);
     layout->setContentsMargins(18, 8, 18, 8);
-    stats_ = label("", "note");
+    stats_ = label("", Style::Text::Note);
     stats_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     stats_->setMinimumWidth(0);
-    progress_ = label("本地模式", "note");
+    progress_ = label("本地模式", Style::Text::Note);
     progress_->setTextFormat(Qt::PlainText);
     progress_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     progress_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -104,7 +104,7 @@ QWidget *MainWindow::makeFooter()
     layout->addWidget(stats_);
     layout->addWidget(progress_, 1);
     layout->addWidget(pause);
-    layout->addWidget(label("v" + QApplication::applicationVersion(), "note"));
+    layout->addWidget(label("v" + QApplication::applicationVersion(), Style::Text::Note));
     connect(pause, &QPushButton::clicked, archive_, &ArchiveDialog::pause);
     connect(archive_, &ArchiveDialog::progress, this, [this, pause](const QString &message, bool running)
     {
@@ -123,15 +123,15 @@ QWidget *MainWindow::makeHeader()
     auto *row = new QHBoxLayout(header);
     row->setContentsMargins(14, 12, 14, 12);
     row->setSpacing(8);
-    leftToggle_ = button("折叠导航栏", "left", "icon");
-    rightToggle_ = button("折叠详情栏", "right", "icon");
+    leftToggle_ = button("折叠导航栏", "left", Style::Button::Icon);
+    rightToggle_ = button("折叠详情栏", "right", Style::Button::Icon);
     leftToggle_->setObjectName("toggleNavigation");
     rightToggle_->setObjectName("toggleDetails");
     row->addWidget(leftToggle_);
     auto *mark = label("");
     mark->setObjectName("mark");
     row->addWidget(mark);
-    row->addWidget(label("PixivCollector", "heading"));
+    row->addWidget(label("PixivCollector", Style::Text::Heading));
     row->addStretch();
 
     search_ = new QWidget;
@@ -139,8 +139,7 @@ QWidget *MainWindow::makeHeader()
     actions->setContentsMargins(0, 0, 0, 0);
     query_ = new QLineEdit;
     query_->setObjectName("search");
-    query_->setClearButtonEnabled(true);
-    query_->setPlaceholderText("搜索作品、标签、画师或 PID");
+    Style::setupSearch(*query_, "搜索作品、标签、画师或 PID");
     query_->setToolTip("例如 tag:猫 rating:>=4，按 Enter 搜索");
     actions->addWidget(query_, 1);
     auto *delay = new QTimer(this);
@@ -162,10 +161,10 @@ QWidget *MainWindow::makeHeader()
             gallery_->setFocus();
         }
     });
-    auto *download = button("新建任务", "add", "flat");
+    auto *download = button("新建任务", "add", Style::Button::Flat);
     download->setObjectName("newDownload");
     actions->addWidget(download);
-    auto *account = button("账号", "account", "flat");
+    auto *account = button("账号", "account", Style::Button::Flat);
     account->setObjectName("account");
     actions->addWidget(account);
     connect(account, &QPushButton::clicked, accounts_, &AccountDialog::manage);
@@ -179,7 +178,7 @@ QWidget *MainWindow::makeHeader()
         chooseScope("all", "account:" + uid);
     });
     row->addWidget(search_, 5);
-    auto *settings = button("设置", "settings", "flat");
+    auto *settings = button("设置", "settings", Style::Button::Flat);
     settings->setObjectName("settings");
     row->addWidget(settings);
     row->addWidget(rightToggle_);
@@ -206,18 +205,18 @@ QWidget *MainWindow::makeCanvas()
     auto *column = new QVBoxLayout(canvas);
     column->setContentsMargins(18, 16, 12, 6);
     auto *row = new QHBoxLayout;
-    title_ = label("全部作品", "heading");
-    count_ = label("0", "count");
+    title_ = label("全部作品", Style::Text::Heading);
+    count_ = label("0", Style::Text::Count);
     row->addWidget(title_);
     row->addWidget(count_, 0, Qt::AlignVCenter);
     row->addStretch();
     buildTools(row);
     row->addWidget(makeOrganize());
-    auto *manage = button("图库目录", "folder", "icon");
+    auto *manage = button("图库目录", "folder", Style::Button::Icon);
     row->addWidget(manage);
     connect(manage, &QPushButton::clicked, archive_, &ArchiveDialog::manage);
     column->addLayout(row);
-    hint_ = label("", "muted");
+    hint_ = label("", Style::Text::Muted);
     hint_->setTextFormat(Qt::PlainText);
     hint_->setWordWrap(true);
     hint_->hide();
@@ -234,19 +233,19 @@ QWidget *MainWindow::makeCanvas()
     empty->setObjectName("empty");
     intro->addWidget(empty, 0, Qt::AlignHCenter);
     intro->addSpacing(10);
-    intro->addWidget(label("图库还是空的", "title"), 0, Qt::AlignHCenter);
-    intro->addWidget(label("从已有图片目录开始，或设置新的归档位置。", "muted"), 0, Qt::AlignHCenter);
+    intro->addWidget(label("图库还是空的", Style::Text::Title), 0, Qt::AlignHCenter);
+    intro->addWidget(label("从已有图片目录开始，或设置新的归档位置。", Style::Text::Muted), 0, Qt::AlignHCenter);
     intro->addSpacing(16);
     auto *actions = new QHBoxLayout;
     actions->addStretch();
-    auto *add = button("添加已有目录", "add", "primary");
-    auto *destination = button("设置归档位置", "folder", "outline");
+    auto *add = button("添加已有目录", "add", Style::Button::Primary);
+    auto *destination = button("设置归档位置", "folder", Style::Button::Outline);
     actions->addWidget(add);
     actions->addWidget(destination);
     actions->addStretch();
     intro->addLayout(actions);
     intro->addSpacing(6);
-    intro->addWidget(label("原地建立索引，保留原文件和目录结构", "note"), 0, Qt::AlignHCenter);
+    intro->addWidget(label("原地建立索引，保留原文件和目录结构", Style::Text::Note), 0, Qt::AlignHCenter);
     intro->addStretch(6);
     scroll->setWidget(welcome);
     stack_->addWidget(scroll);
@@ -254,7 +253,7 @@ QWidget *MainWindow::makeCanvas()
     auto *none = new QWidget;
     auto *message = new QVBoxLayout(none);
     message->addStretch();
-    message->addWidget(label("没有符合条件的作品", "heading"), 0, Qt::AlignCenter);
+    message->addWidget(label("没有符合条件的作品", Style::Text::Heading), 0, Qt::AlignCenter);
     auto *clear = new QPushButton("返回全部作品");
     message->addWidget(clear, 0, Qt::AlignCenter);
     message->addStretch();

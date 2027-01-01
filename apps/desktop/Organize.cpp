@@ -80,7 +80,7 @@ bool editMarks(QWidget *parent, QList<Change> &changes)
     dialog.resize(500, 400);
     auto *form = new QFormLayout(&dialog);
     form->setContentsMargins(20, 20, 20, 20);
-    form->addRow(Style::label(QString("已选 %1 件作品").arg(changes.size()), "heading"));
+    form->addRow(Style::label(QString("已选 %1 件作品").arg(changes.size()), Style::Text::Heading));
     const bool single = changes.size() == 1;
     const auto initial = changes.first().original;
     const auto choice = [&](const QString &title, const QStringList &items, int selected)
@@ -132,7 +132,7 @@ bool editMarks(QWidget *parent, QList<Change> &changes)
         notes->setChecked(true);
     });
     form->addRow(notes, note);
-    auto *confirm = Style::button("预览更改", "", "primary");
+    auto *confirm = Style::button("预览更改", "", Style::Button::Primary);
     form->addRow(confirm);
     QObject::connect(confirm, &QPushButton::clicked, &dialog, &QDialog::accept);
     if (dialog.exec() != QDialog::Accepted)
@@ -235,7 +235,7 @@ QString copySelection(Library &library, const QList<Card> &cards, const QString 
 
 QPushButton *MainWindow::makeOrganize()
 {
-    auto *button = Style::button("整理", "", "outline");
+    auto *button = Style::button("整理", "", Style::Button::Outline);
     button->setObjectName("organize");
     auto *menu = new QMenu(button);
     button->setMenu(menu);
@@ -384,7 +384,7 @@ void MainWindow::review(const QString &action, const QList<Change> &plans)
     const auto count = int(plans.size());
     const bool marking = plans.first().operation == Operation::Mark;
     const bool reversing = action == "撤销";
-    auto *heading = Style::label(QString("已固定 %1 项 · %2").arg(count).arg(action), "heading");
+    auto *heading = Style::label(QString("已固定 %1 项 · %2").arg(count).arg(action), Style::Text::Heading);
     column->addWidget(heading);
     auto *table = new QTableWidget(count, 4);
     table->setObjectName("preview");
@@ -413,11 +413,11 @@ void MainWindow::review(const QString &action, const QList<Change> &plans)
     }
     table->resizeRowsToContents();
     column->addWidget(table);
-    auto *note = Style::label(QString("将执行 %1 项，跳过 %2 项。不会覆盖已有文件。").arg(count - skipped).arg(skipped), "note");
+    auto *note = Style::label(QString("将执行 %1 项，跳过 %2 项。不会覆盖已有文件。").arg(count - skipped).arg(skipped), Style::Text::Note);
     column->addWidget(note);
     auto *buttons = new QHBoxLayout;
     auto *cancel = new QPushButton("取消");
-    auto *confirm = Style::button("确认执行", "", "primary");
+    auto *confirm = Style::button("确认执行", "", Style::Button::Primary);
     confirm->setObjectName("applyChanges");
     confirm->setEnabled(skipped < count);
     buttons->addStretch();

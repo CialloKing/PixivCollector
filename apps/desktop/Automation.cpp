@@ -48,7 +48,7 @@ void reviews(QWidget *parent, Database &db, Tasks &tasks)
     dialog.setWindowTitle("热度重评");
     dialog.resize(880, 440);
     auto *column = new QVBoxLayout(&dialog);
-    column->addWidget(Style::label("按投稿时间计算，本机时间显示。达标后自动下载，过期时点合并一次。", "note"));
+    column->addWidget(Style::label("按投稿时间计算，本机时间显示。达标后自动下载，过期时点合并一次。", Style::Text::Note));
     QTreeWidget list;
     list.setObjectName("reviews");
     list.setHeaderLabels(QStringList() << "任务 / 账号" << "作品" << "下次重评" << "最近判断");
@@ -120,11 +120,11 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     auto *column = new QVBoxLayout(&dialog);
     auto *top = new QHBoxLayout;
     column->addLayout(top);
-    top->addWidget(Style::label(artists ? "画师订阅" : "自动任务", "heading"));
+    top->addWidget(Style::label(artists ? "画师订阅" : "自动任务", Style::Text::Heading));
     top->addStretch();
     auto &tasks = engine.tasks;
     auto &db = library.database();
-    auto *status = Style::label("", "note");
+    auto *status = Style::label("", Style::Text::Note);
     top->addWidget(status);
     QTreeWidget tree;
     tree.setObjectName("plans");
@@ -137,7 +137,7 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     tree.setColumnWidth(3, 150);
     tree.setColumnWidth(4, 160);
     column->addWidget(&tree, 1);
-    auto *detail = Style::label("", "note");
+    auto *detail = Style::label("", Style::Text::Note);
     detail->setTextFormat(Qt::PlainText);
     detail->setWordWrap(true);
     detail->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -255,7 +255,7 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     {
         subscribe(&dialog, library, tasks);
         reload();
-    })->setProperty("role", "primary");
+    }, Style::Button::Primary);
     action(actions, "编辑计划", [&]()
     {
         if (selected())

@@ -59,6 +59,15 @@ target_include_directories(collector_core PUBLIC src)
 target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurrent unofficial::sqlite3::sqlite3)
 target_link_libraries(collector_core PRIVATE LibArchive::LibArchive)
 
+add_library(collector_widgets STATIC
+    apps/desktop/components/Theme.cpp
+    apps/desktop/components/Widgets.cpp)
+target_include_directories(collector_widgets PUBLIC apps/desktop)
+target_link_libraries(collector_widgets PUBLIC Qt6::Widgets PRIVATE Qt6::Svg)
+qt_add_resources(collector_widgets widget_resources
+    PREFIX "/" BASE apps/desktop
+    FILES apps/desktop/components/controls.qss)
+
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp
     apps/desktop/Animations.cpp
@@ -91,8 +100,8 @@ add_library(collector_desktop STATIC
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)
 target_include_directories(collector_desktop PUBLIC apps/desktop)
-target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets
-    PRIVATE Qt6::Svg Qt6::Concurrent unofficial::webview2::webview2 shell32)
+target_link_libraries(collector_desktop PUBLIC collector_core collector_widgets
+    PRIVATE Qt6::Concurrent unofficial::webview2::webview2 shell32)
 qt_add_resources(collector_desktop desktop_resources
     PREFIX "/" BASE resources
     FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg)

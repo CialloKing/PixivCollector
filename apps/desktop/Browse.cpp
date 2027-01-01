@@ -75,10 +75,10 @@ void MainWindow::buildTools(QHBoxLayout *row)
     tools_ = new QWidget;
     auto *tools = new QHBoxLayout(tools_);
     tools->setContentsMargins(0, 0, 0, 0);
-    auto *order = Style::button("排序", "sort", "flat");
+    auto *order = Style::button("排序", "sort", Style::Button::Flat);
     auto *sort = new QMenu(order);
     order->setMenu(sort);
-    auto *view = Style::button("视图", "grid", "flat");
+    auto *view = Style::button("视图", "grid", Style::Button::Flat);
     auto *layouts = new QMenu(view);
     view->setMenu(layouts);
     const auto choices = [this](QMenu *menu, const QStringList &names, int &selected)
@@ -103,7 +103,7 @@ void MainWindow::buildTools(QHBoxLayout *row)
     tools->addWidget(order);
     tools->addWidget(view);
     row->addWidget(tools_);
-    auto *filters = Style::button("筛选", "filter", "icon");
+    auto *filters = Style::button("筛选", "filter", Style::Button::Icon);
     auto *menu = new QMenu(filters);
     menu->addAction("编辑条件…", this, &MainWindow::editRules);
     menu->addAction("智能分类…", this, &MainWindow::showCollections);
@@ -135,7 +135,7 @@ void MainWindow::editRules()
     table->horizontalHeader()->setStretchLastSection(true);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     column->addWidget(table);
-    auto *status = Style::label("相邻条件表示同时满足。数字可填 >=4，日期可填 2025..2026。", "note");
+    auto *status = Style::label("相邻条件表示同时满足。数字可填 >=4，日期可填 2025..2026。", Style::Text::Note);
     status->setWordWrap(true);
     status->setTextFormat(Qt::PlainText);
     column->addWidget(status);
@@ -198,7 +198,7 @@ void MainWindow::editRules()
     auto *convert = new QPushButton("从文本载入");
     auto *add = new QPushButton("添加行");
     auto *remove = new QPushButton("删除行");
-    auto *apply = Style::button("应用筛选", "", "primary");
+    auto *apply = Style::button("应用筛选", "", Style::Button::Primary);
     row->addWidget(convert);
     row->addWidget(add);
     row->addWidget(remove);
@@ -260,7 +260,7 @@ void MainWindow::showCollections()
     auto *row = new QHBoxLayout;
     auto *save = new QPushButton("保存条件");
     auto *remove = new QPushButton("删除分类");
-    auto *open = Style::button("查看结果", "", "primary");
+    auto *open = Style::button("查看结果", "", Style::Button::Primary);
     row->addWidget(save);
     row->addWidget(remove);
     row->addStretch();

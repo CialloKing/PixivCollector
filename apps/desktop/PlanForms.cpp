@@ -142,7 +142,7 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
     auto *column = new QVBoxLayout(&dialog);
     auto *form = new QFormLayout;
     column->addLayout(form);
-    auto *summary = Style::label("", "heading");
+    auto *summary = Style::label("", Style::Text::Heading);
     summary->setTextFormat(Qt::PlainText);
     summary->setText(QString("%1 · %2 · 账号 %3").arg(plan.source.entry,
         plan.source.options.value("mode") == "仅建档" ? "仅建档" : "直接下载", plan.source.uid));
@@ -154,7 +154,7 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
         form->addRow("备注", &note);
     }
     Timing timing(form, plan.schedule, plan.monthly);
-    form->addRow(Style::label("沿用原范围与规则。错过多个时点只执行一次。", "note"));
+    form->addRow(Style::label("沿用原范围与规则。错过多个时点只执行一次。", Style::Text::Note));
     action(footer(dialog, column), "保存计划", [&]()
     {
         timing.apply(plan);
@@ -167,7 +167,7 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
             tasks.automate(plan);
         }
         dialog.accept();
-    })->setProperty("role", "primary");
+    }, Style::Button::Primary);
     dialog.exec();
 }
 
@@ -231,7 +231,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
     auto *days = reviewField(form, options);
     plan.schedule.trigger = "每日";
     Timing timing(form, plan.schedule, true);
-    auto *estimate = Style::label("", "note");
+    auto *estimate = Style::label("", Style::Text::Note);
     estimate->setWordWrap(true);
     form->addRow(estimate);
     const auto update = [&]()
@@ -312,7 +312,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
     });
     save->setObjectName("saveSubscription");
     save->setEnabled(account.count());
-    save->setProperty("role", "primary");
+    Style::setRole(*save, Style::Button::Primary);
     dialog.exec();
 }
 }

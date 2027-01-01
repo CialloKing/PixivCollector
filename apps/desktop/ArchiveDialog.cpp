@@ -44,12 +44,12 @@ bool confirmImport(QWidget *parent, const QString &path, QString &rule, bool &ma
     auto *layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(24, 20, 24, 20);
     layout->setSpacing(12);
-    layout->addWidget(Style::label("原地索引", "heading"));
+    layout->addWidget(Style::label("原地索引", Style::Text::Heading));
     auto *scope = Style::label(QDir::toNativeSeparators(path));
     scope->setTextFormat(Qt::PlainText);
     scope->setWordWrap(true);
     layout->addWidget(scope);
-    layout->addWidget(Style::label("包含子目录，跳过链接。不会移动、重命名或改写已有文件。", "muted"));
+    layout->addWidget(Style::label("包含子目录，跳过链接。不会移动、重命名或改写已有文件。", Style::Text::Muted));
     auto *pattern = new QLineEdit;
     pattern->setObjectName("importPattern");
     pattern->setPlaceholderText("可选命名规则，如 {title}-{pid}-{page}.{ext}");
@@ -57,13 +57,13 @@ bool confirmImport(QWidget *parent, const QString &path, QString &rule, bool &ma
     auto *archive = new QCheckBox("设为默认归档位置");
     archive->setChecked(makeDefault);
     layout->addWidget(archive);
-    auto *info = Style::label("留空时使用 JSON、常见文件名、内嵌信息和已知摘要。", "note");
+    auto *info = Style::label("留空时使用 JSON、常见文件名、内嵌信息和已知摘要。", Style::Text::Note);
     info->setWordWrap(true);
     layout->addWidget(info);
     auto *row = new QHBoxLayout;
     auto *preview = new QPushButton("预览规则");
     auto *cancel = new QPushButton("取消");
-    auto *start = Style::button("确认并扫描", "", "primary");
+    auto *start = Style::button("确认并扫描", "", Style::Button::Primary);
     row->addWidget(preview);
     row->addStretch();
     row->addWidget(cancel);
@@ -150,9 +150,9 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settin
     tabs_->addTab(inspectionPage(), "完整性巡检");
     tabs_->addTab(backupPage(), "备份与恢复");
     auto *header = new QHBoxLayout;
-    header->addWidget(Style::label("图库目录", "heading"));
+    header->addWidget(Style::label("图库目录", Style::Text::Heading));
     header->addStretch();
-    add_ = Style::button("添加已有目录", "add", "primary");
+    add_ = Style::button("添加已有目录", "add", Style::Button::Primary);
     header->addWidget(add_);
     folders->addLayout(header);
     list_ = new QListWidget;
@@ -179,7 +179,7 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settin
     auto *transferRow = new QHBoxLayout(transfers_);
     transferRow->setContentsMargins(0, 0, 0, 0);
     folders->addWidget(transfers_);
-    transferRow->addWidget(Style::label("所选目录", "muted"));
+    transferRow->addWidget(Style::label("所选目录", Style::Text::Muted));
     Style::action(transferRow, "备份原图", [this]()
     {
         transfer(RootAction::Backup);
@@ -200,7 +200,7 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settin
             storage(*settings);
         })->setObjectName("storage");
     }
-    message_ = Style::label("扫描不改写原图。关闭此面板后可继续浏览图库。", "note");
+    message_ = Style::label("扫描不改写原图。关闭此面板后可继续浏览图库。", Style::Text::Note);
     if (library_.daily.isValid())
     {
         auto *backup = new QFutureWatcher<QString>(this);

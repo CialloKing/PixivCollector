@@ -57,7 +57,7 @@ void MainWindow::openReader(bool preview)
     auto *top = new QHBoxLayout;
     column->addLayout(top);
     auto *back = new QPushButton("返回");
-    auto *title = Style::label("", "heading");
+    auto *title = Style::label("", Style::Text::Heading);
     title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     title->setTextFormat(Qt::PlainText);
     auto *layout = new QComboBox;
@@ -81,7 +81,7 @@ void MainWindow::openReader(bool preview)
     auto *nextWork = new QPushButton("下一件");
     auto *prev = new QPushButton("上一页");
     auto *next = new QPushButton("下一页");
-    auto *status = Style::label("", "muted");
+    auto *status = Style::label("", Style::Text::Muted);
     status->setAlignment(Qt::AlignCenter);
     bottom->addWidget(prevWork);
     bottom->addWidget(nextWork);

@@ -246,7 +246,7 @@ QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial)
     });
     auto *bottom = new QHBoxLayout;
     column->addLayout(bottom);
-    bottom->addWidget(Style::label("AI 用 true / false / unknown。缺失数值保留为待判断。", "note"));
+    bottom->addWidget(Style::label("AI 用 true / false / unknown。缺失数值保留为待判断。", Style::Text::Note));
     bottom->addStretch();
     auto result = initial;
     action(bottom, "应用", [&]()
@@ -283,7 +283,7 @@ void network(QWidget *parent, Engine &engine, const Run &run)
     ProxyFields general, pixiv;
     general.add(form, "全局代理", engine.globalProxy, false);
     pixiv.add(form, "Pixiv 原图", engine.pixivProxy, true);
-    form->addRow(Style::label("代理认证仅本次运行有效。登录和站点列表使用 WebView2 的系统网络。", "note"));
+    form->addRow(Style::label("代理认证仅本次运行有效。登录和站点列表使用 WebView2 的系统网络。", Style::Text::Note));
     auto *buttons = new QHBoxLayout;
     form->addRow(buttons);
     buttons->addStretch();

@@ -41,8 +41,8 @@ Inspector::Inspector()
     auto *column = new QVBoxLayout(panel);
     column->setContentsMargins(16, 22, 16, 18);
     column->setSpacing(12);
-    column->addWidget(Style::label("作品详情", "heading"));
-    summary_ = Style::label("尚未选择作品", "muted");
+    column->addWidget(Style::label("作品详情", Style::Text::Heading));
+    summary_ = Style::label("尚未选择作品", Style::Text::Muted);
     summary_->setTextFormat(Qt::PlainText);
     summary_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     summary_->setWordWrap(true);
@@ -51,7 +51,7 @@ Inspector::Inspector()
     auto *layout = new QVBoxLayout(form_);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(9);
-    layout->addWidget(Style::label("文件与识别依据", "section"));
+    layout->addWidget(Style::label("文件与识别依据", Style::Text::Section));
     pages_ = new QComboBox;
     pages_->setObjectName("locations");
     pages_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -61,7 +61,7 @@ Inspector::Inspector()
     details_->setMinimumHeight(150);
     details_->setWordWrapMode(QTextOption::WrapAnywhere);
     layout->addWidget(details_, 1);
-    locate_ = Style::button("定位文件", "folder", "outline");
+    locate_ = Style::button("定位文件", "folder", Style::Button::Outline);
     layout->addWidget(locate_);
     auto *manage = new QPushButton("管理文件与副本");
     manage->setObjectName("manageFile");
@@ -71,7 +71,7 @@ Inspector::Inspector()
         const auto &file = files_.at(pages_->currentIndex());
         emit this->manage(file.id, work_, file.page);
     });
-    layout->addWidget(Style::label("确认当前文件的归属", "section"));
+    layout->addWidget(Style::label("确认当前文件的归属", Style::Text::Section));
     pidEdit_ = new QLineEdit;
     pidEdit_->setObjectName("pid");
     pidEdit_->setPlaceholderText("Pixiv 作品 PID");

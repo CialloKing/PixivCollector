@@ -63,9 +63,9 @@ public:
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(18, 18, 18, 18);
         auto *top = new QHBoxLayout;
-        top->addWidget(Style::label("下载管理", "heading"));
+        top->addWidget(Style::label("下载管理", Style::Text::Heading));
         top->addStretch();
-        auto *activity = Style::label("", "note");
+        auto *activity = Style::label("", Style::Text::Note);
         top->addWidget(activity);
         connect(&engine_, &Engine::activity, activity, &QLabel::setText);
         action(top, "网络与并发", [this]()
@@ -76,7 +76,7 @@ public:
         action(top, "新建任务", [this]()
         {
             add();
-        })->setProperty("role", "primary");
+        }, Style::Button::Primary);
         column->addLayout(top);
         list_.setObjectName("taskRuns");
         list_.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -123,7 +123,7 @@ public:
             controls_.insert(name, button);
             if (name == "确认")
             {
-                button->setProperty("role", "primary");
+                Style::setRole(*button, Style::Button::Primary);
             }
         }
         rerun_ = action(buttons, "重新执行", [this]()

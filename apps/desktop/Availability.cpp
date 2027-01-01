@@ -43,7 +43,7 @@ void Review::availability(QWidget *parent, Library &library, PixivClient &client
     state->addItems(QStringList() << "全部状态" << "尚未检查" << "正常" << "疑似删除" << "已删除"
         << "访问受限" << "画师不可用" << "登录失效" << "网络异常");
     auto *search = new QLineEdit;
-    search->setPlaceholderText("按 PID 或证据筛选");
+    Style::setupSearch(*search, "按 PID 或证据筛选");
     filters->addWidget(accounts);
     filters->addWidget(state);
     filters->addWidget(search, 1);
@@ -110,7 +110,7 @@ void Review::availability(QWidget *parent, Library &library, PixivClient &client
 
     auto *actions = new QHBoxLayout;
     layout->addLayout(actions);
-    auto *note = Style::label(uid().isEmpty() ? "请先添加 Pixiv 账号" : "可多选作品，按顺序核查", "note");
+    auto *note = Style::label(uid().isEmpty() ? "请先添加 Pixiv 账号" : "可多选作品，按顺序核查", Style::Text::Note);
     actions->addWidget(note, 1);
     QStringList queue;
     QTimer timer;

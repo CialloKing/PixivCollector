@@ -58,12 +58,12 @@ QWidget *ArchiveDialog::backupPage()
 {
     auto *page = new QWidget;
     auto *layout = new QVBoxLayout(page);
-    layout->addWidget(Style::label("数据库快照", "heading"));
-    auto *path = Style::label("每日快照目录  " + QDir::toNativeSeparators(backupFolder(library_)), "note");
+    layout->addWidget(Style::label("数据库快照", Style::Text::Heading));
+    auto *path = Style::label("每日快照目录  " + QDir::toNativeSeparators(backupFolder(library_)), Style::Text::Note);
     path->setTextFormat(Qt::PlainText);
     path->setWordWrap(true);
     layout->addWidget(path);
-    layout->addWidget(Style::label("快照不含原图或浏览器登录数据。请在「图库目录」另行备份原图。", "muted"));
+    layout->addWidget(Style::label("快照不含原图或浏览器登录数据。请在「图库目录」另行备份原图。", Style::Text::Muted));
     auto *snapshots = new QHBoxLayout;
     layout->addLayout(snapshots);
     Style::action(snapshots, "立即备份", [this]()
@@ -119,10 +119,10 @@ QWidget *ArchiveDialog::backupPage()
         }
     });
     snapshots->addStretch();
-    layout->addWidget(Style::label("恢复和重建只创建新库。核对后在「图库目录 → 存储与缓存」选择新库并重启。", "note"));
+    layout->addWidget(Style::label("恢复和重建只创建新库。核对后在「图库目录 → 存储与缓存」选择新库并重启。", Style::Text::Note));
     layout->addSpacing(12);
-    layout->addWidget(Style::label("个人整理与规则", "heading"));
-    layout->addWidget(Style::label("包含收藏、分类、评分、标签、排除规则、筛选与画师订阅。已有整理记录跳过。", "muted"));
+    layout->addWidget(Style::label("个人整理与规则", Style::Text::Heading));
+    layout->addWidget(Style::label("包含收藏、分类、评分、标签、排除规则、筛选与画师订阅。已有整理记录跳过。", Style::Text::Muted));
     auto *personal = new QHBoxLayout;
     layout->addLayout(personal);
     Style::action(personal, "导出个人数据", [this]()
@@ -157,8 +157,8 @@ void ArchiveDialog::storage(Settings &settings)
     dialog.setWindowTitle("存储与缓存");
     dialog.resize(660, 340);
     auto *form = new QFormLayout(&dialog);
-    form->addRow(Style::label("支持便携根目录相对路径。更改路径不会搬移文件，保存后请完全退出并重启。", "note"));
-    auto *current = Style::label("当前缩略图目录  " + QDir::toNativeSeparators(library_.thumbnailPath()), "note");
+    form->addRow(Style::label("支持便携根目录相对路径。更改路径不会搬移文件，保存后请完全退出并重启。", Style::Text::Note));
+    auto *current = Style::label("当前缩略图目录  " + QDir::toNativeSeparators(library_.thumbnailPath()), Style::Text::Note);
     current->setTextFormat(Qt::PlainText);
     current->setWordWrap(true);
     form->addRow(current);
