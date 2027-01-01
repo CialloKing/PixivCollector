@@ -31,6 +31,18 @@ try {
     assert.equal(invalid.code, 2);
     assert.equal(found.items[0].pid, "123");
     assert.equal(JSON.parse(resource.contents[0].text).id, found.items[0].id);
+
+    const update = tool("work_update", {id:1, if_revision:0, rating:4, request_id:"rate.1"});
+    const [saved, replay, stale, current, refused, scan] = call(true, update, update,
+        tool("work_update", {id:1, if_revision:0, favorite:true}), tool("work_get", {id:1}),
+        tool("library_scan", {id:1, root:dir}), tool("library_scan", {id:1}));
+    assert.equal(saved.revision, 1);
+    assert.deepEqual(replay, saved);
+    assert.equal(stale.code, 3);
+    assert.equal(current.rating, 4);
+    assert.equal(current.favorite, false);
+    assert.equal(refused.code, 2);
+    assert.equal(scan.code, 0);
 } finally {
     fs.rmSync(dir, {recursive:true, force:true});
 }

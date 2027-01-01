@@ -1,5 +1,6 @@
 #include "Mcp.h"
 #include "core/Commands.h"
+#include "download/Input.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -68,6 +69,48 @@ void validate(const QJsonObject &schema, const QJsonObject &args)
     }
 }
 
+QJsonObject writeCommand(const Settings &settings, QString name, QJsonObject args)
+{
+    // 工具名已经过当前连接的白名单核对。直接构建核心请求，不把输入再解释成 CLI 选项。
+    const auto key = args.take("request_id").toString();
+    args.insert("requestId", key.isEmpty() ? QUuid::createUuid().toString(QUuid::Id128) : key);
+    args.insert("schemaVersion", 1);
+    if (name == "task_create")
+    {
+        const auto input = parseInput(args.value("input").toString());
+        if (!input.messages.isEmpty() || input.pages.isEmpty())
+        {
+            return Commands::reply(2, "请检查作品编号和页码，本次未创建任务。");
+        }
+        if (!args.contains("mode"))
+        {
+            args.insert("mode", "预览");
+        }
+    }
+    if (!QFileInfo::exists(settings.databasePath()))
+    {
+        return Commands::reply(1, "请先在桌面端创建图库。");
+    }
+    args.insert("command", name.replace('_', ' '));
+    auto result = runCommand(args, settings);
+    // 巡检详情及底层 I/O 错误可能包含绝对路径，留在桌面端处理。
+    if (name == "archive verify")
+    {
+        result.insert("findings", result.take("items").toArray().size());
+    }
+    if (result.value("code") == 4 && name == "library scan")
+    {
+        result.insert("message", "部分目录无法读取，请在桌面端检查扫描结果。");
+        result.remove("errors");
+    }
+    if (result.value("code") == 1)
+    {
+        result.insert("message", "操作未完成，请在桌面端核对状态后再试。");
+        result.remove("errors");
+    }
+    return result;
+}
+
 class Server
 {
 public:
@@ -89,8 +132,16 @@ public:
             {
                 continue;
             }
+            if (write)
+            {
+                writes_.insert(it.key());
+            }
             const auto required = spec.value("required").toArray();
             auto keys = spec.value("optional").toArray();
+            if (write && !required.contains("request_id"))
+            {
+                keys.append("request_id");
+            }
             for (const auto &key : required)
             {
                 keys.append(key);
@@ -201,7 +252,8 @@ private:
         try
         {
             validate(tool.value("inputSchema").toObject(), args);
-            body = queryLibrary(settings_.databasePath(), name, args);
+            body = writes_.contains(name) ? writeCommand(settings_, name, args)
+                : queryLibrary(settings_.databasePath(), name, args);
         }
         catch (const std::invalid_argument &e)
         {
@@ -254,6 +306,7 @@ private:
 
     const Settings &settings_;
     QJsonObject tools_;
+    QSet<QString> writes_;
     QMap<QString, QString> resources_;
     bool initialized_ = false;
 };

@@ -161,6 +161,47 @@ QJsonObject Commands::submit(const QJsonObject &request)
 QJsonObject Commands::execute(const QJsonObject &request)
 {
     const auto name = request.value("command").toString();
+    if (name == "work update")
+    {
+        const auto id = request.value("id").toInteger();
+        const auto revision = request.value("if_revision").toInteger(-1);
+        if (id <= 0 || revision < 0 || (!request.contains("rating") && !request.contains("favorite"))
+            || (request.contains("rating") && request.value("rating").toInt(-1) < 0)
+            || (request.contains("favorite") && !request.value("favorite").isBool()))
+        {
+            return reply(2, "请提供作品编号、修订号和要更新的评分或收藏状态。");
+        }
+        // 在持锁实例内读取并合并，保留未指定的分类、个人标签和笔记。
+        auto &db = library_.database();
+        Transaction tx(db);
+        Query row(db, R"(
+            SELECT l.data,l.revision FROM work w LEFT JOIN local_work l ON l.work_id=w.id
+            WHERE w.id=? AND (EXISTS(SELECT 1 FROM file_ref WHERE work_id=w.id AND active=1)
+                OR EXISTS(SELECT 1 FROM media WHERE work_id=w.id)
+                OR (EXISTS(SELECT 1 FROM source_info WHERE work_id=w.id)
+                    AND EXISTS(SELECT 1 FROM work_origin WHERE work_id=w.id))))", id);
+        if (!row.next())
+        {
+            return reply(2, "找不到对应的记录。");
+        }
+        auto marks = Marks::decode(row.text(), row.number(1));
+        if (marks.hidden)
+        {
+            return reply(2, "找不到对应的记录。");
+        }
+        if (revision != marks.revision)
+        {
+            return reply(3, "作品已被修改，请重新读取修订号。");
+        }
+        marks.rating = request.value("rating").toInt(marks.rating);
+        marks.favorite = request.value("favorite").toBool(marks.favorite);
+        library_.setMarks(id, marks);
+        tx.commit();
+        auto result = reply(0, "本地标记已更新。");
+        result.insert("id", id);
+        result.insert("revision", revision + 1);
+        return result;
+    }
     if (name.startsWith("task "))
     {
         return tasks(request);
@@ -183,7 +224,16 @@ QJsonObject Commands::execute(const QJsonObject &request)
         return reply(3, "当前已有扫描或巡检。");
     }
     qint64 root = 0;
-    if (name == "library scan")
+    if (name == "library scan" && request.contains("id"))
+    {
+        // 受限调用只接受已登记的根编号，不能借扫描注册任意本机目录。
+        root = request.value("id").toInteger();
+        if (root <= 0 || !Query(library_.database(), "SELECT 1 FROM library_root WHERE id=?", root).next())
+        {
+            return reply(2, "找不到已登记的图库目录。");
+        }
+    }
+    else if (name == "library scan")
     {
         const auto path = QFileInfo(request.value("root").toString()).canonicalFilePath();
         if (path.isEmpty() || directoryIdentity(path).isEmpty())

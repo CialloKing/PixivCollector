@@ -3,7 +3,18 @@
     "limit": {"type":"integer","minimum":1,"maximum":100,"default":20},
     "offset": {"type":"integer","minimum":0,"maximum":2147483647,"default":0},
     "id": {"type":"integer","minimum":1,"maximum":9007199254740991,"description":"列表返回的本地编号，不是 Pixiv PID"},
-    "query": {"type":"string","maxLength":512,"description":"本地关键词或组合条件，支持 pid、title、artist、tag、type、ai、pages、bookmarks、date、rating、favorite，例如 tag:猫 rating:>=4"}
+    "query": {"type":"string","maxLength":512,"description":"本地关键词或组合条件，支持 pid、title、artist、tag、type、ai、pages、bookmarks、date、rating、favorite，例如 tag:猫 rating:>=4"},
+    "request_id": {"type":"string","maxLength":100,"pattern":"^[a-zA-Z0-9_.-]{1,100}$","description":"写入请求唯一编号。同一操作重试沿用原值，新操作使用新编号。"},
+    "if_revision": {"type":"integer","minimum":0,"maximum":9007199254740991,"description":"work_get 返回的 revision"},
+    "rating": {"type":"integer","minimum":0,"maximum":5,"description":"本地评分，0 清除"},
+    "favorite": {"type":"boolean","description":"本地收藏"},
+    "uid": {"type":"string","pattern":"^[1-9][0-9]{0,39}$","description":"account_list 中已登记的 Pixiv UID"},
+    "input": {"type":"string","maxLength":32000,"description":"每行一个作品 PID 或 Pixiv HTTPS 作品链接，可用 PID,0 指定首页"},
+    "mode": {"type":"string","enum":["预览","仅建档","直接下载"],"default":"预览"},
+    "rate": {"type":"integer","minimum":0,"maximum":2147483647,"description":"KiB/s，0 不限速"},
+    "sidecar": {"type":"boolean","description":"写入作品 JSON"},
+    "full": {"type":"boolean","default":false,"description":"执行全量扫描或完整校验"},
+    "resume": {"type":"integer","minimum":1,"maximum":9007199254740991,"description":"继续指定巡检 operationId"}
   },
   "tools": {
     "library_status": {"description":"查看当前图库目录数、已登记账号数和任务数。", "resource":"library"},
@@ -14,6 +25,15 @@
     "task_list": {"description":"按编号倒序查询下载任务及进度。", "optional":["limit","offset"], "resource":"tasks"},
     "task_get": {"description":"按任务编号查询阶段、暂停状态及进度。", "required":["id"], "resource":"tasks/{id}"},
     "task_pages": {"description":"查看任务的作品 PID、从零开始的页码、选择状态和处理结果。", "required":["id"], "optional":["limit","offset"]},
-    "plan_list": {"description":"查询未取消的自动计划和画师订阅，nextDue 为 Unix 秒。", "optional":["limit","offset"], "resource":"plans"}
+    "plan_list": {"description":"查询未取消的自动计划和画师订阅，nextDue 为 Unix 秒。", "optional":["limit","offset"], "resource":"plans"},
+    "work_update": {"write":true,"description":"只更新指定作品的本地评分或收藏，至少传一项。修订冲突时先重新读取。","required":["id","if_revision"],"optional":["rating","favorite"]},
+    "library_scan": {"write":true,"description":"按 root_list 的目录编号重新扫描，等待扫描结束。不能添加目录。","required":["id"],"optional":["full"]},
+    "archive_verify": {"write":true,"description":"巡检图库并记录结果，等待结束。返回待核实数量，明细在桌面查看。","optional":["full","rate","resume"]},
+    "archive_pause": {"write":true,"description":"请求暂停正在进行的扫描或巡检。"},
+    "task_create": {"write":true,"online":true,"description":"新建并执行作品任务。默认预览，预览需在桌面确认。直接下载会联网写入默认归档目录。返回 operationId 后请勿重复创建。","required":["uid","input","request_id"],"optional":["mode","rate","sidecar"]},
+    "task_run": {"write":true,"online":true,"description":"执行指定任务，可能联网并写入文件。","required":["id"]},
+    "task_pause": {"write":true,"description":"暂停指定下载任务。","required":["id"]},
+    "task_resume": {"write":true,"online":true,"description":"继续已暂停的任务，可能联网并写入文件。","required":["id"]},
+    "task_cancel": {"write":true,"description":"取消任务及关联重评，保留已下载文件。","required":["id"]}
   }
 }
