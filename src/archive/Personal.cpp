@@ -61,7 +61,9 @@ void exportPersonal(Library &library, const QString &target)
     while (query.next())
     {
         auto plan = decode(query.text());
-        plan.insert("options", subscription(decode(query.text(1))));
+        const auto snapshot = decode(query.text(1));
+        plan.insert("options", subscription(snapshot));
+        plan.insert("timeWindow", TimeWindow::read(snapshot.value("timeWindow")).json());
         plans.append(plan);
     }
     data.insert("subscriptions", plans);
@@ -154,6 +156,7 @@ QString importPersonal(Library &library, const QString &source)
         plan.schedule.trigger = item["trigger"].toString();
         plan.schedule.expression = item["expression"].toString();
         plan.schedule.zone = item["zone"].toString().toUtf8();
+        plan.schedule.window = TimeWindow::read(item["timeWindow"]);
         subscriptions += tasks.restoreSubscription(plan);
     }
     tx.commit();

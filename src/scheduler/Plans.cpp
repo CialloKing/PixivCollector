@@ -4,9 +4,12 @@
 
 namespace
 {
-qint64 nextMonth(qint64 now, const Schedule &schedule)
+void storeTiming(QJsonObject &options, const Schedule &schedule, Appointment next, Appointment full)
 {
-    return QDateTime::fromSecsSinceEpoch(now, QTimeZone(schedule.zone)).addMonths(1).toSecsSinceEpoch();
+    // 实际到期值仍由索引查询使用，基准只在推进计划时读取。
+    options.insert("timeWindow", schedule.window.json());
+    options.insert("nominal", next.nominal);
+    options.insert("fullNominal", full.nominal);
 }
 
 bool busy(Database &db, qint64 plan)
@@ -144,11 +147,14 @@ qint64 Tasks::addPlan(Plan plan, qint64 now, bool restoring)
     {
         run.options.insert("previous", run.id);
     }
+    const auto next = schedule.reserve(now);
+    const auto full = plan.monthly ? schedule.monthly(now) : Appointment();
+    storeTiming(run.options, schedule, next, full);
     Query(db_, R"(
         INSERT INTO task_plan(uid,entry,root_id,snapshot,created,trigger,expression,zone,next_due,full_due,artist,folder,note)
         VALUES(?,?,nullif(?,0),?,?,?,?,?,?,?,?,?,?))",
         run.uid, run.entry, run.root, encode(run.options), now, schedule.trigger, schedule.expression,
-        QString::fromUtf8(schedule.zone), schedule.next(now), plan.monthly ? nextMonth(now, schedule) : 0,
+        QString::fromUtf8(schedule.zone), next.due, full.due,
         plan.artist, plan.folder, plan.note).next();
     const auto id = sqlite3_last_insert_rowid(db_.handle());
     if (restoring)
@@ -176,7 +182,9 @@ void Tasks::revise(qint64 plan, const Schedule &schedule, bool monthly, const QS
 {
     const auto now = QDateTime::currentSecsSinceEpoch();
     Transaction tx(db_);
-    Query row(db_, "SELECT artist,snapshot FROM task_plan WHERE id=? AND cancelled=0", plan);
+    Query row(db_, R"(
+        SELECT artist,snapshot,trigger,expression,zone,next_due,full_due
+        FROM task_plan WHERE id=? AND cancelled=0)", plan);
     if (!row.next())
     {
         throw std::invalid_argument("计划不存在或已取消。");
@@ -191,12 +199,32 @@ void Tasks::revise(qint64 plan, const Schedule &schedule, bool monthly, const QS
             Query(db_, "DELETE FROM artist_bookmark WHERE plan=? AND state<>'done'", plan).next();
         }
     }
+    const bool sameWindow = TimeWindow::read(options.value("timeWindow")) == schedule.window
+        && row.text(4).toUtf8() == schedule.zone;
+    Appointment next, full;
+    if (sameWindow && row.text(2) == schedule.trigger && row.text(3) == schedule.expression)
+    {
+        next.due = row.number(5);
+        next.nominal = options.value("nominal").toInteger(next.due);
+    }
+    else
+    {
+        next = schedule.reserve(now);
+    }
+    if (monthly && sameWindow && row.number(6))
+    {
+        full.due = row.number(6);
+        full.nominal = options.value("fullNominal").toInteger(full.due);
+    }
+    else if (monthly)
+    {
+        full = schedule.monthly(now);
+    }
+    storeTiming(options, schedule, next, full);
     Query(db_, R"(
-        UPDATE task_plan SET next_due=CASE WHEN trigger=? AND expression=? AND zone=? THEN next_due ELSE ? END,
-            trigger=?,expression=?,zone=?,full_due=CASE WHEN ? THEN coalesce(nullif(full_due,0),?) ELSE 0 END,
-            folder=?,note=?,snapshot=? WHERE id=? AND cancelled=0)", schedule.trigger, schedule.expression,
-        QString::fromUtf8(schedule.zone), schedule.next(now), schedule.trigger, schedule.expression,
-        QString::fromUtf8(schedule.zone), monthly, nextMonth(now, schedule), folder, note, encode(options), plan).next();
+        UPDATE task_plan SET next_due=?,trigger=?,expression=?,zone=?,full_due=?,
+            folder=?,note=?,snapshot=? WHERE id=? AND cancelled=0)", next.due, schedule.trigger, schedule.expression,
+        QString::fromUtf8(schedule.zone), full.due, folder, note, encode(options), plan).next();
     tx.commit();
 }
 
@@ -250,8 +278,17 @@ void Tasks::manage(qint64 plan, const QString &action)
 
 void Tasks::startup()
 {
-    Query(db_, "UPDATE task_plan SET next_due=? WHERE trigger='启动' AND cancelled=0",
-        QDateTime::currentSecsSinceEpoch()).next();
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    Transaction tx(db_);
+    // 频繁重启时保留尚未执行的启动预约，避免重复顺延。
+    Query plans(db_, "SELECT id,snapshot FROM task_plan WHERE trigger='启动' AND cancelled=0 AND next_due=0");
+    while (plans.next())
+    {
+        const auto window = TimeWindow::read(decode(plans.text(1)).value("timeWindow"));
+        Query(db_, "UPDATE task_plan SET next_due=? WHERE id=?",
+            window.pick(now, now, now + window.late), plans.number()).next();
+    }
+    tx.commit();
 }
 
 bool Tasks::tick(qint64 now)
@@ -294,18 +331,28 @@ void Tasks::launch(qint64 plan, qint64 now, bool full)
     schedule.trigger = row.text(4);
     schedule.expression = row.text(5);
     schedule.zone = row.text(6).toUtf8();
-    auto due = row.number(7);
-    auto monthly = row.number(8);
-    if (due && due <= now)
+    auto options = decode(row.text(3));
+    schedule.window = TimeWindow::read(options.value("timeWindow"));
+    Appointment next, monthly;
+    next.due = row.number(7);
+    next.nominal = options.value("nominal").toInteger(next.due);
+    monthly.due = row.number(8);
+    monthly.nominal = options.value("fullNominal").toInteger(monthly.due);
+    if (next.due && next.due <= now)
     {
-        due = schedule.next(now, due);
+        next = schedule.reserve(now, next.nominal);
     }
-    if (monthly && monthly <= now)
+    if (monthly.due && monthly.due <= now)
     {
         full = true;
-        monthly = nextMonth(now, schedule);
+        monthly = schedule.monthly(now, monthly.nominal);
     }
-    auto options = decode(row.text(3));
+    storeTiming(options, schedule, next, monthly);
+    Query(db_, "UPDATE task_plan SET next_due=?,full_due=?,snapshot=? WHERE id=?",
+        next.due, monthly.due, encode(options), plan).next();
+    options.remove("timeWindow");
+    options.remove("nominal");
+    options.remove("fullNominal");
     if (options.contains("history") && !Query(db_, "SELECT 1 FROM plan_run WHERE plan=?", plan).next())
     {
         options.insert("priority", 0);
@@ -322,7 +369,6 @@ void Tasks::launch(qint64 plan, qint64 now, bool full)
     }
     const auto run = insert(row.text(1), row.text(), row.number(2), options);
     Query(db_, "INSERT INTO plan_run VALUES(?,?,?)", run, plan, QString(full ? "完整核对" : "增量")).next();
-    Query(db_, "UPDATE task_plan SET next_due=?,full_due=? WHERE id=?", due, monthly, plan).next();
 }
 
 bool Tasks::outsideHistory(const Request &request, const QDateTime &published)

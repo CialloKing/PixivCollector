@@ -101,6 +101,11 @@ private slots:
         QTemporaryDir dir;
         const auto file = dir.filePath("plan.db");
         const auto now = QDateTime::currentSecsSinceEpoch();
+        qint64 due = 0;
+        Schedule schedule;
+        schedule.trigger = "间隔";
+        schedule.expression = "5";
+        schedule.window.whole = true;
         {
             Library library(file);
             library.accounts().verify(library.accounts().begin(), "42", "甲");
@@ -108,20 +113,27 @@ private slots:
             tasks.create("收藏", "42", 0, decode(R"({"mode":"仅建档"})"));
             Plan plan;
             plan.source = tasks.list().first();
-            plan.schedule.trigger = "间隔";
-            plan.schedule.expression = "5";
+            plan.schedule = schedule;
             tasks.automate(plan, now);
+            Query row(library.database(), "SELECT next_due FROM task_plan");
+            QVERIFY(row.next());
+            due = row.number();
+            QVERIFY(due > now && due <= now + 300);
             tasks.control(1, "暂停");
             QVERIFY(!tasks.tick(now + 3600));
         }
         Library library(file);
         Tasks tasks(library);
+        tasks.revise(1, schedule, true, "", "备注", QJsonObject());
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_plan WHERE next_due=?", due).next());
         QVERIFY(tasks.list().first().paused);
         tasks.control(1, "取消");
         tasks.manage(1, "暂停");
         QVERIFY(!tasks.tick(now + 3600));
         tasks.manage(1, "继续");
         QVERIFY(tasks.tick(now + 3600));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_plan WHERE json_extract(snapshot,'$.nominal')=?",
+            now + 3900).next());
         QVERIFY(!tasks.tick(now + 7200));
         QCOMPARE(tasks.list().size(), 2);
         tasks.control(2, "取消");
@@ -168,6 +180,7 @@ private slots:
         Plan plan;
         plan.source.uid = "42";
         plan.source.options.insert("mode", "仅建档");
+        plan.schedule.window.late = 90;
         QCOMPARE(tasks.subscribe(plan, QStringList() << "9"), 1);
         const auto next = [&]()
         {
@@ -192,7 +205,7 @@ private slots:
         exportPersonal(library, path);
         Library other(dir.filePath("other.db"));
         importPersonal(other, path);
-        QVERIFY(Query(other.database(), "SELECT 1 FROM task_plan WHERE artist='9' AND paused").next());
+        QVERIFY(Query(other.database(), "SELECT 1 FROM task_plan WHERE artist='9' AND paused AND json_extract(snapshot,'$.timeWindow.late')=90").next());
         QVERIFY(Tasks(other).list().isEmpty());
     }
 
