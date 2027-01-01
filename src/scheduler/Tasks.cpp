@@ -278,6 +278,11 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
             SELECT o.file_id FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
             WHERE o.work_id=? AND o.page_no=? AND version=?)", id, i, page.value("version").toString());
         const auto file = version.next() ? version.number() : 0;
+        if (Query(db_, "SELECT 1 FROM original WHERE work_id=? AND page_no=? AND version<>?",
+            id, i, page.value("version").toString()).next())
+        {
+            page.insert("revision", true);
+        }
         for (const auto &location : locations)
         {
             if (location.page == i && location.available())

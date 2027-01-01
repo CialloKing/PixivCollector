@@ -86,7 +86,7 @@ void sidecar(Database &db, const Root &root, qint64 work, const QString &target,
     artist.insert("name", info.take("artistName"));
     info.insert("artist", artist);
     Query files(db, R"(
-        SELECT o.page_no,b.sha256,b.bytes,b.width,b.height,f.path,f.root_id
+        SELECT o.page_no,b.sha256,b.bytes,b.width,b.height,f.path,f.root_id,o.preferred
         FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
         JOIN blob_content b ON b.id=o.content_id
         WHERE o.work_id=? AND f.work_id=o.work_id AND f.page_no=o.page_no ORDER BY o.page_no,f.id)", work);
@@ -102,6 +102,7 @@ void sidecar(Database &db, const Root &root, qint64 work, const QString &target,
         version.insert("rootId", QString::number(files.number(6)));
         version.insert("origin", "pixiv");
         version.insert("role", "original");
+        version.insert("current", files.number(7) != 0);
         versions[int(files.number())].append(version);
     }
     QJsonArray pages;
@@ -160,7 +161,8 @@ void registerFile(Database &db, const Job &job, const Root &root, qint64 work, c
         throw std::runtime_error("现有路径的索引归属冲突。");
     }
     Query(db, R"(
-        INSERT OR REPLACE INTO original SELECT work_id,page_no,?,id,content_id FROM file_location
+        INSERT OR REPLACE INTO original(work_id,page_no,version,file_id,content_id)
+        SELECT work_id,page_no,?,id,content_id FROM file_location
         WHERE root_id=? AND path_key=?)", version, root.id, relative.toCaseFolded()).next();
     Query(db, "DELETE FROM download_setting WHERE key=?", "etag/" + QString::number(job.id)).next();
     tx.commit();
@@ -305,6 +307,15 @@ Result process(const Job &job, Transfer transfer, Database &db)
         }
     }
     QMutexLocker lock(&writer);
+    // 只有经过磁盘校验的版本才能成为当前版本，也允许站点恢复先前的原图。
+    {
+        Transaction tx(db);
+        Query(db, "UPDATE original SET preferred=0 WHERE work_id=? AND page_no=? AND preferred=1",
+            work, job.page).next();
+        Query(db, "UPDATE original SET preferred=1 WHERE work_id=? AND page_no=? AND version=?",
+            work, job.page, version).next();
+        tx.commit();
+    }
     QString state = reuse ? "reused" : "stored";
     if (job.run.options.value("sidecar").toBool(true))
     {

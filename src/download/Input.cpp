@@ -2,6 +2,7 @@
 #include "library/Recognition.h"
 
 #include <QJsonArray>
+#include <QCryptographicHash>
 #include <QUrl>
 #include <QUrlQuery>
 #include <stdexcept>
@@ -136,6 +137,13 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
         throw std::invalid_argument("请检查模板中的花括号。");
     }
     path += pattern.mid(start);
+    if (page.value("revision").toBool())
+    {
+        // 同一修订在重启和补页时得到同一路径，原文件不参与改名。
+        const auto version = page.value("version").toString().toUtf8();
+        const auto suffix = QCryptographicHash::hash(version, QCryptographicHash::Sha256).toHex().left(12);
+        path.insert(path.lastIndexOf('.'), "_v" + QString::fromLatin1(suffix));
+    }
     for (const auto &part : path.split('/'))
     {
         if (part.isEmpty() || part.endsWith('.') || part.endsWith(' ') || part.size() > 240

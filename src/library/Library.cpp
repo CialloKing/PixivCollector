@@ -177,7 +177,9 @@ Library::Library(const QString &path) : path_(QFileInfo(path).absoluteFilePath()
                      WHEN s.state NOT IN ('ready','new') AND f.seen<>s.generation THEN 'unchecked'
                      ELSE f.status END AS availability,
                 b.sha256,b.width,b.height,b.bytes,coalesce(f.page_no,-1) AS page,
-                f.work_id,f.title,f.artist,f.evidence,f.manual,f.metadata
+                f.work_id,f.title,f.artist,f.evidence,f.manual,f.metadata,
+                EXISTS(SELECT 1 FROM original v WHERE v.work_id=f.work_id AND v.page_no=f.page_no
+                    AND v.file_id=f.id AND v.content_id=f.content_id AND preferred=1) AS preferred
             FROM file_location f JOIN library_root r ON f.root_id=r.id
             JOIN scan_run s ON r.id=s.root_id JOIN blob_content b ON f.content_id=b.id
             LEFT JOIN offline o ON f.root_id=o.root_id;
@@ -384,7 +386,7 @@ Gallery Library::gallery(bool pendingOnly)
         FROM work w LEFT JOIN groups g ON w.id=g.work_id
         LEFT JOIN local_work l ON w.id=l.work_id LEFT JOIN source_info s ON w.id=s.work_id
         LEFT JOIN files f ON f.id=(SELECT id FROM files WHERE work_id=w.id
-                              ORDER BY availability!='ok',page=-1,page,id LIMIT 1)
+                              ORDER BY availability!='ok',page=-1,page,preferred DESC,id LIMIT 1)
         WHERE g.work_id IS NOT NULL OR (?=0 AND s.work_id IS NOT NULL
             AND EXISTS(SELECT 1 FROM work_origin o WHERE o.work_id=w.id) AND f.id IS NULL)
         ORDER BY w.added_at DESC,w.id DESC)", pendingOnly, pendingOnly);
@@ -448,7 +450,7 @@ QList<Location> Library::locations(qint64 work)
 {
     Query rows(*db_, R"(
         SELECT id,root,identity,path,stamp,availability,sha256,width,height,bytes,page,evidence,manual,metadata
-        FROM files WHERE work_id=? ORDER BY page=-1,page,id)", work);
+        FROM files WHERE work_id=? ORDER BY page=-1,page,preferred DESC,id)", work);
     QList<Location> result;
     while (rows.next())
     {

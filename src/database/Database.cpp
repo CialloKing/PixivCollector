@@ -121,6 +121,8 @@ constexpr auto downloadSchema = R"(
 )";
 
 constexpr auto automationSchema = R"(
+    ALTER TABLE original ADD COLUMN preferred INTEGER NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX preferred_original ON original(work_id,page_no) WHERE preferred=1;
     -- 入口、账号、范围和规则固定在计划内。修改周期不会清空范围内的核对记录。
     CREATE TABLE task_plan(
         id INTEGER PRIMARY KEY, uid TEXT NOT NULL REFERENCES account, entry TEXT NOT NULL,
