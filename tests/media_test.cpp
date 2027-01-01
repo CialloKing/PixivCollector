@@ -1,4 +1,6 @@
 #include "image/Ugoira.h"
+#include "archive/Backup.h"
+#include "library/Scan.h"
 #include "image/Convert.h"
 #include "library/Content.h"
 #include <QStandardPaths>
@@ -142,6 +144,13 @@ private slots:
         QCOMPARE(data.value("id").toString(), "11");
         QCOMPARE(data.value("type").toInt(), 2);
         QCOMPARE(data.value("ugoiraInfo").toObject().value("frames").toArray(), QJsonDocument::fromJson(timeline).array());
+        ScanControl control;
+        const auto rebuilt = dir.filePath("rebuilt.db");
+        rebuildLibrary(rebuilt, QStringList() << dir.filePath("原件"), control);
+        Library restored(rebuilt);
+        const auto recovered = versions(restored.database());
+        QCOMPARE(recovered.size(), 1);
+        QCOMPARE(Ugoira::load(recovered.first()).duration, 400);
         library.database().script("UPDATE task_page SET state='queued'");
         QCOMPARE(archive(job, transfer).state, Network::Result::Success);
         QCOMPARE(versions(library.database()).size(), 1);

@@ -59,8 +59,12 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
     file.status = "ok";
     file.bytes = entry.value("bytes").toInteger(-1);
     file.hash = entry.value("sha256").toString();
-    if ((media.kind != "ugoira" && media.kind != "backup") || file.page < 0
-        || !file.relative.startsWith(".pixivcollector/") || file.relative.contains("..") || file.relative.contains(':'))
+    // 任务下载的动图按命名模板放在作品目录，只有手动导入的原包固定在内部目录。
+    const bool package = media.kind == "ugoira" && file.relative.endsWith(".zip", Qt::CaseInsensitive)
+        && entry.value("timeline") == file.relative + ".frames.json";
+    if ((!package && (media.kind != "backup" || !file.relative.startsWith(".pixivcollector/"))) || file.page < 0
+        || QDir::isAbsolutePath(file.relative) || file.relative.contains('\\') || file.relative.contains(':')
+        || file.relative.split('/').contains("..") || QDir::cleanPath(file.relative) != file.relative)
     {
         return false;
     }
