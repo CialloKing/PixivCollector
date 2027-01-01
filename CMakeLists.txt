@@ -50,6 +50,7 @@ add_library(collector_desktop STATIC
     apps/desktop/LoginView.cpp
     apps/desktop/PixivClient.cpp
     apps/desktop/Reader.cpp
+    apps/desktop/Tray.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/NewTask.cpp
     apps/desktop/PlanForms.cpp

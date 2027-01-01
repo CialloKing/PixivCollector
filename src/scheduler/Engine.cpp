@@ -39,12 +39,19 @@ Engine::Engine(Library &library, QObject *parent)
 
 Engine::~Engine()
 {
+    stop();
+    pool_.waitForDone();
+}
+
+void Engine::stop()
+{
+    stopped_ = true;
     timer_.stop();
+    requests_.clear();
     for (const auto &job : std::as_const(jobs_))
     {
         job.budget->stop = true;
     }
-    pool_.waitForDone();
 }
 
 void Engine::updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source)
@@ -64,7 +71,12 @@ void Engine::receive(const Request &request, const QJsonObject &data, int status
     }
     try
     {
+        const bool expired = status == 401 && tasks.current(request.session, request.run.id, "discover");
         tasks.receive(request, data, status, delay);
+        if (expired)
+        {
+            emit notification("账号 " + request.run.uid + " 需要重新登录", true);
+        }
         emit changed();
     }
     catch (const std::exception &e)
@@ -75,6 +87,10 @@ void Engine::receive(const Request &request, const QJsonObject &data, int status
 
 void Engine::schedule()
 {
+    if (stopped_)
+    {
+        return;
+    }
     try
     {
         dispatch();
@@ -82,6 +98,20 @@ void Engine::schedule()
     catch (const std::exception &e)
     {
         emit problem(QString::fromUtf8(e.what()));
+    }
+}
+
+void Engine::report(const Run &run)
+{
+    Query row(library_.database(), R"(
+        SELECT complete<0 OR EXISTS(SELECT 1 FROM discovery WHERE run=t.id AND state='failed')
+            OR EXISTS(SELECT 1 FROM task_page WHERE run=t.id AND state IN ('failed','repair'))
+        FROM task_run t WHERE id=? AND phase='done')", run.id);
+    if (row.next())
+    {
+        const bool errors = row.number() != 0;
+        emit notification(QString("#%1 %2 · %3").arg(run.id).arg(run.entry,
+            errors ? "有异常，请查看下载管理" : "已完成"), errors);
     }
 }
 
@@ -191,6 +221,7 @@ void Engine::dispatch()
                 }
                 else
                 {
+                    report(run);
                     emit changed();
                 }
             }
@@ -255,6 +286,10 @@ bool Engine::start(const Run &run)
     if (!Query(db, "SELECT 1 FROM task_page WHERE run=? AND state='queued'", run.id).next())
     {
         Query(db, "UPDATE task_run SET phase='done' WHERE id=? AND phase='queue'", run.id).next();
+        if (sqlite3_changes(db.handle()))
+        {
+            report(run);
+        }
         emit changed();
     }
     return false;

@@ -387,6 +387,7 @@ MainWindow::MainWindow(Settings &settings, Library &library)
     rightOpen_ = state.value("rightOpen").toBool(true);
     preferRight_ = state.value("preferRight").toBool(false);
     applyAppearance(appearance_);
+    setupTray();
     refreshGallery();
     for (const auto &root : library_.roots())
     {
@@ -557,11 +558,17 @@ QJsonObject MainWindow::layoutState() const
     state.insert("leftOpen", leftOpen_);
     state.insert("rightOpen", rightOpen_);
     state.insert("preferRight", preferRight_);
+    state.insert("trayClose", trayClose_);
     return state;
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!quitting_ && !qApp->isSavingSession() && hideToTray())
+    {
+        event->ignore();
+        return;
+    }
     archive_->pause();
     archive_->hide();
     const auto error = settings_.save(appearance_, layoutState());

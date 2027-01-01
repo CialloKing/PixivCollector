@@ -15,6 +15,7 @@ public:
     void receive(const Request &request, const QJsonObject &data, int status, int delay);
     void updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source);
     void schedule();
+    void stop();
     Tasks tasks;
     QNetworkProxy globalProxy;
     QNetworkProxy pixivProxy;
@@ -25,12 +26,14 @@ signals:
     void changed();
     void activity(const QString &message);
     void problem(const QString &message);
+    void notification(const QString &message, bool warning);
 
 private:
     void dispatch();
     bool start(const Run &run);
     void finish(const Job &job, const Network::Result &result);
     void balance();
+    void report(const Run &run);
 
     Library &library_;
     QTimer timer_;
@@ -44,4 +47,5 @@ private:
     qint64 finishedBytes_ = 0;
     qint64 sampledBytes_ = 0;
     bool working_ = false;
+    bool stopped_ = false;
 };

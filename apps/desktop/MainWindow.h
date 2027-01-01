@@ -15,6 +15,7 @@ class AccountDialog;
 class Inspector;
 class QLineEdit;
 class QMenu;
+class QSystemTrayIcon;
 class QHBoxLayout;
 
 class MainWindow final : public QMainWindow
@@ -33,6 +34,8 @@ private:
     void refreshGallery(qint64 select = 0);
     void openSettings();
     void setupDownloads();
+    void setupTray();
+    bool hideToTray();
     void openReader(bool preview);
     void command(const QString &action);
     void chooseScope(const QString &scope, const QString &expression = QString());
@@ -79,4 +82,7 @@ private:
     bool leftOpen_ = true;
     bool rightOpen_ = true;
     bool preferRight_ = false;
+    QSystemTrayIcon *tray_ = nullptr;
+    bool quitting_ = false;
+    bool trayClose_ = true;
 };
