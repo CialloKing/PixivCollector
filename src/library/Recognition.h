@@ -35,6 +35,7 @@ struct Sidecar
     QString hash;
     qint64 bytes;
     QJsonObject source;
+    QString description;
 };
 
 // 只解析清单中的相对路径做匹配，不按外部提供的路径打开任何文件。

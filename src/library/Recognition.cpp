@@ -247,5 +247,10 @@ void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
             clues.artist = entry.artist;
         }
         clues.source = entry.source;
+        if (!entry.description.isEmpty())
+        {
+            clues.source.insert("description", entry.description);
+            clues.evidence << "TXT · 作品简介";
+        }
     }
 }

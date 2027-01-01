@@ -569,6 +569,10 @@ private slots:
             "thumb":"https:\/\/i.pximg.net/c/250x250_80_a2/custom-thumb/img/123_p0_custom1200.jpg",
             "title":"花","tags":["花束"],"tagsTranslOnly":["bouquet"],"bmk":12,"aiType":2,"bookmarkTags":["私有"]})");
         json.close();
+        QFile text(root.filePath("123-花-简介.txt"));
+        QVERIFY(text.open(QIODevice::WriteOnly));
+        text.write("月下花束");
+        text.close();
         Library library(dir.filePath("test.db"));
         ScanControl scan;
         const auto id = library.addRoot(root.path());
@@ -578,6 +582,7 @@ private slots:
         QCOMPARE(card.cover.page, 1);
         QCOMPARE(card.total(), 3);
         QCOMPARE(card.artist, "画师");
+        QCOMPARE(card.source.value("description").toString(), "月下花束");
         QCOMPARE(card.source.value("artistId").toString(), "98");
         QCOMPARE(card.source.value("bookmarks").toInt(), 12);
         QVERIFY(card.tags.contains("花束") && card.translations.contains("bouquet"));

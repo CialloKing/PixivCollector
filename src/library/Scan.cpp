@@ -130,7 +130,7 @@ QByteArray readCompanion(const QDir &root, const QString &relative, int limit, S
 class Descriptions
 {
 public:
-    explicit Descriptions(QStringList files)
+    Descriptions(QStringList files, const QHash<QString, QJsonObject> &metadata)
     {
         // 同一作品可能同时保留普通简介和带链接的纯文本版，优先选后者。
         files.sort(Qt::CaseInsensitive);
@@ -146,6 +146,8 @@ public:
             }
             Clues name;
             readName(name, stem + ".txt", QRegularExpression());
+            // 模板可能从元数据和简介名中去掉页号，例如 123-花-meta.json 和 123-花-简介.txt。
+            name.add("JSON", metadata.value(stem).value("id").toString(), -1);
             if (!name.pid.isEmpty() && !name.conflict && (links || !byPid.contains(name.pid)))
             {
                 byPid.insert(name.pid, file);
@@ -229,7 +231,7 @@ Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpr
     }
     if (!byPid.isEmpty() || !results.isEmpty() || !folder.text.isEmpty())
     {
-        Descriptions descriptions(folder.text);
+        Descriptions descriptions(folder.text, byName);
         // 元数据只有一条，不能把所有文件都归到元数据的第 0 页。
         for (const auto &relative : folder.images)
         {
@@ -264,7 +266,8 @@ Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpr
             }
             for (auto it = index.find(key); it != index.end() && it.key() == key; ++it)
             {
-                it->source.insert("description", text);
+                // 保持作品 JSON 和简介在多页间共享，避免为每一页复制整份资料。
+                it->description = text;
             }
         }
     }
@@ -285,6 +288,10 @@ QString sidecarKey(const Sidecars &index, const QString &relative)
     for (const auto &entry : entries)
     {
         out << entry.pid << entry.page << entry.title << entry.artist << entry.hash << entry.bytes << entry.source;
+        if (!entry.description.isEmpty())
+        {
+            out << entry.description;
+        }
     }
     return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex());
 }
