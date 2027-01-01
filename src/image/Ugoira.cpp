@@ -144,6 +144,58 @@ QImage Animation::image(int index) const
     return decoded;
 }
 
+QByteArray Animation::pack(const QByteArray &metadata, const std::atomic_bool *stop) const
+{
+    // 只写入已核验的帧，直接复制 JPEG / PNG / WebP 字节，避免再次编码或解压到磁盘。
+    qsizetype capacity = metadata.size() + 1024;
+    for (const auto &frame : frames)
+    {
+        capacity += frame.data.size() + 2 * frame.name.size() + 256;
+    }
+    if (metadata.isEmpty() || metadata.size() > maxTable)
+    {
+        invalid("内嵌动图时间表大小异常。");
+    }
+    QByteArray bytes(qMin<qsizetype>(capacity, maxZip), Qt::Uninitialized);
+    size_t used = 0;
+    std::unique_ptr<struct archive, decltype(&archive_write_free)> writer(archive_write_new(), archive_write_free);
+    auto *out = writer.get();
+    if (!out || archive_write_set_format_zip(out) != ARCHIVE_OK
+        || archive_write_zip_set_compression_store(out) != ARCHIVE_OK
+        || archive_write_open_memory(out, bytes.data(), bytes.size(), &used) != ARCHIVE_OK)
+    {
+        invalid("无法创建动图 ZIP。");
+    }
+    const auto add = [&](const QByteArray &name, const QByteArray &data)
+    {
+        if (stop && *stop)
+        {
+            invalid("已取消");
+        }
+        std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entry(archive_entry_new(), archive_entry_free);
+        archive_entry_set_pathname(entry.get(), name.constData());
+        archive_entry_set_filetype(entry.get(), AE_IFREG);
+        archive_entry_set_perm(entry.get(), 0644);
+        archive_entry_set_size(entry.get(), data.size());
+        if (archive_write_header(out, entry.get()) != ARCHIVE_OK
+            || archive_write_data(out, data.constData(), data.size()) != data.size())
+        {
+            invalid("写入动图 ZIP 失败或超过容量限制。");
+        }
+    };
+    for (const auto &frame : frames)
+    {
+        add(frame.name.toLatin1(), frame.data);
+    }
+    add("animation.json", metadata);
+    if (archive_write_close(out) != ARCHIVE_OK)
+    {
+        invalid("无法完成动图 ZIP，请检查容量限制。");
+    }
+    bytes.truncate(qsizetype(used));
+    return bytes;
+}
+
 Animation open(const QByteArray &zip, const QByteArray &timeline, const std::atomic_bool *stop)
 {
     if (zip.size() > maxZip || timeline.size() > maxTable)

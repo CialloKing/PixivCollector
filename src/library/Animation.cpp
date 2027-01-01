@@ -51,13 +51,22 @@ Animation load(const Media &media, const std::atomic_bool *stop)
 }
 
 qint64 save(Database &db, const Root &root, const QString &pid, const QString &relative,
-    const QByteArray &zip, const QByteArray &timeline, const QString &source, const std::atomic_bool *stop)
+    const QByteArray &zip, const QByteArray &timeline, const QString &source, const std::atomic_bool *stop,
+    QJsonObject embedded)
 {
     if (!validPid(pid))
     {
         throw std::invalid_argument("需要有效的 PID。");
     }
     const auto animation = open(zip, timeline, stop);
+    auto package = zip;
+    if (!embedded.isEmpty())
+    {
+        embedded.insert("frames", frames(timeline));
+        embedded.insert("width", animation.size.width());
+        embedded.insert("height", animation.size.height());
+        package = animation.pack(QJsonDocument(embedded).toJson(QJsonDocument::Compact), stop);
+    }
     QJsonObject metadata;
     if (source == "local")
     {
@@ -95,7 +104,7 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
     auto &file = media.file;
     file.page = 0;
     file.root = root.path;
-    file.hash = hash(zip);
+    file.hash = hash(package);
     file.size = animation.size;
     const auto digest = hash(timeline);
     file.relative = relative.isEmpty() ? ".pixivcollector/ugoira/" + pid + "_" + file.hash.left(16)
@@ -114,7 +123,7 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
     {
         throw std::runtime_error("已取消");
     }
-    storeBytes(dest, zip);
+    storeBytes(dest, package);
     storeBytes(timing, timeline);
     storeBytes(poster, thumbnail.data());
     file.stamp = fileStamp(dest);

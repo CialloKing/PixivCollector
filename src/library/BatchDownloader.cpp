@@ -191,6 +191,29 @@ QJsonObject result(const QJsonObject &work, int page)
     return data;
 }
 
+QJsonObject animationInfo(const QJsonObject &work)
+{
+    // 扩展的 animation.json 使用数字 PID，字段与单独的 *-meta.json 不同。
+    const auto data = result(work);
+    const auto info = data.value("ugoiraInfo").toObject();
+    QJsonObject metadata;
+    const QStringList fields =
+    {
+        "title", "tags", "date", "xRestrict", "user", "userId"
+    };
+    for (const auto &field : fields)
+    {
+        metadata.insert(field, data.value(field));
+    }
+    metadata.insert("id", data.value("idNum"));
+    metadata.insert("mime_type", info.value("mime_type"));
+    metadata.insert("originalSrc", data.value("original"));
+    metadata.insert("regularSrc", data.value("regular"));
+    const auto thumbnail = info.value("originalThumbnail").toString();
+    metadata.insert("thumbnail", thumbnail.isEmpty() ? data.value("thumb").toString() : thumbnail);
+    return metadata;
+}
+
 QString descriptionText(QString html)
 {
     // 站内短链接展开为 href，跳转页保留可读的外链文本。只做文本转换，不加载网页资源。

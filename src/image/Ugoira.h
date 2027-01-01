@@ -20,6 +20,7 @@ struct Animation
     int duration = 0;
 
     QImage image(int index) const;
+    QByteArray pack(const QByteArray &metadata, const std::atomic_bool *stop) const;
 };
 
 QByteArray read(const QString &path, bool timeline = false);

@@ -271,7 +271,8 @@ Result process(const Job &job, Transfer transfer, Database &db)
         }
         checkedPath(root, relative);
         const bool exists = QFileInfo::exists(dest);
-        if (exists && fileDigest(dest) != hash)
+        // 动图可能加入时间表，目标冲突由 storeBytes 按最终包的摘要判断。
+        if (!animated && exists && fileDigest(dest) != hash)
         {
             throw std::runtime_error("同名文件内容不同，已保留，请更改模板。");
         }
@@ -285,7 +286,9 @@ Result process(const Job &job, Transfer transfer, Database &db)
                 {
                     throw std::runtime_error("动图原包已变化。");
                 }
-                Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop);
+                const auto embedded = job.run.options.value("embedTimeline").toBool(true)
+                    ? BatchDownloader::animationInfo(info) : QJsonObject();
+                Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop, embedded);
             }
             catch (const std::exception &)
             {

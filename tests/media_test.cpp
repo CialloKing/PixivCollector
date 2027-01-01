@@ -38,14 +38,14 @@ QByteArray bundle(const QByteArray &last = "c.png", const QByteArray &meta = QBy
     {
         QBuffer buffer;
         buffer.open(QIODevice::WriteOnly);
-        QImage image(63, 49, QImage::Format_RGB32);
-        image.fill(QColor::fromHsv(n++ * 120, 255, 255));
         if (name == "animation.json")
         {
             buffer.write(meta);
         }
         else
         {
+            QImage image(63, 49, QImage::Format_RGB32);
+            image.fill(QColor::fromHsv(n++ * 120, 255, 255));
             image.save(&buffer, "PNG");
         }
         auto *entry = archive_entry_new();
@@ -97,15 +97,27 @@ private slots:
         QCOMPARE(library.gallery().cards.size(), 1);
     }
 
+    void archiveFrames_data()
+    {
+        QTest::addColumn<bool>("embed");
+        QTest::newRow("default") << true;
+        QTest::newRow("original") << false;
+    }
+
     void archiveFrames()
     {
+        QFETCH(bool, embed);
         QTemporaryDir dir;
         QDir(dir.path()).mkdir("原件");
         Library library(dir.filePath("media.db"));
         library.accounts().verify(library.accounts().begin(), "42", "甲");
         Tasks tasks(library);
-        tasks.create("作品", "42", library.addRoot(dir.filePath("原件")),
-            decode(R"({"input":{"11":[]},"mode":"直接下载","pattern":"{pid}.{ext}"})"));
+        auto options = decode(R"({"input":{"11":[]},"mode":"直接下载","pattern":"{pid}.{ext}"})");
+        if (!embed)
+        {
+            options.insert("embedTimeline", false);
+        }
+        tasks.create("作品", "42", library.addRoot(dir.filePath("原件")), options);
         const auto next = [&]()
         {
             return tasks.next(tasks.list().first());
@@ -137,6 +149,27 @@ private slots:
         QVERIFY(card.animated && !card.incomplete() && card.cover.available());
         const auto asset = versions(library.database()).first();
         QCOMPARE(Ugoira::load(asset).duration, 400);
+        const auto zip = Ugoira::read(asset.file.path());
+        QCOMPARE(asset.file.hash, Ugoira::hash(zip));
+        if (embed)
+        {
+            const auto json = Ugoira::embeddedTimeline(zip);
+            const auto info = QJsonDocument::fromJson(json).object();
+            QCOMPARE(info.value("id").toInteger(), 11);
+            QCOMPARE(info.value("width").toInt(), 63);
+            QCOMPARE(info.value("originalSrc"), meta.value("originalSrc"));
+            QCOMPARE(info.value("frames"), meta.value("frames"));
+            const auto original = Ugoira::open(bundle(), timeline);
+            const auto packed = Ugoira::open(zip, json);
+            for (int i = 0; i < packed.frames.size(); ++i)
+            {
+                QCOMPARE(packed.frames.at(i).data, original.frames.at(i).data);
+            }
+        }
+        else
+        {
+            QCOMPARE(zip, bundle());
+        }
         QFile metaFile(dir.filePath("原件/11-meta.json"));
         QVERIFY(metaFile.open(QIODevice::ReadOnly));
         const auto data = QJsonDocument::fromJson(metaFile.readAll()).object();
