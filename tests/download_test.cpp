@@ -130,6 +130,35 @@ private slots:
         QVERIFY(tasks.list(true).isEmpty());
     }
 
+    void randomSchedule()
+    {
+        Schedule clock;
+        clock.zone = "UTC";
+        clock.trigger = "间隔";
+        clock.expression = "1";
+        clock.window.whole = true;
+        const auto start = QDateTime::fromString("2027-01-31T00:00:00Z", Qt::ISODate).toSecsSinceEpoch();
+        auto slot = clock.reserve(start);
+        for (int i = 1; i <= 60; ++i)
+        {
+            QCOMPARE(slot.nominal, start + i * 60);
+            QVERIFY(slot.due > slot.nominal - 60 && slot.due <= slot.nominal);
+            slot = clock.reserve(slot.due, slot.nominal);
+        }
+        clock.trigger = "每日";
+        clock.expression = "0 9 * * *";
+        slot = clock.reserve(start + 54000);
+        QVERIFY(slot.due > start + 54000 && slot.due < start + 86400);
+        slot = clock.reserve(slot.due, slot.nominal);
+        QVERIFY(slot.due >= start + 86400 && slot.due < start + 172800);
+        clock.trigger = "Cron";
+        clock.expression = "0 0 * * *";
+        clock.window = TimeWindow::read(decode(R"({"early":75,"late":10})"));
+        slot = clock.reserve(start);
+        QVERIFY(slot.due >= start + 86400 - 75 && slot.due <= start + 86400 + 10);
+        QCOMPARE(clock.reserve(slot.nominal - 60, slot.nominal).nominal, start + 172800);
+    }
+
     void subscriptions()
     {
         QTemporaryDir dir;

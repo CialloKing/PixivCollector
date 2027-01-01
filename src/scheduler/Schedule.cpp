@@ -1,11 +1,22 @@
 #include "Schedule.h"
 
 #include <QDateTime>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <stdexcept>
 
 namespace
 {
+int intervalSeconds(const QString &expression)
+{
+    const auto minutes = expression.toInt();
+    if (minutes < 1 || minutes > 525600)
+    {
+        throw std::invalid_argument("间隔应为 1 至 525600 分钟。");
+    }
+    return minutes * 60;
+}
+
 QList<int> values(const QString &field, int low, int high)
 {
     static const QRegularExpression syntax(R"(^(\*|[0-9]+)(?:-([0-9]+))?(?:/([0-9]+))?$)");
@@ -35,6 +46,58 @@ QList<int> values(const QString &field, int low, int high)
 }
 }
 
+TimeWindow TimeWindow::read(const QJsonValue &value)
+{
+    const auto obj = value.toObject();
+    TimeWindow result;
+    result.whole = obj.value("whole").toBool();
+    if (!result.whole)
+    {
+        result.early = qBound(0, obj.value("early").toInt(), limit);
+        result.late = qBound(0, obj.value("late").toInt(), limit);
+    }
+    return result;
+}
+
+QJsonObject TimeWindow::json() const
+{
+    QJsonObject obj;
+    if (whole)
+    {
+        obj.insert("whole", true);
+    }
+    else if (early || late)
+    {
+        obj.insert("early", early);
+        obj.insert("late", late);
+    }
+    return obj;
+}
+
+qint64 TimeWindow::pick(qint64 nominal, qint64 first, qint64 last) const
+{
+    if (!whole)
+    {
+        first = qMax(first, nominal - early);
+        last = qMin(last, nominal + late);
+    }
+    if (first >= last)
+    {
+        return first;
+    }
+    return first + QRandomGenerator::global()->bounded(last - first + 1);
+}
+
+Appointment TimeWindow::interval(qint64 after, qint64 seconds, qint64 previous) const
+{
+    // 提前执行也要跨过本次基准。休眠错过多轮时直接定位到当前周期。
+    const auto start = previous ? previous + qMax<qint64>(0, after - previous) / seconds * seconds : after;
+    Appointment result;
+    result.nominal = start + seconds;
+    result.due = pick(result.nominal, qMax(after, start) + 1, whole ? result.nominal : result.nominal + seconds - 1);
+    return result;
+}
+
 qint64 Schedule::next(qint64 after, qint64 anchor) const
 {
     const QTimeZone timeZone(zone);
@@ -48,14 +111,7 @@ qint64 Schedule::next(qint64 after, qint64 anchor) const
     }
     if (trigger == "间隔")
     {
-        const auto minutes = expression.toInt();
-        if (minutes < 1 || minutes > 525600)
-        {
-            throw std::invalid_argument("间隔应为 1 至 525600 分钟。");
-        }
-        const qint64 step = minutes * 60;
-        // 补跑保持原来的节奏，避免休眠时间累积成漂移。
-        return after + step - (anchor && anchor <= after ? (after - anchor) % step : 0);
+        return TimeWindow().interval(after, intervalSeconds(expression), anchor).nominal;
     }
 
     const auto parts = expression.simplified().split(' ');
@@ -98,4 +154,68 @@ qint64 Schedule::next(qint64 after, qint64 anchor) const
         }
     }
     throw std::invalid_argument("该计划没有可执行的日期。");
+}
+
+namespace
+{
+Appointment onDate(const TimeWindow &window, const QDateTime &date, qint64 after)
+{
+    // 自然日可能只有 23 小时或长达 25 小时，以当地日期的实际边界抽取。
+    Appointment result;
+    result.nominal = date.toSecsSinceEpoch();
+    result.due = window.pick(result.nominal, qMax(after + 1, date.date().startOfDay(date.timeZone()).toSecsSinceEpoch()),
+        date.date().endOfDay(date.timeZone()).toSecsSinceEpoch());
+    return result;
+}
+}
+
+Appointment Schedule::reserve(qint64 after, qint64 previous) const
+{
+    const QTimeZone tz(zone);
+    if (window.whole && trigger.startsWith("每"))
+    {
+        // 全天随机忽略钟点，用正午查找计划日期，避免夏令时跳过原定钟点。
+        Schedule calendar = *this;
+        calendar.expression = "0 12 " + expression.simplified().section(' ', 2);
+        auto from = after;
+        if (!previous && tz.isValid())
+        {
+            const auto today = QDateTime::fromSecsSinceEpoch(after, tz).date();
+            if (after < today.endOfDay(tz).toSecsSinceEpoch())
+            {
+                from = today.startOfDay(tz).toSecsSinceEpoch() - 1;
+            }
+        }
+        return onDate(window, QDateTime::fromSecsSinceEpoch(calendar.next(qMax(from, previous)), tz), after);
+    }
+    if (trigger == "间隔" && tz.isValid())
+    {
+        return window.interval(after, intervalSeconds(expression), previous);
+    }
+    Appointment result;
+    result.nominal = next(qMax(after, previous));
+    result.due = result.nominal;
+    if (result.nominal && (window.whole || window.early || window.late))
+    {
+        const auto first = window.whole ? result.nominal : qMax(after, previous) + 1;
+        result.due = window.pick(result.nominal, first, next(result.nominal) - 1);
+    }
+    return result;
+}
+
+Appointment Schedule::monthly(qint64 after, qint64 previous) const
+{
+    auto date = QDateTime::fromSecsSinceEpoch(previous ? previous : after, QTimeZone(zone)).addMonths(1);
+    while (date.isValid() && date.toSecsSinceEpoch() <= after)
+    {
+        date = date.addMonths(1);
+    }
+    if (window.whole)
+    {
+        return onDate(window, date, after);
+    }
+    Appointment result;
+    result.nominal = date.toSecsSinceEpoch();
+    result.due = window.pick(result.nominal, qMax(after, previous) + 1, date.addMonths(1).toSecsSinceEpoch() - 1);
+    return result;
 }
