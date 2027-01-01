@@ -490,6 +490,8 @@ private slots:
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
                   "DROP TABLE media; DROP TABLE availability;"
+                  "DROP TABLE command_log; DROP TABLE inspection_item; DROP TABLE inspection;"
+                  "DROP TABLE visit; DROP TABLE relocation_item; DROP TABLE relocation;"
                   "DROP TABLE similarity_review; DROP TABLE fingerprint; DROP TABLE exclusion;"
                   "DROP TRIGGER release_local; DROP TRIGGER file_changed; DROP TRIGGER file_added; DROP TABLE file_ref;"
                   "DROP TABLE reevaluation; DROP TABLE plan_item; DROP TABLE plan_run; DROP TABLE task_plan;"

@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 8;
+constexpr int schemaVersion = 9;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -207,6 +207,29 @@ constexpr auto mediaSchema = R"(
     CREATE UNIQUE INDEX preferred_media ON media(work_id,kind,page) WHERE preferred=1;
 )";
 
+constexpr auto maintenanceSchema = R"(
+    CREATE TABLE command_log(
+        request TEXT PRIMARY KEY, digest TEXT NOT NULL, started INTEGER NOT NULL, result TEXT NOT NULL DEFAULT '');
+    CREATE TABLE inspection(
+        id INTEGER PRIMARY KEY, started INTEGER NOT NULL, state TEXT NOT NULL,
+        deep INTEGER NOT NULL, manual INTEGER NOT NULL, rate INTEGER NOT NULL);
+    CREATE TABLE inspection_item(
+        id INTEGER PRIMARY KEY, run INTEGER NOT NULL REFERENCES inspection ON DELETE CASCADE,
+        kind TEXT NOT NULL, item INTEGER NOT NULL, work INTEGER NOT NULL DEFAULT 0, page INTEGER NOT NULL DEFAULT -1,
+        status TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
+    CREATE INDEX inspection_queue ON inspection_item(run,status,id);
+    CREATE TABLE visit(work_id INTEGER PRIMARY KEY REFERENCES work ON DELETE CASCADE, viewed INTEGER NOT NULL);
+    ALTER TABLE task_page ADD COLUMN received INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE relocation(
+        id INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES library_root,
+        destination INTEGER NOT NULL REFERENCES library_root, moving INTEGER NOT NULL,
+        state TEXT NOT NULL, UNIQUE(source,destination,moving));
+    CREATE TABLE relocation_item(
+        job INTEGER NOT NULL REFERENCES relocation ON DELETE CASCADE,
+        file INTEGER NOT NULL REFERENCES file_location, stamp TEXT NOT NULL,
+        target INTEGER REFERENCES file_location, state TEXT NOT NULL, PRIMARY KEY(job,file));
+)";
+
 qint64 scalar(Database &db, const char *sql)
 {
     Query query(db, sql);
@@ -261,7 +284,16 @@ void Database::snapshot(int version)
     {
         throw std::runtime_error("无法创建升级备份目录。");
     }
+    copyTo(path);
+}
+
+void Database::copyTo(const QString &path)
+{
     // WAL 中可能还有尚未写回主文件的事务。
+    if (QFileInfo::exists(path))
+    {
+        throw std::runtime_error("快照目标已存在。");
+    }
     Database copy(path, true);
     auto *backup = sqlite3_backup_init(copy.handle(), "main", handle(), "main");
     if (!backup)
@@ -333,6 +365,10 @@ void Database::initialize()
         {
             script(mediaSchema);
         }
+        else if (i == 9)
+        {
+            script(maintenanceSchema);
+        }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
     }
@@ -340,7 +376,9 @@ void Database::initialize()
     {
         verify(*this);
     }
-    script("UPDATE scan_run SET state='paused' WHERE state='scanning'; UPDATE library SET clean_exit=0;");
+    script("UPDATE scan_run SET state='paused' WHERE state='scanning'; UPDATE library SET clean_exit=0;"
+           "UPDATE inspection SET state='paused' WHERE state='running';"
+           "UPDATE relocation SET state='paused' WHERE state='running';");
     transaction.commit();
 }
 

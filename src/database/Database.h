@@ -10,6 +10,7 @@ class Database
 public:
     explicit Database(const QString &path, bool create = false);
     void initialize();
+    void copyTo(const QString &path);
     void script(const char *sql);
     sqlite3 *handle() const
     {

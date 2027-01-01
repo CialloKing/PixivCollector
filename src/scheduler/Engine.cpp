@@ -306,6 +306,8 @@ bool Engine::start(const Run &run)
 void Engine::finish(const Job &job, const Network::Result &result)
 {
     using Network::Result;
+    Query(library_.database(), "UPDATE task_page SET received=received+? WHERE id=?",
+        job.budget->bytes.load(), job.id).next();
     if (result.state == Result::Stopped || result.state == Result::Success)
     {
         return;
