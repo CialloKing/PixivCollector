@@ -89,9 +89,13 @@
 
 ## Ugoira 动图
 
-- **取得原包**　作品任务识别动图后请求原始 ZIP 与帧表。已有文件可从「Ugoira 动图 → 导入原包」选择 ZIP 或 `.ugoira` 文件，再确认 PID。程序自动读取包内的 `animation.json`，没有内嵌帧表时可选择扩展的 `*-meta.json` 或独立时间表。导入会复制原包和帧表到默认归档目录。支持按顺序排列的 `[{"file":"000000.jpg","delay":80}]` 数组，以及带 `frames` 或 `body.frames` 的对象，延时单位为毫秒。
+- **下载 ZIP**　在新建任务、订阅画师、监控公开收藏或编辑计划的「动图下载」中设置。默认将兼容 PixivBatchDownloader 的 `animation.json` 放在 ZIP 根目录，包含帧名、毫秒延时和作品信息，原帧不重新编码。关闭后按站点原样保存 ZIP。设置只影响新下载的包，已有包保持不变。
+- **同时转换**　默认不额外转换。可多选 GIF、无损 WebP、APNG、WebM 和 MP4。成品沿用下载模板，只替换扩展名。转换失败时保留 ZIP 和已完成的格式。解决同名冲突或修复 FFmpeg 后，点「重试失败」可复用本地原包和已校验的成品。
+- **GIF 画质**　自动转换和手动导出均按最高画质处理，保留原始分辨率，逐帧生成最多 256 色的独立调色板并采用 Sierra 抖动。GIF 的颜色和半透明表现受格式限制，延时按百分之一秒取整。需要保留完整色彩和毫秒延时时可选 WebP 或 APNG。
+- **保留帧表**　独立的 `.zip.frames.json` 始终用于本地播放和完整性校验，请与 ZIP 一起保留。包内时间表与「另存文件 → 元数据 JSON」可以独立选择。若要用归档目录重建原包和转换成品的关联，请同时保留 `*-meta.json`。
+- **导入原包**　在「Ugoira 动图 → 导入原包」选择 ZIP 或 `.ugoira` 文件，再确认 PID。程序自动读取包内的 `animation.json`，没有内嵌帧表时可选择扩展的 `*-meta.json` 或独立时间表。导入会复制原包和帧表到默认归档目录。支持按顺序排列的 `[{"file":"000000.jpg","delay":80}]` 数组，以及带 `frames` 或 `body.frames` 的对象，延时单位为毫秒。
 - **播放与导出**　双击动图播放，暂停后可拖动滑块定位到单帧。在动图列表用 Ctrl 或 Shift 多选后点「导出所选」，选择格式和目录，检查冲突后开始。已有目标跳过，取消保留已完成项。原始导出请把 ZIP 和同名 `.frames.json` 一起保留。
-- **转换环境**　播放、原样导出和 Animated WebP 可直接使用。GIF、APNG、WebM 和 MP4 需要带 libvpx、libx264 及对应编码器的 FFmpeg。将 `ffmpeg.exe` 与配套 DLL 放在程序旁，或配置系统 PATH。GIF 延时按百分之一秒取整，视频会将奇数宽高补齐到偶数。
+- **转换环境**　播放、原样导出和 Animated WebP 可直接使用。便携包已附 FFmpeg。自行构建时请将带 libvpx、libx264 和 GIF、APNG 编码器的 `ffmpeg.exe` 与配套 DLL 放在程序旁，或配置系统 PATH。视频会将奇数宽高补齐到偶数。
 
 ## 维护与恢复
 
@@ -117,12 +121,13 @@
 .\PixivCollectorCLI.exe archive verify --resume 1
 .\PixivCollectorCLI.exe task list --json
 .\PixivCollectorCLI.exe task create --uid 123 --input 456 --request-id import-456 --description
+.\PixivCollectorCLI.exe task create --uid 123 --input 789 --ugoira-formats "gif,mp4"
 .\PixivCollectorCLI.exe task run 1
 .\PixivCollectorCLI.exe task pause 1
 .\PixivCollectorCLI.exe task resume 1
 ```
 
-请替换示例路径、账号、PID 和任务编号。巡检续跑使用返回的 `operationId`。`--rate` 单位为 KiB/s，0 表示不限速。重发相同写操作可复用 `--request-id`，要再次执行请换新编号。用 `--config` 指定配置文件，`--help` 列出命令。退出码和 JSON 格式见[命令行约定](docs/ARCHITECTURE.md#cli-约定)。
+请替换示例路径、账号、PID 和任务编号。巡检续跑使用返回的 `operationId`。`--rate` 单位为 KiB/s，0 表示不限速。`--no-embed-timeline` 关闭动图 ZIP 内嵌时间表，`--ugoira-formats` 接受英文逗号分隔的 `gif,webp,apng,webm,mp4` 中任意几项。重发相同写操作可复用 `--request-id`，要再次执行请换新编号。用 `--config` 指定配置文件，`--help` 列出命令。退出码和 JSON 格式见[命令行约定](docs/ARCHITECTURE.md#cli-约定)。
 
 ## Windows x64 构建
 
