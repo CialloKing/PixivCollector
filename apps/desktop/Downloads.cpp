@@ -263,6 +263,23 @@ private:
             summary << options.value("mode").toString() << options.value("type").toString()
                     << options.value("date").toString() << options.value("begin").toString()
                     << options.value("end").toString() << base;
+            if (run.entry == "排行")
+            {
+                summary << QString("名次 %1 至 %2").arg(options.value("first").toInt(1))
+                    .arg(options.value("limit").toInt() ? QString::number(options.value("limit").toInt()) : "末尾");
+            }
+            else if (options.value("limit").toInt())
+            {
+                summary << QString("前 %1 件").arg(options.value("limit").toInt());
+            }
+            if (options.contains("visibility"))
+            {
+                summary << (options.value("visibility") == "hide" ? "非公开" : "公开");
+            }
+            if (run.entry == "搜索")
+            {
+                summary << options.value("sort").toString();
+            }
             if (run.complete <= 0)
             {
                 summary << "未核对完 · 位置 " + QString::number(run.cursor);
@@ -270,6 +287,10 @@ private:
             if (tasks_.limited() && active)
             {
                 summary << "来源限流 · 等待至 " + QDateTime::fromSecsSinceEpoch(tasks_.setting("pixiv.wait").toLongLong()).toString("HH:mm:ss");
+            }
+            if (run.wake > QDateTime::currentSecsSinceEpoch())
+            {
+                summary << "等待至 " + QDateTime::fromSecsSinceEpoch(run.wake).toString("HH:mm:ss");
             }
             summary << run.message;
             summary.removeAll(QString());
@@ -319,10 +340,10 @@ private:
                     continue;
                 }
                 auto *item = new QTreeWidgetItem(group);
-                const auto data = decode(rows.text(7));
+                const auto pageData = decode(rows.text(7));
                 const auto state = rows.text(9);
-                const auto bytes = data.value("bytes").toInteger(-1);
-                item->setText(0, "p" + rows.text(6) + "  " + data.value("local").toString());
+                const auto bytes = pageData.value("bytes").toInteger(-1);
+                item->setText(0, "p" + rows.text(6) + "  " + pageData.value("local").toString());
                 item->setText(1, status(state));
                 item->setText(2, bytes < 0 ? "未知" : QLocale().formattedDataSize(bytes));
                 item->setText(3, rows.text(8));
@@ -346,7 +367,7 @@ private:
                 item->setText(4, reason);
                 item->setToolTip(4, reason);
                 item->setToolTip(3, rows.text(8));
-                item->setData(0, Qt::UserRole + 1, data.value("thumb").toString());
+                item->setData(0, Qt::UserRole + 1, pageData.value("thumb").toString());
                 if (run.phase == "preview" && state == "preview")
                 {
                     item->setData(0, Qt::UserRole, rows.number(5));

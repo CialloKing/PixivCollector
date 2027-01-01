@@ -42,14 +42,14 @@ public:
     }
 
 protected:
-    bool canInsertFromMimeData(const QMimeData *data) const override
+    bool canInsertFromMimeData(const QMimeData *mime) const override
     {
-        return data->hasUrls() || QPlainTextEdit::canInsertFromMimeData(data);
+        return mime->hasUrls() || QPlainTextEdit::canInsertFromMimeData(mime);
     }
 
-    void insertFromMimeData(const QMimeData *data) override
+    void insertFromMimeData(const QMimeData *mime) override
     {
-        const auto urls = data->urls();
+        const auto urls = mime->urls();
         if (urls.size() == 1 && urls.first().isLocalFile())
         {
             try
@@ -62,7 +62,7 @@ protected:
             }
             return;
         }
-        QPlainTextEdit::insertFromMimeData(data);
+        QPlainTextEdit::insertFromMimeData(mime);
     }
 };
 
@@ -283,11 +283,16 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
             {
                 throw std::invalid_argument(("未识别有效编号。\n" + parsed.messages.mid(0, 12).join('\n')).toStdString());
             }
-            if (!parsed.messages.isEmpty() && QMessageBox::question(&dialog, "检查清单",
-                parsed.messages.mid(0, 12).join('\n') + QString("\n共 %1 条提示，继续处理 %2 个有效编号？")
-                    .arg(parsed.messages.size()).arg(parsed.pages.size())) != QMessageBox::Yes)
+            if (!parsed.messages.isEmpty())
             {
-                return;
+                QMessageBox review(QMessageBox::Question, "检查清单",
+                    parsed.messages.mid(0, 8).join('\n') + QString("\n共 %1 条提示，继续处理 %2 个有效编号？")
+                        .arg(parsed.messages.size()).arg(parsed.pages.size()), QMessageBox::Yes | QMessageBox::No, &dialog);
+                review.setDetailedText(parsed.messages.join('\n'));
+                if (review.exec() != QMessageBox::Yes)
+                {
+                    return;
+                }
             }
             if (!artists)
             {
