@@ -22,6 +22,10 @@ QPushButton, QComboBox, QLineEdit {
 }
 QLineEdit { color: @secondary; background: @background; border-color: transparent; }
 QComboBox QAbstractItemView { background: @panel; color: @text; selection-background-color: #3478f6; }
+QListWidget { border: 1px solid @line; border-radius: 8px; background: @panel; color: @text; }
+QListWidget::item { border-radius: 6px; padding: 12px; }
+QListWidget::item:selected { background: @selected; color: @accent; }
+QCheckBox { color: @text; }
 QPushButton[role="icon"], QPushButton[role="flat"], QPushButton[role="nav"] {
     background: transparent; border-color: transparent; padding: 0 8px;
 }

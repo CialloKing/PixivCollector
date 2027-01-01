@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "GalleryView.h"
+#include "ArchiveDialog.h"
 #include "library/Scan.h"
 
 #include <QApplication>
@@ -34,9 +35,13 @@ private slots:
             image.fill(i == 1 ? Qt::blue : Qt::red);
             QVERIFY(image.save(root.filePath(QString("%1_p0.png").arg(i))));
         }
-        ScanControl control;
-        const auto id = library.addRoot(root.path());
-        QCOMPARE(scanRoot(library.databasePath(), id, false, control).state, "ready");
+        library.addRoot(root.path());
+        ArchiveDialog manager(library, nullptr);
+        manager.manage();
+        manager.findChild<QPushButton *>("scan")->click();
+        manager.close();
+        QTRY_VERIFY(!manager.busy());
+        QCOMPARE(library.roots().first().state, "ready");
         auto cards = library.gallery().cards;
         std::sort(cards.begin(), cards.end(), [](const Card &a, const Card &b)
         {
