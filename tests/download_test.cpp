@@ -8,7 +8,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "network/Transfer.h"
-#include "download/Archive.h"
+#include "scheduler/Engine.h"
 
 class DownloadTest : public QObject
 {
@@ -70,6 +70,57 @@ private slots:
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), "abcdef");
         }
+    }
+
+    void engine()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("queue.db"));
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "42", "甲");
+        accounts.verify(accounts.begin(), "43", "乙");
+        Engine engine(library);
+        auto &tasks = engine.tasks;
+        QJsonObject options;
+        options.insert("mode", "仅建档");
+        options.insert("query", "猫");
+        tasks.create("收藏", "42", 0, options);
+        tasks.create("搜索", "43", 0, options);
+        const auto paused = tasks.create("排行", "43", 0, options);
+        tasks.control(paused, "暂停");
+        QList<Request> requests;
+        connect(&engine, &Engine::requestReady, this, [&](const Request &request)
+        {
+            requests << request;
+        });
+        engine.schedule();
+        QCOMPARE(requests.size(), 2);
+        for (const auto &request : std::as_const(requests))
+        {
+            engine.receive(request, QJsonDocument::fromJson(
+                R"({"body":{"works":[{"id":"11"}],"illustManga":{"data":[{"id":"11"}],"total":1},"total":1}})").object(), 200, 0);
+        }
+        requests.clear();
+        engine.schedule();
+        QCOMPARE(requests.size(), 2);
+        for (const auto &request : std::as_const(requests))
+        {
+            engine.receive(request, QJsonDocument::fromJson(
+                R"({"body":{"id":"11","pageCount":1,"userId":"9"}})").object(), 200, 0);
+        }
+        engine.schedule();
+        const auto gallery = library.gallery();
+        QCOMPARE(gallery.cards.size(), 1);
+        QCOMPARE(gallery.cards.first().origins.size(), 2);
+        QCOMPARE(gallery.files, 0);
+        tasks.control(paused, "继续");
+        requests.clear();
+        engine.schedule();
+        QCOMPARE(requests.size(), 1);
+        engine.receive(requests.first(), QJsonObject(), 429, 60);
+        QVERIFY(tasks.limited());
+        tasks.control(paused, "取消");
+        QVERIFY(tasks.list(true).isEmpty());
     }
 
     void original()

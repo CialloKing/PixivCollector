@@ -20,6 +20,7 @@ add_library(collector_core STATIC
     src/download/Input.cpp
     src/filter/Rules.cpp
     src/providers/Pixiv.cpp
+    src/scheduler/Engine.cpp
     src/scheduler/Tasks.cpp
     src/network/Transfer.cpp
     src/image/Tile.cpp
@@ -31,7 +32,7 @@ add_library(collector_core STATIC
     src/library/Search.cpp
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
-target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network unofficial::sqlite3::sqlite3)
+target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurrent unofficial::sqlite3::sqlite3)
 
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp

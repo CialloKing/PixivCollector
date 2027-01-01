@@ -1,0 +1,258 @@
+#include "Engine.h"
+
+#include <QDateTime>
+#include <QFutureWatcher>
+#include <QSet>
+#include <QtConcurrentRun>
+
+namespace
+{
+QNetworkProxy loadProxy(const QString &text)
+{
+    const auto obj = decode(text);
+    const auto type = obj.value("type").toInt();
+    return QNetworkProxy(QNetworkProxy::ProxyType(type), obj.value("host").toString(),
+        quint16(obj.value("port").toInt()));
+}
+
+QString proxySettings(const QNetworkProxy &proxy)
+{
+    QJsonObject obj;
+    obj.insert("type", int(proxy.type()));
+    obj.insert("host", proxy.hostName());
+    obj.insert("port", proxy.port());
+    return encode(obj);
+}
+}
+
+Engine::Engine(Library &library, QObject *parent)
+    : QObject(parent), tasks(library), library_(library)
+{
+    globalProxy = loadProxy(tasks.setting("globalProxy"));
+    pixivProxy = loadProxy(tasks.setting("pixivProxy"));
+    connect(&timer_, &QTimer::timeout, this, &Engine::schedule);
+    timer_.start(500);
+}
+
+Engine::~Engine()
+{
+    timer_.stop();
+    for (const auto &job : std::as_const(jobs_))
+    {
+        job.budget->stop = true;
+    }
+    pool_.waitForDone();
+}
+
+void Engine::updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source)
+{
+    // 认证只在本次进程中使用。便携图库不保存代理用户名和密码。
+    tasks.save("globalProxy", proxySettings(global));
+    tasks.save("pixivProxy", proxySettings(source));
+    globalProxy = global;
+    pixivProxy = source;
+}
+
+void Engine::receive(const Request &request, const QJsonObject &data, int status, int delay)
+{
+    if (!requests_.remove(request.run.id))
+    {
+        return;
+    }
+    try
+    {
+        tasks.receive(request, data, status, delay);
+        emit changed();
+    }
+    catch (const std::exception &e)
+    {
+        emit problem(QString::fromUtf8(e.what()));
+    }
+}
+
+void Engine::schedule()
+{
+    try
+    {
+        dispatch();
+    }
+    catch (const std::exception &e)
+    {
+        emit problem(QString::fromUtf8(e.what()));
+    }
+}
+
+void Engine::balance()
+{
+    const auto global = tasks.setting("rate").toLongLong() * 1024;
+    QHash<qint64, int> count;
+    for (const auto &job : std::as_const(jobs_))
+    {
+        ++count[job.run.id];
+    }
+    for (const auto &job : std::as_const(jobs_))
+    {
+        const auto perTask = qint64(job.run.rate) * 1024 / count.value(job.run.id);
+        const auto share = global / jobs_.size();
+        job.budget->bytesPerSecond = share && perTask ? qMin(share, perTask) : qMax(share, perTask);
+    }
+}
+
+void Engine::dispatch()
+{
+    auto runs = tasks.list(true);
+    timer_.setInterval(runs.isEmpty() ? 1200 : 200);
+    QSet<qint64> busy;
+    for (const auto &request : std::as_const(requests_))
+    {
+        busy.insert(request.run.id);
+    }
+    for (auto &job : jobs_)
+    {
+        busy.insert(job.run.id);
+        if (!tasks.current(sessions_.value(job.id), job.run.id, "queue"))
+        {
+            job.budget->stop = true;
+        }
+        for (const auto &run : std::as_const(runs))
+        {
+            if (job.run.id == run.id)
+            {
+                job.run.rate = run.rate;
+            }
+        }
+    }
+    if (runs.isEmpty() || tasks.limited())
+    {
+        return;
+    }
+    const auto taskLimit = qBound(1, tasks.setting("parallelTasks").isEmpty() ? 2 : tasks.setting("parallelTasks").toInt(), 8);
+    const auto fileLimit = qBound(1, tasks.setting("parallelFiles").isEmpty() ? 3 : tasks.setting("parallelFiles").toInt(), 12);
+    pool_.setMaxThreadCount(fileLimit);
+    // 同级任务轮流领取一个文件，避免先枚举的大画师占满所有空位。
+    const auto last = std::find_if(runs.begin(), runs.end(), [&](const Run &run)
+    {
+        return run.id == last_;
+    });
+    if (last != runs.end())
+    {
+        std::rotate(runs.begin(), last + 1, runs.end());
+        std::stable_sort(runs.begin(), runs.end(), [](const Run &a, const Run &b)
+        {
+            return a.priority > b.priority;
+        });
+    }
+    bool added = false;
+    do
+    {
+        added = false;
+        for (const auto &run : std::as_const(runs))
+        {
+            if ((!busy.contains(run.id) && busy.size() >= taskLimit) || requests_.contains(run.id)
+                || run.wake > QDateTime::currentSecsSinceEpoch()
+                || !library_.accounts().active(library_.accounts().session(run.uid)))
+            {
+                continue;
+            }
+            if (run.phase == "discover" && tasks.current(library_.accounts().session(run.uid), run.id, "discover"))
+            {
+                const auto request = tasks.next(run);
+                if (!request.url.isEmpty())
+                {
+                    requests_.insert(run.id, request);
+                    busy.insert(run.id);
+                    last_ = run.id;
+                    emit requestReady(request);
+                }
+                else
+                {
+                    emit changed();
+                }
+            }
+            else if (run.phase == "queue" && jobs_.size() < fileLimit && start(run))
+            {
+                busy.insert(run.id);
+                last_ = run.id;
+                added = true;
+            }
+        }
+    } while (added && jobs_.size() < fileLimit);
+    balance();
+}
+
+bool Engine::start(const Run &run)
+{
+    auto &db = library_.database();
+    Query rows(db, R"(
+        SELECT id,pid,page FROM task_page WHERE run=? AND state='queued' AND wake<=? ORDER BY id)",
+        run.id, QDateTime::currentSecsSinceEpoch());
+    while (rows.next())
+    {
+        Job job;
+        job.id = rows.number();
+        job.pid = rows.text(1);
+        job.page = int(rows.number(2));
+        const bool duplicate = std::any_of(jobs_.cbegin(), jobs_.cend(), [&](const Job &other)
+        {
+            return other.pid == job.pid && other.page == job.page;
+        });
+        if (duplicate)
+        {
+            continue;
+        }
+        job.run = run;
+        job.database = library_.databasePath();
+        job.global = globalProxy;
+        job.source = pixivProxy;
+        sessions_.insert(job.id, library_.accounts().session(run.uid));
+        jobs_.insert(job.id, job);
+        balance();
+        auto *watcher = new QFutureWatcher<Network::Result>(this);
+        connect(watcher, &QFutureWatcher<Network::Result>::finished, this, [this, watcher, job]()
+        {
+            watcher->deleteLater();
+            jobs_.remove(job.id);
+            sessions_.remove(job.id);
+            try
+            {
+                finish(job, watcher->result());
+                emit changed();
+            }
+            catch (const std::exception &e)
+            {
+                emit problem(QString::fromUtf8(e.what()));
+            }
+        });
+        watcher->setFuture(QtConcurrent::run(&pool_, archive, job, transfer));
+        return true;
+    }
+    if (!Query(db, "SELECT 1 FROM task_page WHERE run=? AND state='queued'", run.id).next())
+    {
+        Query(db, "UPDATE task_run SET phase='done' WHERE id=? AND phase='queue'", run.id).next();
+        emit changed();
+    }
+    return false;
+}
+
+void Engine::finish(const Job &job, const Network::Result &result)
+{
+    using Network::Result;
+    if (result.state == Result::Stopped || result.state == Result::Success)
+    {
+        return;
+    }
+    auto &db = library_.database();
+    const bool retry = result.state == Result::Transient;
+    Query attempts(db, "SELECT attempts FROM task_page WHERE id=?", job.id);
+    attempts.next();
+    const int count = int(attempts.number());
+    const bool failed = result.state == Result::Failed || result.state == Result::Restart || (retry && count >= 3);
+    if (result.state == Result::Limited)
+    {
+        tasks.throttle(result.seconds);
+    }
+    const auto delay = retry ? 2 << qMin(count, 3) : result.seconds;
+    Query(db, "UPDATE task_page SET state=?,message=?,wake=?,attempts=attempts+? WHERE id=? AND state='queued'",
+        QString(failed ? "failed" : "queued"), result.message, QDateTime::currentSecsSinceEpoch() + delay,
+        retry, job.id).next();
+}

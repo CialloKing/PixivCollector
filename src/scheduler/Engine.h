@@ -1,0 +1,40 @@
+#pragma once
+
+#include "download/Archive.h"
+#include <QThreadPool>
+#include <QTimer>
+
+class Engine final : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit Engine(Library &library, QObject *parent = nullptr);
+    ~Engine() override;
+    void receive(const Request &request, const QJsonObject &data, int status, int delay);
+    void updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source);
+    void schedule();
+    Tasks tasks;
+    QNetworkProxy globalProxy;
+    QNetworkProxy pixivProxy;
+    Transfer transfer = Network::fetch;
+
+signals:
+    void requestReady(const Request &request);
+    void changed();
+    void problem(const QString &message);
+
+private:
+    void dispatch();
+    bool start(const Run &run);
+    void finish(const Job &job, const Network::Result &result);
+    void balance();
+
+    Library &library_;
+    QTimer timer_;
+    QThreadPool pool_;
+    QHash<qint64, Request> requests_;
+    QHash<qint64, Job> jobs_;
+    QHash<qint64, Session> sessions_;
+    qint64 last_ = 0;
+};
