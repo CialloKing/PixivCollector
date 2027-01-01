@@ -1,0 +1,36 @@
+PixivCollector v1.0.0 · Release x64 · MSVC 14.52.37025 CRT
+VC 运行库来自 Visual Studio 的 Redist。系统提供 WIC 和 Schannel。WebView2 Runtime 另装。
+vcpkg a4f7ce4b92eefd9be070cf555dcf761e6cb204f4
+Qt 动态链接，未签名依赖仅移除诊断文件名中的本机目录。
+brotli:x64-windows-release@1.2.1
+bzip2:x64-windows-release@1.0.8#6
+double-conversion:x64-windows-release@3.4.0
+freetype:x64-windows-release@2.15.0
+harfbuzz:x64-windows-release@15.1.0#1
+libarchive:x64-windows-release@3.8.9
+libjpeg-turbo:x64-windows-release@3.2.1#1
+libpng:x64-windows-release@1.6.59#1
+libwebp:x64-windows-release@1.6.0#3
+md4c:x64-windows-release@0.6.0
+pcre2:x64-windows-release@10.50
+qtbase:x64-windows-release@6.12.1#1
+qtimageformats:x64-windows-release@6.12.1
+qtsvg:x64-windows-release@6.12.1
+sqlite3:x64-windows-release@3.55.0
+webview2-sdk:x64-windows-release@1.0.4402.50
+wil:x64-windows-release@1.0.260126.7
+zlib:x64-windows-release@1.4
+
+FFmpeg 以独立进程运行。构建信息如下。
+ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+built with gcc 16.2.0 (Rev3, Built by MSYS2 project)
+configuration: --enable-gpl --enable-version3 --enable-shared --disable-w32threads --disable-autodetect --enable-cairo --enable-fontconfig --enable-iconv --enable-gnutls --enable-lcms2 --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma --enable-libsnappy --enable-zlib --enable-librist --enable-libsrt --enable-libssh --enable-libzmq --enable-avisynth --enable-libbluray --enable-libcaca --enable-libdvdnav --enable-libdvdread --enable-sdl2 --enable-libaribb24 --enable-libaribcaption --enable-libdav1d --enable-libdavs2 --enable-libopenjpeg --enable-libquirc --enable-libuavs3d --enable-libxevd --enable-libzvbi --enable-liboapv --enable-libqrencode --enable-librav1e --enable-libsvtav1 --enable-libvvenc --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxavs2 --enable-libxeve --enable-libxvid --enable-libaom --enable-libjxl --enable-libsvtjpegxs --enable-libvpx --enable-mediafoundation --enable-libass --enable-frei0r --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-liblensfun --enable-libvidstab --enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid --enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec --enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-vulkan --enable-libplacebo --enable-opencl --enable-libcdio --enable-openal --enable-libgme --enable-libmodplug --enable-libopenmpt --enable-libopencore-amrwb --enable-libmp3lame --enable-libshine --enable-libtheora --enable-libtwolame --enable-libvo-amrwbenc --enable-libcodec2 --enable-libilbc --enable-libgsm --enable-liblc3 --enable-libopencore-amrnb --enable-libopus --enable-libspeex --enable-libvorbis --enable-ladspa --enable-libbs2b --enable-libflite --enable-libmysofa --enable-librubberband --enable-libsoxr --enable-chromaprint --enable-whisper
+libavutil      61.  1.102 / 61.  1.102
+libavcodec     63.  1.102 / 63.  1.102
+libavformat    63.  1.102 / 63.  1.102
+libavdevice    63.  1.102 / 63.  1.102
+libavfilter    12.  1.102 / 12.  1.102
+libswscale     10.  1.102 / 10.  1.102
+libswresample   7.  1.102 /  7.  1.102
+
+Exiting with exit code 0

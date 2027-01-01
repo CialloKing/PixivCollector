@@ -1,0 +1,123 @@
+Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2026), windows 10
+PASS   : SettingsTest::initTestCase()
+PASS   : SettingsTest::inheritance()
+PASS   : SettingsTest::roundTrip()
+PASS   : SettingsTest::rejectAndPreserve()
+PASS   : SettingsTest::cleanupTestCase()
+Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 33ms
+Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2026), windows 10
+PASS   : LibraryTest::initTestCase()
+PASS   : LibraryTest::migrate()
+PASS   : LibraryTest::recovery()
+PASS   : LibraryTest::similarity()
+PASS   : LibraryTest::sharedCopies()
+PASS   : LibraryTest::accounts()
+PASS   : LibraryTest::fileChanges()
+PASS   : LibraryTest::search()
+PASS   : LibraryTest::import()
+PASS   : LibraryTest::resume()
+PASS   : LibraryTest::roots()
+PASS   : LibraryTest::recognition()
+PASS   : LibraryTest::inspection()
+PASS   : LibraryTest::migration()
+PASS   : LibraryTest::cleanupTestCase()
+Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 1555ms
+Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2026), windows 10
+PASS   : DownloadTest::initTestCase()
+PASS   : DownloadTest::backupEvidence()
+PASS   : DownloadTest::availability()
+PASS   : DownloadTest::calendar()
+PASS   : DownloadTest::schedules()
+PASS   : DownloadTest::subscriptions()
+PASS   : DownloadTest::popularity()
+PASS   : DownloadTest::transfer()
+PASS   : DownloadTest::engine()
+PASS   : DownloadTest::original()
+PASS   : DownloadTest::preview()
+PASS   : DownloadTest::sources()
+PASS   : DownloadTest::filtering()
+PASS   : DownloadTest::input()
+PASS   : DownloadTest::cleanupTestCase()
+Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 692ms
+Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2026), windows 10
+PASS   : MediaTest::initTestCase()
+PASS   : MediaTest::conversions()
+PASS   : MediaTest::archiveFrames()
+PASS   : MediaTest::frames()
+PASS   : MediaTest::cleanupTestCase()
+Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 546ms
+Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2026), windows 10
+PASS   : DesktopTest::initTestCase()
+PASS   : DesktopTest::loginTargets()
+PASS   : DesktopTest::downloads()
+PASS   : DesktopTest::reader()
+PASS   : DesktopTest::waterfall()
+PASS   : DesktopTest::startup()
+PASS   : DesktopTest::removeHighDpiScreen()
+PASS   : DesktopTest::cleanupTestCase()
+Totals: 8 passed, 0 failed, 0 skipped, 0 blacklisted, 1397ms
+
+flow
+exit=0 calls=3 budgets=131072 65536 65536
+
+exports2
+cancelled=已取消
+without FFmpeg=找不到 ffmpeg.exe，请检查程序目录或 PATH。
+hash evidence + preferred backup + favorite OK
+batch conflict preserved
+PASS
+
+probe2
+webp [{'codec_name': 'webp_anim', 'width': 63, 'height': 49}] [(0, 70), (70, 120), (190, 210)] [(0, 255, 0), (255, 0, 0), (0, 0, 255)]
+gif [{'codec_name': 'gif', 'width': 63, 'height': 49}] [(0, 70), (70, 120), (190, 210)] [(0, 255, 0), (255, 0, 0), (0, 0, 255)]
+apng [{'codec_name': 'apng', 'width': 63, 'height': 49}] [(0, 70), (70, 120), (190, 210)] [(0, 255, 0), (255, 0, 0), (0, 0, 255)]
+webm [{'codec_name': 'vp9', 'width': 64, 'height': 50}] [(0, 70), (70, 120), (190, 210)] [(0, 255, 0), (254, 0, 0), (0, 0, 255)]
+mp4 [{'codec_name': 'h264', 'width': 64, 'height': 50}] [(0, 70), (70, 120), (190, 210)] [(0, 255, 0), (255, 0, 0), (0, 0, 255)]
+zip 653232d9a9572f2451cbaa51baa053abf3449714d0d711bcac7b5b667c6137ef
+zip.frames.json 6469a960d2c63faf068b042a8d559ebcf814d585467f29a25357f8d5832e674a
+[('backup', None, 3), ('export', 1, 6), ('export', 11, 1), ('ugoira', None, 2)]
+[('ok',)] []
+
+audit
+QMap(("C: · 卷", 163)("D: · 卷", 163)) QMap(("88 × 33", 2)) QMap(("花", 2)("草", 2)) QMap(("画师 · 8", 2)) 1480 QMap(("失效或受限", 2))
+"已校验 1 项"
+"已校验 1 项"
+QMap(("C: · 卷", 326))
+20 daily rotation
+"作品 2 · 页 2 · 原图版本 0 · 有效引用 2 · 共享文件 0 · 媒体 0" PASS
+
+accept
+verified zip contents 66 0b6e1ee66754400f0c044d5f6e5013cc30ec95bdfd432c6b608a67c1e2e61e8e
+normal exit 0
+normal exit 0
+without loader OK
+normal exit 0
+twice 20 pages verified 20 3245160 d839190f65cec2b6c21321708cfe43a8fc89f85d5f9f043e54c6a4764382953e
+forced CLI crash + restart + resume PASS
+normal exit 0
+normal exit 0
+normal exit 0
+9->10->9 PASS {'work': 6, 'page': 8, 'file_location': 8, 'file_ref': 8, 'original': 8, 'blob_content': 8, 'local_work': 0, 'source_info': 6, 'work_origin': 11, 'task_run': 8, 'task_page': 24, 'task_plan': 0, 'account_work': 6, 'dictionary': 0}
+
+edges
+0 扫描完成 · 处理 1 张 · 跳过 0 张 []
+0  []
+4 巡检完成，3 项待核实 ['版本差异', '未选页', '缺页']
+normal exit 0
+4 巡检完成，4 项待核实 ['版本差异', '未选页', '缺页', '孤立文件']
+1 图库正在使用或锁文件不可写。 无法连接同一图库的核心。 []
+PASS edges
+
+ipc
+0 task list
+0 library scan 扫描完成 · 处理 2 张 · 跳过 0 张
+3 None 已受理或上次中断，请查看原操作进度。
+0 library scan 扫描完成 · 处理 2 张 · 跳过 0 张
+3 task create 需在桌面端登录或核验绑定账号，任务已保留。
+3 task create 需在桌面端登录或核验绑定账号，任务已保留。
+0 task list
+0 task cancel 任务状态已更新
+0 archive verify 巡检完成，0 项待核实
+normal exit 0
+0 task list
+PASS IPC
