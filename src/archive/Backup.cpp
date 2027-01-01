@@ -133,8 +133,14 @@ QString backupFolder(const Library &library)
 QString dailyBackup(Library &library, QDate date)
 {
     const auto *settings = library.settings();
-    QDir dir(backupFolder(library));
-    if (!settings || settings->values().value("library").toObject().value("backups").toString().trimmed().isEmpty())
+    const bool create = !settings || settings->values().value("library").toObject().value("backups").toString().trimmed().isEmpty();
+    return dailyBackup(library.database(), backupFolder(library), create, date);
+}
+
+QString dailyBackup(Database &db, const QString &folder, bool create, QDate date)
+{
+    QDir dir(folder);
+    if (create)
     {
         dir.mkpath(".");
     }
@@ -142,7 +148,6 @@ QString dailyBackup(Library &library, QDate date)
     {
         throw std::runtime_error("备份目录离线或不存在。");
     }
-    auto &db = library.database();
     const auto id = identifier(db);
     const auto prefix = "PixivCollector-" + id + "-";
     const auto target = dir.filePath(prefix + date.toString(Qt::ISODate) + ".db");

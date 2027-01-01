@@ -28,7 +28,7 @@ int main(int argc, char **argv)
     out.setEncoding(QStringConverter::Utf8);
     QElapsedTimer timer;
     timer.start();
-    Library library(settings.databasePath(), &settings);
+    Library library(settings.databasePath(), &settings, Library::Backup::Background);
     MainWindow window(settings, library);
     window.show();
     app.processEvents();

@@ -26,7 +26,7 @@ int main(int argc, char *argv[])
             {
                 // 目录设置在重启后统一生效，避免图库和正在运行的缓存实例指向不同目录。
                 const Settings session = settings;
-                Library library(session.databasePath(), &session);
+                Library library(session.databasePath(), &session, Library::Backup::Background);
                 MainWindow window(settings, library);
                 window.show();
                 return app.exec();

@@ -201,7 +201,21 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settin
         })->setObjectName("storage");
     }
     message_ = Style::label("扫描不改写原图。关闭此面板后可继续浏览图库。", "note");
-    if (!library_.backupWarning.isEmpty())
+    if (library_.daily.isValid())
+    {
+        auto *backup = new QFutureWatcher<QString>(this);
+        connect(backup, &QFutureWatcher<QString>::finished, this, [this, backup]()
+        {
+            library_.backupWarning = backup->result();
+            if (!library_.backupWarning.isEmpty())
+            {
+                report(library_.backupWarning);
+            }
+            backup->deleteLater();
+        });
+        backup->setFuture(library_.daily);
+    }
+    else if (!library_.backupWarning.isEmpty())
     {
         message_->setText(library_.backupWarning);
     }

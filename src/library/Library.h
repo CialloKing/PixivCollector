@@ -4,6 +4,7 @@
 #include "accounts/Accounts.h"
 #include "core/Settings.h"
 
+#include <QFuture>
 #include <QLockFile>
 #include <QJsonObject>
 #include <QMap>
@@ -147,7 +148,12 @@ struct ScanControl;
 class Library
 {
 public:
-    explicit Library(const QString &path, const Settings *settings = nullptr);
+    enum class Backup
+    {
+        Wait, Background
+    };
+    explicit Library(const QString &path, const Settings *settings = nullptr, Backup mode = Backup::Wait);
+    QFuture<QString> daily;
     ~Library();
 
     QString databasePath() const;

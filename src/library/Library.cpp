@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QSet>
 #include <QUuid>
+#include <QtConcurrentRun>
 #include <qt_windows.h>
 
 namespace
@@ -164,7 +165,7 @@ bool Location::available() const
     return true;
 }
 
-Library::Library(const QString &path, const Settings *settings)
+Library::Library(const QString &path, const Settings *settings, Backup mode)
     : path_(canonicalDatabase(path)), settings_(settings), lock_(path_ + ".lock")
 {
     if (!QFileInfo(path_).absoluteDir().mkpath("."))
@@ -178,7 +179,7 @@ Library::Library(const QString &path, const Settings *settings)
     }
     db_ = std::make_unique<Database>(path_, true);
     db_->initialize();
-    if (settings_)
+    if (settings_ && mode == Backup::Wait)
     {
         try
         {
@@ -213,10 +214,30 @@ Library::Library(const QString &path, const Settings *settings)
             JOIN scan_run s ON r.id=s.root_id JOIN blob_content b ON f.content_id=b.id
             LEFT JOIN offline o ON f.root_id=o.root_id WHERE x.active=1;
     )");
+    if (settings_ && mode == Backup::Background)
+    {
+        // 升级前快照仍由 initialize 同步完成。每日校验只使用独立只读连接。
+        const bool create = settings_->values().value("library").toObject().value("backups").toString().trimmed().isEmpty();
+        daily = QtConcurrent::run([path = path_, folder = backupFolder(*this), create, date = QDate::currentDate()]()
+        {
+            try
+            {
+                Database source(path, false, true);
+                dailyBackup(source, folder, create, date);
+                return QString();
+            }
+            catch (const std::exception &e)
+            {
+                return "每日快照未完成，旧备份保留。" + QString::fromUtf8(e.what());
+            }
+        });
+    }
 }
 
 Library::~Library()
 {
+    // 快速退出时仍持有图库锁，防止另一实例同时轮换快照。
+    daily.waitForFinished();
     // 标记失败时保留未正常退出状态，下一次打开会重新校验。
     sqlite3_exec(db_->handle(), "UPDATE library SET clean_exit=1", nullptr, nullptr, nullptr);
 }
