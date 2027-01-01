@@ -1,0 +1,263 @@
+#include "DownloadForms.h"
+#include "Style.h"
+
+#include <QDialog>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+namespace
+{
+QString date(qint64 at, const QTimeZone &zone = QTimeZone::systemTimeZone())
+{
+    return at ? QDateTime::fromSecsSinceEpoch(at, zone).toString("yyyy-MM-dd HH:mm") : "—";
+}
+
+void reviews(QWidget *parent, Database &db, Tasks &tasks)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle("热度重评");
+    dialog.resize(880, 440);
+    auto *column = new QVBoxLayout(&dialog);
+    column->addWidget(Style::label("按投稿时间计算，本机时间显示。达标后自动下载，过期时点合并一次。", "note"));
+    QTreeWidget list;
+    list.setHeaderLabels(QStringList() << "任务 / 账号" << "作品" << "下次重评" << "最近判断");
+    list.setColumnWidth(0, 160);
+    list.setColumnWidth(1, 110);
+    list.setColumnWidth(2, 170);
+    list.setRootIsDecorated(false);
+    column->addWidget(&list);
+    const auto reload = [&]()
+    {
+        list.clear();
+        Query rows(db, R"(
+            SELECT r.origin,t.uid,r.pid,r.due,r.reason,a.phase,t.phase,p.paused
+            FROM reevaluation r JOIN task_run t ON t.id=r.origin LEFT JOIN task_run a ON a.id=r.active
+            LEFT JOIN plan_run h ON h.run=t.id LEFT JOIN task_plan p ON p.id=h.plan
+            WHERE r.state='waiting' ORDER BY r.due)");
+        while (rows.next())
+        {
+            const auto state = rows.number(7) ? "计划已暂停" : rows.text(6) != "done" ? "等待原任务结束"
+                : !rows.text(5).isEmpty() && rows.text(5) != "done" ? "重评中" : date(rows.number(3));
+            auto *item = new QTreeWidgetItem(&list, QStringList() << "#" + rows.text() + " / " + rows.text(1)
+                << rows.text(2) << state << rows.text(4));
+            item->setData(0, Qt::UserRole, rows.number());
+            item->setToolTip(3, rows.text(4));
+        }
+    };
+    auto *buttons = new QHBoxLayout;
+    column->addLayout(buttons);
+    DownloadForms::action(buttons, "刷新", reload);
+    DownloadForms::action(buttons, "永久排除所选作品", [&]()
+    {
+        auto *item = list.currentItem();
+        if (item && QMessageBox::question(&dialog, "停止重评",
+            "从本任务及其关联计划排除此作品？其他任务和已有文件不受影响。") == QMessageBox::Yes)
+        {
+            tasks.exclude(item->data(0, Qt::UserRole).toLongLong(), item->text(1));
+            reload();
+        }
+    });
+    buttons->addStretch();
+    DownloadForms::action(buttons, "关闭", [&]()
+    {
+        dialog.accept();
+    });
+    reload();
+    dialog.exec();
+}
+
+QString outcome(const Query &row, bool live)
+{
+    const auto phase = row.text(12);
+    if (phase.isEmpty())
+    {
+        return "尚未运行";
+    }
+    const auto label = phase == "done" ? (row.number(15) ? "有异常" : "完成")
+        : phase == "cancelled" ? "已取消" : row.number(13) ? "运行已暂停"
+        : phase == "preview" ? "待确认" : !live ? "等待账号" : phase == "discover" ? "发现中" : "下载中";
+    return QString("#%1 %2").arg(row.number(11)).arg(label);
+}
+}
+
+void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine, bool artists)
+{
+    QDialog dialog(parent);
+    dialog.setObjectName("automation");
+    dialog.setWindowTitle(artists ? "画师订阅" : "自动任务");
+    dialog.resize(990, 520);
+    auto *column = new QVBoxLayout(&dialog);
+    auto *top = new QHBoxLayout;
+    column->addLayout(top);
+    top->addWidget(Style::label(artists ? "画师订阅" : "自动任务", "heading"));
+    top->addStretch();
+    auto &tasks = engine.tasks;
+    auto &db = library.database();
+    auto *status = Style::label("", "note");
+    top->addWidget(status);
+    QTreeWidget tree;
+    tree.setObjectName("plans");
+    tree.setRootIsDecorated(false);
+    tree.setUniformRowHeights(true);
+    tree.setHeaderLabels(QStringList() << "计划 / 范围" << "账号" << "触发" << "时区" << "下次执行" << "最近运行");
+    tree.setColumnWidth(0, 215);
+    tree.setColumnWidth(1, 106);
+    tree.setColumnWidth(2, 110);
+    tree.setColumnWidth(3, 150);
+    tree.setColumnWidth(4, 160);
+    column->addWidget(&tree, 1);
+    auto *detail = Style::label("", "note");
+    detail->setTextFormat(Qt::PlainText);
+    detail->setWordWrap(true);
+    detail->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    detail->setMinimumHeight(65);
+    column->addWidget(detail);
+    auto *actions = new QHBoxLayout;
+    column->addLayout(actions);
+    QMap<qint64, Plan> plans;
+    const auto selected = [&]()
+    {
+        return tree.currentItem() ? tree.currentItem()->data(0, Qt::UserRole).toLongLong() : qint64(0);
+    };
+    const auto show = [&]()
+    {
+        detail->setText(tree.currentItem() ? tree.currentItem()->toolTip(0)
+            : artists ? "可直接填写画师 UID。导入关注列表请在下载管理中创建关注任务，再勾选画师。"
+                      : "在下载管理中选择已有运行，点「设为计划」。这里也会列出画师订阅。");
+    };
+    QObject::connect(&tree, &QTreeWidget::currentItemChanged, &dialog, show);
+    const auto reload = [&]()
+    {
+        const auto old = selected();
+        plans.clear();
+        tree.clear();
+        try
+        {
+            status->setText(tasks.setting("pauseAll") == "1" ? "全部暂停 · 从托盘恢复" : "");
+            Query rows(db, R"(
+                SELECT p.id,p.uid,p.entry,p.snapshot,p.trigger,p.expression,p.zone,p.next_due,p.full_due,p.paused,
+                    p.artist,t.id,t.phase,t.paused,t.message,
+                    (t.complete<0 OR EXISTS(SELECT 1 FROM discovery WHERE run=t.id AND state='failed')
+                     OR EXISTS(SELECT 1 FROM task_page WHERE run=t.id AND state IN ('failed','repair'))),
+                    p.folder,p.note,(SELECT count(*) FROM plan_item WHERE plan=p.id AND missing=1)
+                FROM task_plan p LEFT JOIN task_run t ON t.id=(SELECT max(run) FROM plan_run WHERE plan=p.id)
+                WHERE p.cancelled=0 AND (?=0 OR p.artist<>'') ORDER BY p.folder,p.id DESC)", artists);
+            while (rows.next())
+            {
+                auto &plan = plans[rows.number()];
+                plan.source.uid = rows.text(1);
+                plan.source.entry = rows.text(2);
+                plan.source.options = decode(rows.text(3));
+                plan.schedule.trigger = rows.text(4);
+                plan.schedule.expression = rows.text(5);
+                plan.schedule.zone = rows.text(6).toUtf8();
+                plan.monthly = rows.number(8) != 0;
+                plan.artist = rows.text(10);
+                plan.folder = rows.text(16);
+                plan.note = rows.text(17);
+                const auto &options = plan.source.options;
+                const QTimeZone zone(plan.schedule.zone);
+                const auto due = rows.number(7), full = rows.number(8);
+                const auto next = due && full ? qMin(due, full) : qMax(due, full);
+                const auto title = (plan.folder.isEmpty() ? "" : plan.folder + " / ")
+                    + (plan.artist.isEmpty() ? plan.source.entry + " " + options.value("query").toString()
+                        : "画师 " + plan.artist);
+                const auto live = library.accounts().active(library.accounts().session(plan.source.uid));
+                auto *item = new QTreeWidgetItem(&tree, QStringList() << title << plan.source.uid
+                    << (rows.number(9) ? "已暂停" : plan.schedule.trigger) << rows.text(6)
+                    << (rows.number(9) ? "—" : date(next, zone)) << outcome(rows, live));
+                item->setData(0, Qt::UserRole, rows.number());
+                auto history = options.value("history").toString();
+                history.replace("N", QString::number(options.value("latest").toInt()));
+                const auto preset = options.value("filter").toObject();
+                QStringList notes;
+                notes << QString("计划 #%1").arg(rows.number()) << options.value("mode").toString() << history
+                    << options.value("begin").toString() << options.value("end").toString()
+                    << (preset.isEmpty() ? "无筛选" : "规则 v1 · " + preset.value("mode").toString())
+                    << plan.schedule.trigger + " " + plan.schedule.expression
+                    << "下次触发 " + date(due, zone) << "完整核对 " + date(full, zone) << plan.note << rows.text(14);
+                if (rows.number(18))
+                {
+                    notes << QString("清单未见 %1 项，待核查").arg(rows.number(18));
+                }
+                notes.removeAll(QString());
+                item->setToolTip(0, notes.join("  ·  "));
+                if (old == rows.number())
+                {
+                    tree.setCurrentItem(item);
+                }
+            }
+            if (!selected())
+            {
+                tree.setCurrentItem(tree.topLevelItem(0));
+            }
+            show();
+        }
+        catch (const std::exception &e)
+        {
+            detail->setText(QString::fromUtf8(e.what()));
+        }
+    };
+    action(top, "热度重评", [&]()
+    {
+        reviews(&dialog, db, tasks);
+    });
+    action(top, "订阅画师", [&]()
+    {
+        subscribe(&dialog, library, tasks);
+        reload();
+    })->setProperty("role", "primary");
+    action(actions, "编辑计划", [&]()
+    {
+        if (selected())
+        {
+            schedule(&dialog, tasks, plans.value(selected()), selected());
+            reload();
+        }
+    });
+    const QStringList commands =
+    {
+        "立即执行", "完整核对", "暂停", "继续", "取消计划"
+    };
+    for (const auto &name : commands)
+    {
+        action(actions, name, [&, name]()
+        {
+            const auto id = selected();
+            if (!id)
+            {
+                return;
+            }
+            const bool cancel = name == "取消计划";
+            if (cancel && QMessageBox::question(&dialog, name,
+                "取消此计划及其未完成的运行和重评？历史记录与文件将保留。") != QMessageBox::Yes)
+            {
+                return;
+            }
+            tasks.manage(id, cancel ? "取消" : name);
+            engine.schedule();
+            reload();
+        });
+    }
+    actions->addStretch();
+    action(actions, "关闭", [&]()
+    {
+        dialog.accept();
+    });
+    QTimer refresh;
+    refresh.setSingleShot(true);
+    QObject::connect(&engine, &Engine::changed, &refresh, [&]()
+    {
+        if (!refresh.isActive())
+        {
+            refresh.start(800);
+        }
+    });
+    QObject::connect(&refresh, &QTimer::timeout, &dialog, reload);
+    reload();
+    dialog.exec();
+}

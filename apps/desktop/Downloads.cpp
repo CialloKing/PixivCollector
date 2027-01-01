@@ -511,6 +511,17 @@ void MainWindow::setupDownloads()
 {
     auto *engine = new Engine(library_, this);
     new PixivClient(*engine, library_.accounts(), this);
+    const QStringList plans =
+    {
+        "follow", "auto"
+    };
+    for (const auto &name : plans)
+    {
+        connect(findChild<QPushButton *>(name), &QPushButton::clicked, this, [this, name, engine]()
+        {
+            DownloadForms::automation(this, library_, *engine, name == "follow");
+        });
+    }
     auto *refresh = new QTimer(this);
     refresh->setSingleShot(true);
     connect(engine, &Engine::changed, this, [refresh]()

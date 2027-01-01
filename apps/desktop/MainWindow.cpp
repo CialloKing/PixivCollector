@@ -68,8 +68,8 @@ QWidget *navigation()
     rows->addWidget(label("下载与订阅", "group"));
     enabled("新建下载", "add");
     enabled("下载管理", "download");
-    item("画师订阅", "follow");
-    item("自动任务", "auto");
+    enabled("画师订阅", "follow");
+    enabled("自动任务", "auto");
     rows->addWidget(label("整理与维护", "group"));
     item("重复图片", "copies");
     item("失效作品", "alert");

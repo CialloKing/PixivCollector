@@ -68,6 +68,33 @@ private slots:
         });
         window.findChild<QPushButton *>("newDownload")->click();
         QVERIFY(Query(library.database(), "SELECT 1 FROM discovery WHERE pid='123' AND state='pending'").next());
+        QTimer::singleShot(0, &window, [&window]()
+        {
+            auto *plans = QApplication::activeModalWidget();
+            QTimer::singleShot(0, &window, []()
+            {
+                auto *form = QApplication::activeModalWidget();
+                auto *ids = form->findChild<QPlainTextEdit *>("artistIds");
+                auto *scope = form->findChild<QComboBox *>("history");
+                ids->setPlainText("7");
+                QCOMPARE(scope->currentText(), "全部历史");
+                ids->setPlainText("7\n8");
+                QCOMPARE(scope->currentText(), "仅未来");
+                scope->setCurrentText("仅建档");
+                form->findChild<QPushButton *>("saveSubscription")->click();
+            });
+            for (auto *button : plans->findChildren<QPushButton *>())
+            {
+                if (button->text() == "订阅画师")
+                {
+                    button->click();
+                    break;
+                }
+            }
+            plans->close();
+        });
+        window.findChild<QPushButton *>("follow")->click();
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_plan WHERE artist='8' AND full_due>0").next());
     }
 
     void reader()

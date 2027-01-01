@@ -40,6 +40,7 @@ target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurren
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp
     apps/desktop/ArchiveDialog.cpp
+    apps/desktop/Automation.cpp
     apps/desktop/Browse.cpp
     apps/desktop/DownloadForms.cpp
     apps/desktop/Downloads.cpp
