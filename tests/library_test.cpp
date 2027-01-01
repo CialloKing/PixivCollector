@@ -5,9 +5,11 @@
 #include "library/Copies.h"
 #include "library/Scan.h"
 #include "library/Search.h"
+#include "library/Similarity.h"
 #include "image/Tile.h"
 
 #include <QImageReader>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QTest>
 #include <thread>
@@ -17,6 +19,49 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void similarity()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("test.db");
+        QDir images(dir.filePath("images"));
+        QVERIFY(images.mkpath("."));
+        QImage image(480, 320, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.setBrush(Qt::darkBlue);
+        painter.drawEllipse(50, 80, 165, 180);
+        painter.fillRect(280, 40, 127, 224, Qt::red);
+        painter.end();
+        QVERIFY(image.save(images.filePath("11_p0.png")));
+        QVERIFY(image.scaled(240, 160).save(images.filePath("12_p0.png")));
+        QVERIFY(image.save(images.filePath("13_p0.jpg"), "jpg", 70));
+        QVERIFY(image.flipped(Qt::Horizontal).save(images.filePath("14_p0.png")));
+        {
+            Library library(path);
+            ScanControl scan;
+            scanRoot(path, library.addRoot(images.path()), false, scan);
+            ScanControl index;
+            const auto result = findSimilar(path, index);
+            QCOMPARE(index.processed.load(), 4);
+            QCOMPARE(result.pairs.size(), 3);
+            for (const auto &pair : result.pairs)
+            {
+                QVERIFY(pair.distance <= Perceptual::threshold);
+                rememberPair(library.database(), pair, "忽略此组");
+            }
+        }
+        Library reopened(path);
+        ScanControl cached;
+        QVERIFY(findSimilar(path, cached).pairs.isEmpty());
+        QCOMPARE(cached.skipped.load(), 4);
+        image.setPixelColor(50, 50, Qt::black);
+        QVERIFY(image.save(images.filePath("11_p0.png")));
+        scanRoot(path, reopened.roots().first().id, true, cached);
+        ScanControl updated;
+        QCOMPARE(findSimilar(path, updated).pairs.size(), 2);
+        QCOMPARE(updated.processed.load(), 1);
+    }
+
     void sharedCopies()
     {
         QTemporaryDir dir;

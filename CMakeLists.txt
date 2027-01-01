@@ -27,6 +27,7 @@ add_library(collector_core STATIC
     src/scheduler/Tasks.cpp
     src/network/Transfer.cpp
     src/image/Tile.cpp
+    src/image/Perceptual.cpp
     src/database/Database.cpp
     src/library/Library.cpp
     src/library/Collection.cpp
@@ -36,6 +37,7 @@ add_library(collector_core STATIC
     src/library/FileChanges.cpp
     src/library/Scan.cpp
     src/library/Search.cpp
+    src/library/Similarity.cpp
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
 target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurrent unofficial::sqlite3::sqlite3)
