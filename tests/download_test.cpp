@@ -5,12 +5,72 @@
 
 #include <QJsonArray>
 #include <QtTest>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include "network/Transfer.h"
 
 class DownloadTest : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void transfer()
+    {
+        QTemporaryDir dir;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QUrl url(QString("http://127.0.0.1:%1/test").arg(server.serverPort()));
+        QList<QByteArray> responses;
+        QList<QByteArray> requests;
+        connect(&server, &QTcpServer::newConnection, this, [&]()
+        {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]()
+            {
+                requests << socket->readAll();
+                socket->write("HTTP/1.1 " + responses.takeFirst());
+                socket->disconnectFromHost();
+            });
+        });
+        const QByteArray full = "200 OK\r\nContent-Length: 6\r\nETag: \"a\"\r\n\r\nabcdef";
+        const QByteArray range = "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\nETag: \"a\"\r\n\r\ndef";
+        for (int i = 0; i < 4; ++i)
+        {
+            QFile file(dir.filePath("test.part"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(i == 0 ? "abc" : "old");
+            file.close();
+            if (i != 1)
+            {
+                auto reply = range;
+                if (i == 2)
+                {
+                    reply.replace("3-5", "1-5");
+                }
+                if (i == 3)
+                {
+                    reply.replace("\"a\"", "\"b\"");
+                }
+                responses << reply;
+            }
+            if (i)
+            {
+                responses << full;
+            }
+            Network::Budget budget;
+            requests.clear();
+            const auto result = Network::fetch(url, file.fileName(), QNetworkProxy::NoProxy, budget, "\"a\"",
+                [](const QByteArray &)
+            {
+            });
+            QCOMPARE(result.state, Network::Result::Success);
+            QCOMPARE(requests.size(), i < 2 ? 1 : 2);
+            QVERIFY(requests.first().toLower().contains("range: bytes=3-"));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), "abcdef");
+        }
+    }
+
     void preview()
     {
         QTemporaryDir dir;
