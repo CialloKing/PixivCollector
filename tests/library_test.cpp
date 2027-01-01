@@ -1,4 +1,5 @@
 #include "database/Database.h"
+#include "accounts/Profiles.h"
 #include "library/Recognition.h"
 #include "library/Library.h"
 #include "library/Scan.h"
@@ -25,6 +26,15 @@ private slots:
             auto first = accounts.verify(accounts.begin(), "11", "甲");
             auto second = accounts.verify(accounts.begin(), "22", "乙");
             QVERIFY(first.profile != second.profile);
+            Profiles profiles(dir.filePath("用户甲"));
+            QVERIFY(profiles.folder("../越界").isEmpty());
+            QVERIFY(QDir().mkpath(profiles.folder(first.profile)));
+            QVERIFY(profiles.remember(first) && profiles.remembered(first));
+            QVERIFY(!Profiles(dir.filePath("用户乙")).remembered(first));
+            auto mismatch = second;
+            mismatch.profile = first.profile;
+            QVERIFY(!profiles.remembered(mismatch));
+            QVERIFY(profiles.forget(first.profile) && !profiles.remembered(first));
             accounts.select("22");
             auto a = accounts.session("11");
             auto b = accounts.session("22");
