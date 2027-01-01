@@ -1,0 +1,214 @@
+#include "Database.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QUuid>
+
+namespace
+{
+constexpr int applicationId = 0x50495843; // PIXC
+constexpr int schemaVersion = 2;
+constexpr auto initialSchema = R"(
+    CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
+    CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
+    CREATE TABLE library_root(
+        id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, identity TEXT NOT NULL UNIQUE,
+        pattern TEXT NOT NULL, writable INTEGER NOT NULL DEFAULT 0, last_success INTEGER);
+    CREATE UNIQUE INDEX default_root ON library_root(writable) WHERE writable = 1;
+    CREATE TABLE work(
+        id INTEGER PRIMARY KEY, site TEXT NOT NULL, external_id TEXT NOT NULL,
+        added_at INTEGER NOT NULL, UNIQUE(site, external_id));
+    CREATE INDEX work_order ON work(added_at, id);
+    CREATE TABLE page(
+        work_id INTEGER REFERENCES work NOT NULL, page_no INTEGER NOT NULL CHECK(page_no >= 0),
+        PRIMARY KEY(work_id, page_no));
+    CREATE TABLE blob_content(
+        id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL,
+        format TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
+        UNIQUE(sha256, bytes));
+    CREATE TABLE file_location(
+        id INTEGER PRIMARY KEY, root_id INTEGER REFERENCES library_root NOT NULL,
+        path TEXT NOT NULL, path_key TEXT NOT NULL, stamp TEXT NOT NULL, sidecar TEXT NOT NULL,
+        content_id INTEGER REFERENCES blob_content NOT NULL, work_id INTEGER REFERENCES work NOT NULL,
+        page_no INTEGER, evidence TEXT NOT NULL, manual INTEGER NOT NULL DEFAULT 0,
+        title TEXT NOT NULL, artist TEXT NOT NULL, metadata TEXT NOT NULL,
+        UNIQUE(root_id, path_key), FOREIGN KEY(work_id, page_no) REFERENCES page);
+    CREATE INDEX work_files ON file_location(work_id, page_no);
+    CREATE INDEX content_files ON file_location(content_id);
+)";
+constexpr auto scanSchema = R"(
+    ALTER TABLE file_location ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE file_location ADD COLUMN status TEXT NOT NULL DEFAULT 'ok';
+    CREATE TABLE scan_run(
+        root_id INTEGER PRIMARY KEY REFERENCES library_root, generation INTEGER NOT NULL,
+        state TEXT NOT NULL, full_scan INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');
+    INSERT INTO scan_run(root_id, generation, state) SELECT id, 0, 'new' FROM library_root;
+)";
+
+qint64 scalar(Database &db, const char *sql)
+{
+    Query query(db, sql);
+    if (!query.next())
+    {
+        throw std::runtime_error("图库缺少必要记录。");
+    }
+    return query.number();
+}
+
+void verify(Database &db)
+{
+    Query check(db, "PRAGMA quick_check");
+    if (!check.next() || check.text() != "ok" || Query(db, "PRAGMA foreign_key_check").next())
+    {
+        throw std::runtime_error("图库完整性检查失败，请保留现场并恢复备份。");
+    }
+}
+}
+
+Database::Database(const QString &path, bool create)
+    : db_(nullptr, sqlite3_close_v2)
+{
+    sqlite3 *db = nullptr;
+    const int flags = SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0);
+    const int result = sqlite3_open_v2(path.toUtf8().constData(), &db, flags, nullptr);
+    db_.reset(db);
+    check(result);
+    check(sqlite3_busy_timeout(db, 3000));
+    script("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
+}
+
+void Database::check(int result) const
+{
+    if (result != SQLITE_OK)
+    {
+        throw std::runtime_error(sqlite3_errmsg(handle()));
+    }
+}
+
+void Database::script(const char *sql)
+{
+    check(sqlite3_exec(handle(), sql, nullptr, nullptr, nullptr));
+}
+
+void Database::snapshot(int version)
+{
+    const QFileInfo source(QString::fromUtf8(sqlite3_db_filename(handle(), "main")));
+    const auto path = source.absoluteDir().filePath("backups/" + source.fileName()
+        + QString(".v%1-%2.db").arg(version).arg(QUuid::createUuid().toString(QUuid::Id128)));
+    if (!source.absoluteDir().mkpath("backups"))
+    {
+        throw std::runtime_error("无法创建升级备份目录。");
+    }
+    // WAL 中可能还有尚未写回主文件的事务。
+    Database copy(path, true);
+    auto *backup = sqlite3_backup_init(copy.handle(), "main", handle(), "main");
+    if (!backup)
+    {
+        throw std::runtime_error(sqlite3_errmsg(copy.handle()));
+    }
+    const int result = sqlite3_backup_step(backup, -1);
+    copy.check(sqlite3_backup_finish(backup));
+    if (result != SQLITE_DONE)
+    {
+        throw std::runtime_error("未能完整备份旧图库。");
+    }
+    verify(copy);
+}
+
+void Database::initialize()
+{
+    const int version = int(scalar(*this, "PRAGMA user_version"));
+    const auto app = scalar(*this, "PRAGMA application_id");
+    if (version > schemaVersion)
+    {
+        throw std::runtime_error("图库由更高版本创建，请升级应用。");
+    }
+    if (version == 0 ? app != 0 || scalar(*this, "SELECT count(*) FROM sqlite_schema") != 0
+                     : app != applicationId || version < 0)
+    {
+        throw std::runtime_error("无法识别此图库，已停止写入。");
+    }
+    const bool unclean = version && !scalar(*this, "SELECT clean_exit FROM library WHERE length(uuid)=36");
+    if (version && version < schemaVersion)
+    {
+        snapshot(version);
+    }
+    script("PRAGMA journal_mode=WAL;");
+    Transaction transaction(*this);
+    for (int i = version + 1; i <= schemaVersion; ++i)
+    {
+        if (i == 1)
+        {
+            script(initialSchema);
+            script(("PRAGMA application_id=" + QByteArray::number(applicationId)).constData());
+            Query(*this, "INSERT INTO library VALUES(?,1)", QUuid::createUuid().toString(QUuid::WithoutBraces)).next();
+        }
+        else
+        {
+            script(scanSchema);
+        }
+        Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
+        script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
+    }
+    if (version != schemaVersion || unclean)
+    {
+        verify(*this);
+    }
+    script("UPDATE scan_run SET state='paused' WHERE state='scanning'; UPDATE library SET clean_exit=0;");
+    transaction.commit();
+}
+
+void Query::bind(qint64 value)
+{
+    db_.check(sqlite3_bind_int64(stmt_.get(), ++bound_, value));
+}
+
+void Query::bind(const QString &value)
+{
+    const auto bytes = value.toUtf8();
+    db_.check(sqlite3_bind_text(stmt_.get(), ++bound_, bytes.constData(), int(bytes.size()), SQLITE_TRANSIENT));
+}
+
+bool Query::next()
+{
+    const int result = sqlite3_step(stmt_.get());
+    if (result == SQLITE_ROW)
+    {
+        return true;
+    }
+    if (result != SQLITE_DONE)
+    {
+        db_.check(result);
+    }
+    return false;
+}
+
+qint64 Query::number(int column) const
+{
+    return sqlite3_column_int64(stmt_.get(), column);
+}
+
+QString Query::text(int column) const
+{
+    return QString::fromUtf8(reinterpret_cast<const char *>(sqlite3_column_text(stmt_.get(), column)));
+}
+
+Transaction::Transaction(Database &db) : db_(db)
+{
+    db_.script("BEGIN IMMEDIATE");
+}
+
+Transaction::~Transaction()
+{
+    if (active_)
+    {
+        sqlite3_exec(db_.handle(), "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+}
+
+void Transaction::commit()
+{
+    db_.script("COMMIT");
+    active_ = false;
+}

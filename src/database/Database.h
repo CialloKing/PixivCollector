@@ -1,0 +1,64 @@
+#pragma once
+
+#include <QString>
+#include <memory>
+#include <stdexcept>
+#include <sqlite3.h>
+
+class Database
+{
+public:
+    explicit Database(const QString &path, bool create = false);
+    void initialize();
+    void script(const char *sql);
+    sqlite3 *handle() const
+    {
+        return db_.get();
+    }
+    void check(int result) const;
+
+private:
+    void snapshot(int version);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> db_;
+};
+
+class Query
+{
+public:
+    template<class... Args>
+    Query(Database &db, const char *sql, const Args &...args)
+        : db_(db), stmt_(nullptr, sqlite3_finalize)
+    {
+        sqlite3_stmt *stmt = nullptr;
+        db.check(sqlite3_prepare_v2(db.handle(), sql, -1, &stmt, nullptr));
+        stmt_.reset(stmt);
+        (bind(args), ...);
+        if (bound_ != sqlite3_bind_parameter_count(stmt))
+        {
+            throw std::logic_error("SQL 参数数量不符");
+        }
+    }
+
+    bool next();
+    qint64 number(int column = 0) const;
+    QString text(int column = 0) const;
+
+private:
+    void bind(qint64 value);
+    void bind(const QString &value);
+    Database &db_;
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt_;
+    int bound_ = 0;
+};
+
+class Transaction
+{
+public:
+    explicit Transaction(Database &db);
+    ~Transaction();
+    void commit();
+
+private:
+    Database &db_;
+    bool active_ = true;
+};

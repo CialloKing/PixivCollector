@@ -8,11 +8,12 @@ if(MSVC)
     add_compile_options(/utf-8 /permissive- /W4 /MP)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Concurrent)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 qt_standard_project_setup()
-add_library(collector_core STATIC src/core/Settings.cpp)
+add_library(collector_core STATIC src/core/Settings.cpp src/database/Database.cpp)
 target_include_directories(collector_core PUBLIC src)
-target_link_libraries(collector_core PUBLIC Qt6::Core)
+target_link_libraries(collector_core PUBLIC Qt6::Core unofficial::sqlite3::sqlite3)
 
 add_library(collector_desktop STATIC
     apps/desktop/MainWindow.cpp

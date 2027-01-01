@@ -12,6 +12,8 @@
         "thread", "widgets", "windeployqt"
       ]
     },
-    "qtsvg"
+    "qtsvg",
+    { "name": "qtimageformats", "default-features": false, "features": ["webp"] },
+    { "name": "sqlite3", "features": ["fts5"] }
   ]
 }
