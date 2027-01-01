@@ -8,6 +8,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "network/Transfer.h"
+#include "download/Archive.h"
 
 class DownloadTest : public QObject
 {
@@ -69,6 +70,80 @@ private slots:
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), "abcdef");
         }
+    }
+
+    void original()
+    {
+        QTemporaryDir dir;
+        Job job;
+        job.database = dir.filePath("test.db");
+        job.id = 1;
+        job.pid = "11";
+        job.global = QNetworkProxy::NoProxy;
+        Library library(job.database);
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "42", "乙");
+        Tasks tasks(library);
+        QDir(dir.path()).mkdir("images");
+        const auto root = library.addRoot(dir.filePath("images"));
+        QJsonObject options;
+        options.insert("input", parseInput("11").pages);
+        options.insert("mode", "直接下载");
+        options.insert("pattern", "{pid}_p{page}.{ext}");
+        tasks.create("作品", "42", root, options);
+        tasks.receive(tasks.next(tasks.list().first()), QJsonDocument::fromJson(
+            R"({"body":{"id":"11","userId":"9","pageCount":1}})").object());
+        tasks.receive(tasks.next(tasks.list().first()), QJsonDocument::fromJson(
+            R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/11_p0.png"}}]})").object());
+        tasks.next(tasks.list().first());
+        job.run = tasks.list().first();
+        QImage image(8, 6, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QByteArray png;
+        QBuffer bytes(&png);
+        bytes.open(QIODevice::WriteOnly);
+        QVERIFY(image.save(&bytes, "png"));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int hits = 0;
+        connect(&server, &QTcpServer::newConnection, this, [&]()
+        {
+            ++hits;
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]()
+            {
+                socket->readAll();
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(png.size()) + "\r\n\r\n" + png);
+                socket->disconnectFromHost();
+            });
+        });
+        static QUrl local;
+        local = QUrl(QString("http://127.0.0.1:%1/test").arg(server.serverPort()));
+        const auto serve = [](const QUrl &, const QString &path, const QNetworkProxy &proxy, Network::Budget &budget,
+                              const QByteArray &etag, const std::function<void(const QByteArray &)> &checkpoint)
+        {
+            return Network::fetch(local, path, proxy, budget, etag, checkpoint);
+        };
+        QFile json(dir.filePath("images/11.json"));
+        QVERIFY(json.open(QIODevice::WriteOnly));
+        json.write("existing");
+        json.close();
+        auto result = archive(job, serve);
+        QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='repair'").next());
+        QVERIFY(json.remove());
+        library.database().script("DELETE FROM original; DELETE FROM file_location; UPDATE task_page SET state='queued'");
+        result = archive(job, serve);
+        QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
+        QVERIFY(json.exists());
+        library.database().script("UPDATE task_page SET state='queued',digest=''");
+        QCOMPARE(archive(job, serve).state, Network::Result::Success);
+        QCOMPARE(hits, 1);
+        const auto card = library.gallery().cards.first();
+        QCOMPARE(card.files, 1);
+        QCOMPARE(card.cover.bytes, png.size());
+        QCOMPARE(card.cover.hash, QString::fromLatin1(QCryptographicHash::hash(png, QCryptographicHash::Sha256).toHex()));
+        QVERIFY(card.cover.available());
     }
 
     void preview()

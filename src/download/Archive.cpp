@@ -1,0 +1,335 @@
+#include "Archive.h"
+#include "download/Input.h"
+#include "providers/Pixiv.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMutex>
+#include <QSaveFile>
+#include <QRegularExpression>
+#include <qt_windows.h>
+
+namespace
+{
+using Network::Result;
+
+QString sha(const QByteArray &data)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+}
+
+QString digest(const QString &path)
+{
+    const auto stamp = fileStamp(path);
+    QFile input(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (stamp.isEmpty() || !input.open(QIODevice::ReadOnly) || !hash.addData(&input)
+        || input.error() != QFile::NoError || stamp != fileStamp(path))
+    {
+        throw std::runtime_error("文件不可读或校验期间发生变更。");
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+QString checkedPath(const Root &root, const QString &relative)
+{
+    if (directoryIdentity(root.path) != root.identity || root.identity.isEmpty()
+        || QDir::isAbsolutePath(relative) || relative.contains(':') || relative.contains('\\')
+        || relative.split('/').contains("..") || QDir::cleanPath(relative) != relative)
+    {
+        throw std::runtime_error("目录离线或路径越界。");
+    }
+    auto parts = relative.split('/');
+    const auto name = parts.takeLast();
+    QDir current(root.path);
+    for (const auto &part : parts)
+    {
+        const auto path = current.filePath(part);
+        if ((!current.exists(part) && !current.mkdir(part)) || directoryIdentity(path).isEmpty())
+        {
+            throw std::runtime_error("归档路径不可写或含目录链接。");
+        }
+        current.setPath(path);
+    }
+    return current.filePath(name);
+}
+
+void sidecar(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info)
+{
+    const auto pid = info.value("id").toString();
+    const auto path = target.left(target.lastIndexOf('/') + 1) + pid + ".json";
+    Query(db, "INSERT OR IGNORE INTO manifest(work_id,root_id,path) VALUES(?,?,?)", work, root.id, path).next();
+    Query saved(db, R"(
+        SELECT m.path,m.hash,r.id,r.path,r.identity FROM manifest m JOIN library_root r ON r.id=m.root_id
+        WHERE m.work_id=?)", work);
+    saved.next();
+    Root owner;
+    owner.id = saved.number(2);
+    owner.path = saved.text(3);
+    owner.identity = saved.text(4);
+    const auto dest = checkedPath(owner, saved.text());
+    info.remove("saved");
+    info.remove("followed");
+    info.insert("schemaVersion", 1);
+    info.insert("site", "pixiv");
+    info.insert("sourceUrl", "https://www.pixiv.net/artworks/" + pid);
+    QJsonObject artist;
+    artist.insert("id", info.take("artistId"));
+    artist.insert("name", info.take("artistName"));
+    info.insert("artist", artist);
+    Query files(db, R"(
+        SELECT o.page_no,b.sha256,b.bytes,b.width,b.height,f.path,f.root_id
+        FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
+        JOIN blob_content b ON b.id=o.content_id
+        WHERE o.work_id=? AND f.work_id=o.work_id AND f.page_no=o.page_no ORDER BY o.page_no,f.id)", work);
+    QMap<int, QJsonArray> versions;
+    while (files.next())
+    {
+        QJsonObject version;
+        version.insert("sha256", files.text(1));
+        version.insert("bytes", files.number(2));
+        version.insert("width", files.number(3));
+        version.insert("height", files.number(4));
+        version.insert("relativePath", files.text(5));
+        version.insert("rootId", QString::number(files.number(6)));
+        version.insert("origin", "pixiv");
+        version.insert("role", "original");
+        versions[int(files.number())].append(version);
+    }
+    QJsonArray pages;
+    for (auto it = versions.begin(); it != versions.end(); ++it)
+    {
+        QJsonObject page;
+        page.insert("index", it.key());
+        page.insert("versions", it.value());
+        pages.append(page);
+    }
+    info.insert("pages", pages);
+    const auto data = QJsonDocument(info).toJson();
+    const auto hash = sha(data);
+    const bool exists = QFileInfo::exists(dest);
+    const auto old = exists ? digest(dest) : QString();
+    if (old != hash)
+    {
+        if (exists && old != saved.text(1))
+        {
+            throw std::runtime_error("同名 JSON 未由本程序登记或已被修改。");
+        }
+        QSaveFile output(dest);
+        if (!output.open(QIODevice::WriteOnly) || output.write(data) != data.size() || !output.commit())
+        {
+            throw std::runtime_error("无法提交 JSON 档案。");
+        }
+    }
+    Query(db, "UPDATE manifest SET hash=? WHERE work_id=?", hash, work).next();
+}
+
+void registerFile(Database &db, const Job &job, const Root &root, qint64 work, const QString &relative,
+                  const QString &hash, const QString &version, const QSize &size, const QString &format)
+{
+    const auto path = checkedPath(root, relative);
+    const auto stamp = fileStamp(path);
+    const auto bytes = QFileInfo(path).size();
+    if (stamp.isEmpty())
+    {
+        throw std::runtime_error("无法复查已归档原图。");
+    }
+    Transaction tx(db);
+    assignWork(db, job.pid, job.page);
+    Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
+        hash, bytes, format, size.width(), size.height()).next();
+    // 只恢复相同归属、相同内容的路径，不能改写已被手工分配给其他作品的文件记录。
+    Query(db, R"(
+        INSERT INTO file_location(root_id,path,path_key,stamp,sidecar,content_id,work_id,page_no,
+            evidence,manual,title,artist,metadata,seen)
+        VALUES(?,?,?,?,'',(SELECT id FROM blob_content WHERE sha256=? AND bytes=?),?,?,
+            'Pixiv 原图校验',1,'','','',(SELECT generation FROM scan_run WHERE root_id=?))
+        ON CONFLICT(root_id,path_key) DO UPDATE SET stamp=excluded.stamp,status='ok',seen=excluded.seen
+        WHERE work_id=excluded.work_id AND page_no=excluded.page_no AND content_id=excluded.content_id)",
+        root.id, relative, relative.toCaseFolded(), stamp, hash, bytes, work, job.page, root.id).next();
+    if (!sqlite3_changes(db.handle()))
+    {
+        throw std::runtime_error("现有路径的索引归属冲突。");
+    }
+    Query(db, R"(
+        INSERT OR REPLACE INTO original SELECT work_id,page_no,?,id,content_id FROM file_location
+        WHERE root_id=? AND path_key=?)", version, root.id, relative.toCaseFolded()).next();
+    Query(db, "DELETE FROM download_setting WHERE key=?", "etag/" + QString::number(job.id)).next();
+    tx.commit();
+}
+
+Result process(const Job &job, Transfer transfer, Database &db)
+{
+    Result result;
+    Root root;
+    root.id = job.run.root;
+    QString relative, part, hash;
+    QJsonObject page, info;
+    qint64 work = 0;
+    {
+        Query row(db, R"(
+            SELECT r.path,r.identity,p.target,p.part,p.digest,p.data,d.detail,w.id,s.state
+            FROM task_page p JOIN discovery d USING(run,pid) JOIN task_run t ON t.id=p.run
+            JOIN library_root r ON r.id=t.root_id JOIN scan_run s ON s.root_id=r.id
+            JOIN work w ON w.site='pixiv' AND w.external_id=p.pid
+            WHERE p.id=? AND p.run=? AND p.pid=? AND p.page=? AND r.id=? AND p.state='queued')",
+            job.id, job.run.id, job.pid, job.page, root.id);
+        if (!row.next())
+        {
+            throw std::runtime_error("下载项不再有效。");
+        }
+        root.path = row.text();
+        root.identity = row.text(1);
+        relative = row.text(2);
+        part = row.text(3);
+        hash = row.text(4);
+        page = decode(row.text(5));
+        info = decode(row.text(6));
+        work = row.number(7);
+        if (row.text(8) == "scanning" || directoryIdentity(root.path) != root.identity)
+        {
+            result.state = Result::Storage;
+            result.message = "等待归档目录上线或扫描结束";
+            result.seconds = 5;
+            return result;
+        }
+    }
+    const QUrl url(page.value("url").toString(), QUrl::StrictMode);
+    const auto version = page.value("version").toString();
+    if (!Pixiv::image(url) || url.path() != version || !QRegularExpression("^[a-f0-9]{32}$").match(part).hasMatch()
+        || relative != targetName(job.run.options.value("pattern").toString(defaultPattern), info, page,
+            job.run.options.value("today").toString()))
+    {
+        throw std::runtime_error("原图路径或来源与快照不符。");
+    }
+    bool reuse = false;
+    {
+        Query known(db, R"(
+            SELECT r.path,r.identity,f.path,f.stamp,b.sha256 FROM original o
+            JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
+            JOIN library_root r ON r.id=f.root_id JOIN blob_content b ON b.id=o.content_id
+            WHERE o.work_id=? AND o.page_no=? AND o.version=? AND f.work_id=o.work_id AND f.page_no=o.page_no)",
+            work, job.page, version);
+        if (known.next())
+        {
+            Location local;
+            local.root = known.text();
+            local.identity = known.text(1);
+            local.relative = known.text(2);
+            local.stamp = known.text(3);
+            local.status = "ok";
+            reuse = local.available() && digest(local.path()) == known.text(4);
+        }
+    }
+    static QMutex writer;
+    const auto temp = checkedPath(root, "." + part + ".part");
+    const auto dest = reuse ? QString() : checkedPath(root, relative);
+    if (!reuse)
+    {
+        const auto key = "etag/" + QString::number(job.id);
+        if (hash.isEmpty() || (!QFileInfo::exists(temp) && !QFileInfo::exists(dest)))
+        {
+            QByteArray etag;
+            {
+                Query bookmark(db, "SELECT value FROM download_setting WHERE key=?", key);
+                if (bookmark.next())
+                {
+                    etag = bookmark.text().toLatin1();
+                }
+            }
+            const auto proxy = Network::proxyFor(url, job.global, job.source);
+            result = transfer(url, temp, proxy, *job.budget, etag, [&](const QByteArray &token)
+            {
+                Query(db, "INSERT OR REPLACE INTO download_setting VALUES(?,?)", key, QString::fromLatin1(token)).next();
+            });
+            if (result.state != Result::Success)
+            {
+                return result;
+            }
+            hash = digest(temp);
+        }
+        const bool staged = QFileInfo::exists(temp);
+        const auto path = staged ? temp : dest;
+        const auto stamp = fileStamp(path);
+        QImageReader reader(path);
+        reader.setDecideFormatFromContent(true);
+        const auto format = QString::fromLatin1(reader.format()).replace("jpeg", "jpg");
+        const QSize size = reader.size();
+        const auto expected = page.value("bytes").toInteger(-1);
+        if (stamp.isEmpty() || size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
+            || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull()
+            || fileStamp(path) != stamp || digest(path) != hash)
+        {
+            Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
+            Query(db, "UPDATE task_page SET digest='' WHERE id=?", job.id).next();
+            result.state = Result::Transient;
+            result.message = "长度、解码或摘要校验失败";
+            return result;
+        }
+        reader.setFileName(QString());
+        if (job.budget->stop)
+        {
+            result.state = Result::Stopped;
+            return result;
+        }
+        // 摘要先落库。改名后立即掉电，重启仍能识别属于本次操作的目标。
+        Query(db, "UPDATE task_page SET digest=? WHERE id=?", hash, job.id).next();
+        QMutexLocker lock(&writer);
+        checkedPath(root, relative);
+        if (QFileInfo::exists(dest))
+        {
+            if (digest(dest) != hash)
+            {
+                throw std::runtime_error("同名文件内容不同，已保留，请更改模板。");
+            }
+            reuse = staged;
+        }
+        else if (!staged || fileStamp(temp) != stamp
+            || !MoveFileW(QDir::toNativeSeparators(temp).toStdWString().c_str(),
+                          QDir::toNativeSeparators(dest).toStdWString().c_str()))
+        {
+            throw std::runtime_error("移动原图失败，已保留临时文件。");
+        }
+        registerFile(db, job, root, work, relative, hash, version, size, format);
+        if (staged && reuse && fileStamp(temp) == stamp)
+        {
+            QFile::remove(temp);
+        }
+    }
+    QMutexLocker lock(&writer);
+    QString state = reuse ? "reused" : "stored";
+    if (job.run.options.value("sidecar").toBool(true))
+    {
+        try
+        {
+            sidecar(db, root, work, relative, info);
+        }
+        catch (const std::exception &e)
+        {
+            state = "repair";
+            result.message = "档案待修复 · " + QString::fromUtf8(e.what());
+        }
+    }
+    Query(db, "UPDATE task_page SET state=?,message=? WHERE id=?", state, result.message, job.id).next();
+    return result;
+}
+}
+
+Network::Result archive(const Job &job, Transfer transfer)
+{
+    try
+    {
+        Database db(job.database);
+        return process(job, transfer, db);
+    }
+    catch (const std::exception &e)
+    {
+        Network::Result result;
+        result.state = Network::Result::Failed;
+        result.message = QString::fromUtf8(e.what());
+        return result;
+    }
+}
