@@ -1,5 +1,6 @@
 #include "Archive.h"
 #include "download/Input.h"
+#include "library/Content.h"
 #include "providers/Pixiv.h"
 
 #include <QCryptographicHash>
@@ -19,19 +20,6 @@ using Network::Result;
 QString sha(const QByteArray &data)
 {
     return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
-}
-
-QString digest(const QString &path)
-{
-    const auto stamp = fileStamp(path);
-    QFile input(path);
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (stamp.isEmpty() || !input.open(QIODevice::ReadOnly) || !hash.addData(&input)
-        || input.error() != QFile::NoError || stamp != fileStamp(path))
-    {
-        throw std::runtime_error("文件不可读或校验期间发生变更。");
-    }
-    return QString::fromLatin1(hash.result().toHex());
 }
 
 QString checkedPath(const Root &root, const QString &relative)
@@ -121,7 +109,7 @@ void sidecar(Database &db, const Root &root, qint64 work, const QString &target,
     const auto data = QJsonDocument(info).toJson();
     const auto hash = sha(data);
     const bool exists = QFileInfo::exists(dest);
-    const auto old = exists ? digest(dest) : QString();
+    const auto old = exists ? fileDigest(dest) : QString();
     if (old != hash)
     {
         if (exists && old != previousHash)
@@ -233,7 +221,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
             local.relative = known.text(2);
             local.stamp = known.text(3);
             local.status = "ok";
-            reuse = local.available() && digest(local.path()) == known.text(4);
+            reuse = local.available() && fileDigest(local.path()) == known.text(4);
         }
     }
     static QMutex writer;
@@ -261,7 +249,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
             {
                 return result;
             }
-            hash = digest(temp);
+            hash = fileDigest(temp);
         }
         const bool staged = QFileInfo::exists(temp);
         const auto path = staged ? temp : dest;
@@ -273,7 +261,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         const auto expected = page.value("bytes").toInteger(-1);
         if (stamp.isEmpty() || size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
             || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull()
-            || fileStamp(path) != stamp || digest(path) != hash)
+            || fileStamp(path) != stamp || fileDigest(path) != hash)
         {
             Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
             Query(db, "UPDATE task_page SET digest='' WHERE id=?", job.id).next();
@@ -293,7 +281,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         checkedPath(root, relative);
         if (QFileInfo::exists(dest))
         {
-            if (digest(dest) != hash)
+            if (fileDigest(dest) != hash)
             {
                 throw std::runtime_error("同名文件内容不同，已保留，请更改模板。");
             }

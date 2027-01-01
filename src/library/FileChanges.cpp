@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Content.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -10,17 +11,6 @@
 
 namespace
 {
-QString digest(const QString &path)
-{
-    QFile input(path);
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!input.open(QFile::ReadOnly) || !hash.addData(&input) || input.error() != QFile::NoError)
-    {
-        throw std::runtime_error("无法校验文件，原路径已保留");
-    }
-    return QString::fromLatin1(hash.result().toHex());
-}
-
 bool safeName(const QString &name)
 {
     static const QRegularExpression forbidden(R"([<>:"/\\|?*\x00-\x1f]|[. ]$|^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$))",
@@ -253,7 +243,7 @@ Change Library::apply(const Change &item)
     const auto root = targetRoot(*db_, target);
     const auto src = file.path();
     const auto dest = target.path();
-    if (!file.available() || digest(src) != file.hash || !file.available()
+    if (!verified(file)
         || !Query(*db_, "SELECT 1 FROM file_location f JOIN file_ref x ON x.file_id=f.id WHERE f.id=? "
             "AND root_id=? AND path=? AND stamp=? AND x.work_id=? AND x.page=? AND x.active=1",
             file.id, targetRoot(*db_, file), file.relative, file.stamp, item.work, file.page).next()
@@ -292,7 +282,7 @@ Change Library::apply(const Change &item)
     undo.source.stamp = fileStamp(dest);
     try
     {
-        if (!undo.source.available() || digest(dest) != file.hash)
+        if (!verified(undo.source))
         {
             throw std::runtime_error("目标校验失败，请核对两个路径");
         }

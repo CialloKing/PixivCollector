@@ -62,7 +62,9 @@ bool ancestor(const QString &key, const QString &path)
     return false;
 }
 
-Location readFile(const Query &row)
+}
+
+Location readLocation(const Query &row)
 {
     Location file;
     file.id = row.number();
@@ -78,6 +80,8 @@ Location readFile(const Query &row)
     return file;
 }
 
+namespace
+{
 QHash<QString, QStringList> aliasGroups(const QMap<QString, TagEntry> &words)
 {
     // 合并关系双向生效，原始词条仍按用户录入的方向保存，便于撤回某次合并。
@@ -402,7 +406,7 @@ Gallery Library::gallery(bool pendingOnly)
     while (rows.next())
     {
         Card card;
-        card.cover = readFile(rows);
+        card.cover = readLocation(rows);
         card.id = rows.number(11);
         card.origins = origins.take(card.id);
         card.pid = rows.text(12);
@@ -462,7 +466,7 @@ QList<Location> Library::locations(qint64 work)
     QList<Location> result;
     while (rows.next())
     {
-        auto file = readFile(rows);
+        auto file = readLocation(rows);
         file.evidence = (rows.number(12) ? "人工确认\n" : QString()) + rows.text(11);
         file.metadata = rows.text(13);
         result.append(file);

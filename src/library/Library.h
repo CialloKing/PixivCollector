@@ -39,6 +39,7 @@ struct Location
 
     QString path() const;
     bool available() const;
+    bool operator==(const Location &) const = default;
 };
 
 struct Marks
@@ -129,6 +130,7 @@ struct Change
 };
 
 QString fileStamp(const QString &path);
+Location readLocation(const Query &row);
 QString directoryIdentity(const QString &path);
 qint64 assignWork(Database &db, const QString &pid, int page, qint64 localId = 0);
 void saveSource(Database &db, qint64 work, const QString &pid, const QJsonObject &source);
