@@ -592,6 +592,7 @@ Gallery Library::gallery(bool pendingOnly)
             card.artist = card.source.value("artistName").toString(card.artist);
         }
         card.tags = card.source.value("tags").toVariant().toStringList();
+        card.translations = card.source.value("tagsTranslOnly").toVariant().toStringList();
         card.pastTags = QJsonDocument::fromJson(rows.text(25).toUtf8()).toVariant().toStringList();
         for (const auto &tag : std::as_const(card.tags))
         {

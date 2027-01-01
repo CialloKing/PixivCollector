@@ -106,6 +106,9 @@ bool readName(Clues &clues, const QString &relative, const QRegularExpression &p
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression numbered(R"((?:^| - )([0-9]+)(?:_p([0-9]+))?$)",
         QRegularExpression::CaseInsensitiveOption);
+    // PixivBatchDownloader 默认在 {id} 后追加标题，页号可补零。
+    static const QRegularExpression titled(R"(^([0-9]+)_p([0-9]+)-)", QRegularExpression::CaseInsensitiveOption);
+    collect(clues, "文件名", titled.match(stem));
     static const QRegularExpression bracket(R"(^\[([0-9]+)\](?:.*_p([0-9]+))?)",
         QRegularExpression::CaseInsensitiveOption);
     collect(clues, "文件名", named.match(stem));

@@ -544,6 +544,35 @@ private slots:
         QVERIFY(library.gallery().cards.isEmpty());
     }
 
+    void downloaderMetadata()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("作品"));
+        QDir root(dir.filePath("作品"));
+        QImage image(8, 6, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(root.filePath("123_p001-花.png")));
+        QFile json(root.filePath("123-花-meta.json"));
+        QVERIFY(json.open(QIODevice::WriteOnly));
+        json.write(R"({"idNum":123,"id":"123_p0","index":0,"type":1,"pageCount":3,"user":"画师","userId":"98",
+            "title":"花","tags":["花束"],"tagsTranslOnly":["bouquet"],"bmk":12,"aiType":2,"bookmarkTags":["私有"]})");
+        json.close();
+        Library library(dir.filePath("test.db"));
+        ScanControl scan;
+        const auto id = library.addRoot(root.path());
+        QCOMPARE(scanRoot(library.databasePath(), id, false, scan).state, "ready");
+        const auto card = library.gallery().cards.first();
+        QCOMPARE(card.pid, "123");
+        QCOMPARE(card.cover.page, 1);
+        QCOMPARE(card.total(), 3);
+        QCOMPARE(card.artist, "画师");
+        QCOMPARE(card.source.value("artistId").toString(), "98");
+        QCOMPARE(card.source.value("bookmarks").toInt(), 12);
+        QVERIFY(card.tags.contains("花束") && card.translations.contains("bouquet"));
+        QVERIFY(!card.source.contains("bookmarkTags"));
+        QVERIFY(!Query(library.database(), "SELECT 1 FROM original").next());
+    }
+
     void recognition()
     {
         QVERIFY(QImageReader::supportedImageFormats().contains("jpeg"));

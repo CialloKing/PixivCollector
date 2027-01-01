@@ -1,7 +1,9 @@
 #include "Input.h"
+#include "library/BatchDownloader.h"
 #include "library/Recognition.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QCryptographicHash>
 #include <QUrl>
 #include <QUrlQuery>
@@ -44,6 +46,41 @@ QString clean(QString value)
 Input parseInput(const QString &text, bool artists)
 {
     Input result;
+    const auto trimmed = text.trimmed();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{'))
+    {
+        const auto doc = QJsonDocument::fromJson(trimmed.toUtf8());
+        auto items = doc.array();
+        if (doc.isObject())
+        {
+            items.append(doc.object());
+        }
+        if (artists || items.isEmpty())
+        {
+            result.messages << "请选择 PixivBatchDownloader 的作品元数据或抓取结果 JSON。";
+            return result;
+        }
+        int row = 0;
+        for (const auto &item : items)
+        {
+            ++row;
+            int page;
+            const auto id = BatchDownloader::pid(item.toObject(), page);
+            if (id.isEmpty())
+            {
+                result.messages << QString("第 %1 项 · 非图像作品或作品编号、页号无效").arg(row);
+                continue;
+            }
+            // 单个元数据文件描述整件作品，抓取结果数组只选中实际列出的页面。
+            auto pages = result.pages.value(id).toArray();
+            if (doc.isArray() && !pages.contains(page))
+            {
+                pages.append(page);
+            }
+            result.pages.insert(id, pages);
+        }
+        return result;
+    }
     static const QRegularExpression row(R"csv(^\s*(?:"([^"]+)"|([^,"]+?))\s*(?:,\s*(?:"([0-9]+)"|([0-9]+))\s*)?$)csv");
     int line = 0;
     for (auto item : text.split('\n'))

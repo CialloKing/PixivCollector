@@ -28,9 +28,9 @@ public:
     {
         QFile source(path);
         const auto ext = QFileInfo(path).suffix().toLower();
-        if ((ext != "csv" && ext != "txt") || !source.open(QIODevice::ReadOnly) || source.size() > 4194304)
+        if ((ext != "csv" && ext != "txt" && ext != "json") || !source.open(QIODevice::ReadOnly) || source.size() > 4194304)
         {
-            throw std::invalid_argument("请选择可读的 UTF-8 TXT 或 CSV 清单，最大 4 MiB。");
+            throw std::invalid_argument("请选择可读的 UTF-8 TXT、CSV 或作品 JSON 清单，最大 4 MiB。");
         }
         const auto bytes = source.readAll();
         if (!bytes.isValidUtf8())
@@ -124,7 +124,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     });
     auto *file = action(source, "打开清单", [&]()
     {
-        const auto name = QFileDialog::getOpenFileName(&dialog, "读取清单", QString(), "清单 (*.txt *.csv)");
+        const auto name = QFileDialog::getOpenFileName(&dialog, "读取清单", QString(), "清单 (*.txt *.csv *.json)");
         if (!name.isEmpty())
         {
             input.load(name);
@@ -176,7 +176,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         file->setVisible(name == "作品");
         form->setRowVisible(&input, !rank && name != "关注新作");
         input.setPlaceholderText(artist ? "画师 UID 或主页，每行一位" : search ? "输入标签表达式"
-            : list ? "标签（可留空）" : "每行一个作品 ID 或链接，可拖入 TXT、CSV。指定页示例  12345,0");
+            : list ? "标签（可留空）" : "每行一个作品 ID 或链接，可拖入 TXT、CSV 或 PixivBatchDownloader JSON。指定页示例  12345,0");
         kind.setVisible(search || rank);
         kind.clear();
         if (rank)

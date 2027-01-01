@@ -1,6 +1,7 @@
 #include "Scan.h"
 #include "Library.h"
 #include "Recognition.h"
+#include "BatchDownloader.h"
 #include "image/Tile.h"
 
 #include <QCryptographicHash>
@@ -99,9 +100,11 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
     }
 }
 
-Sidecars loadJson(const QDir &root, const Folder &folder, ScanResult &result, ScanControl &control)
+Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpression &pattern,
+                  ScanResult &result, ScanControl &control)
 {
     Sidecars index;
+    QHash<QString, QJsonObject> byPid, byName;
     for (const auto &relative : folder.json)
     {
         if (control.pause)
@@ -124,7 +127,53 @@ Sidecars loadJson(const QDir &root, const Folder &folder, ScanResult &result, Sc
                 continue;
             }
             const auto doc = QJsonDocument::fromJson(bytes);
-            readSidecar(index, doc.object(), folder.relative);
+            const auto json = doc.object();
+            if (json.contains("schemaVersion"))
+            {
+                // 有版本清单时始终按路径和摘要核对，不能用同名匹配绕过校验。
+                readSidecar(index, json, folder.relative);
+                continue;
+            }
+            const auto work = BatchDownloader::source(json);
+            if (!work.isEmpty())
+            {
+                byPid.insert(work.value("id").toString(), work);
+                if (relative.endsWith("-meta.json", Qt::CaseInsensitive))
+                {
+                    byName.insert(relative.chopped(10).toCaseFolded(), work);
+                }
+            }
+        }
+    }
+    if (!byPid.isEmpty())
+    {
+        // 元数据只有一条，不能把所有文件都归到元数据的第 0 页。
+        for (const auto &relative : folder.images)
+        {
+            Clues name;
+            readName(name, relative, pattern);
+            auto work = byName.value(relative.left(relative.lastIndexOf('.')).toCaseFolded());
+            if (work.isEmpty())
+            {
+                work = byPid.value(name.pid);
+            }
+            if (work.isEmpty())
+            {
+                continue;
+            }
+            const int count = work.value("pageCount").toInt();
+            Sidecar entry;
+            entry.pid = work.value("id").toString();
+            entry.page = name.page < 0 && count == 1 ? 0 : name.page;
+            if (entry.page >= count)
+            {
+                continue;
+            }
+            entry.title = work.value("title").toString();
+            entry.artist = work.value("artistName").toString();
+            entry.bytes = -1;
+            entry.source = work;
+            index.insert(relative.toCaseFolded(), entry);
         }
     }
     return index;
@@ -411,7 +460,7 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
         {
             folder.json.sort();
             const int errors = result.failures;
-            const auto index = loadJson(base, folder, result, control);
+            const auto index = loadJson(base, folder, pattern, result, control);
             if (!online())
             {
                 failed(result, base.filePath(folder.relative));

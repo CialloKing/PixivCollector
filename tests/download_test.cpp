@@ -570,6 +570,13 @@ private slots:
 
     void input()
     {
+        const auto meta = R"({"idNum":123,"id":"123_p0","index":0,"type":1,"pageCount":3})";
+        QCOMPARE(parseInput(meta).pages, decode(R"({"123":[]})"));
+        const auto results = parseInput(R"([{"idNum":123,"id":"123_p2","type":1,"index":2,"pageCount":3},
+            {"idNum":124,"id":"124","type":2},{"idNum":125,"id":"125","type":3},
+            {"idNum":126,"id":"127_p0","type":0}])");
+        QCOMPARE(results.pages, decode(R"({"123":[2],"124":[0]})"));
+        QCOMPARE(results.messages.size(), 2);
         const auto input = parseInput("pid,page\n12,1\n\"12\",0\n13\nhttps://www.pixiv.net/en/artworks/13\n"
                                       "https://other.test/artworks/99\n14,-1");
         QCOMPARE(input.pages.size(), 2);

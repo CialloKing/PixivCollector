@@ -39,6 +39,7 @@ add_library(collector_core STATIC
     src/image/Convert.cpp
     src/image/Perceptual.cpp
     src/database/Database.cpp
+    src/library/BatchDownloader.cpp
     src/library/Library.cpp
     src/library/Media.cpp
     src/library/Manifest.cpp
