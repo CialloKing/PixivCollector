@@ -1,4 +1,5 @@
 #include "Feedback.h"
+#include "Motion.h"
 
 #include <QApplication>
 #include <QGraphicsOpacityEffect>
@@ -25,7 +26,7 @@ public:
         timer_.setSingleShot(true);
         connect(&timer_, &QTimer::timeout, this, [this]()
         {
-            if (QApplication::isEffectEnabled(Qt::UI_FadeTooltip))
+            if (Style::Motion::enabled() && QApplication::isEffectEnabled(Qt::UI_FadeTooltip))
             {
                 fade_.start();
             }

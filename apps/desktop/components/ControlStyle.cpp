@@ -1,6 +1,7 @@
 // 控件绘制改编自 ATRIBOX 的 components/appearance.cpp，尺寸跟随本应用的缩放和密度。
 #include "ControlStyle.h"
 #include "Widgets.h"
+#include "Motion.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -176,6 +177,7 @@ public:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        Style::Motion::handleEvent(object, event->type());
         if (event->type() == QEvent::FocusIn || event->type() == QEvent::MouseButtonPress)
         {
             updateFocus(object, event);
@@ -214,6 +216,16 @@ public:
             }
         }
         return false;
+    }
+
+    int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+        QStyleHintReturn *data) const override
+    {
+        if (!Style::Motion::enabled() && (hint == SH_Widget_Animate || hint == SH_Widget_Animation_Duration))
+        {
+            return 0;
+        }
+        return QProxyStyle::styleHint(hint, option, widget, data);
     }
 
     int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override

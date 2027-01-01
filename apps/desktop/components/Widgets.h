@@ -13,7 +13,7 @@ Q_NAMESPACE
 
 enum class Text
 {
-    Body, Title, Heading, CardTitle, Metric, Muted, Section, Group, Note, Count, Success, Danger
+    Body, Title, Heading, CardTitle, Metric, SettingsHeading, Muted, Section, Group, Note, Count, Success, Danger
 };
 Q_ENUM_NS(Text)
 

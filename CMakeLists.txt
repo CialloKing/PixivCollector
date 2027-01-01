@@ -63,6 +63,7 @@ add_library(collector_widgets STATIC
     apps/desktop/components/ControlStyle.cpp
     apps/desktop/components/Feedback.cpp
     apps/desktop/components/Layouts.cpp
+    apps/desktop/components/Motion.cpp
     apps/desktop/components/Theme.cpp
     apps/desktop/components/Views.cpp
     apps/desktop/components/Widgets.cpp)

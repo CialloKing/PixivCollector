@@ -1,9 +1,12 @@
 #include "Layouts.h"
 #include "Widgets.h"
+#include "Motion.h"
 
+#include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QEvent>
-#include <QFormLayout>
+#include <QCheckBox>
+#include <QMouseEvent>
 
 namespace Style
 {
@@ -115,56 +118,103 @@ QLabel *metric(QBoxLayout *parent, const QString &name, const QString &value)
     return number;
 }
 
-SettingsGroup::SettingsGroup(const QString &title) : title_(title), rows_(new QFormLayout)
+namespace
 {
-    rows_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    rows_->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    rows_->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    rows_->setHorizontalSpacing(24);
-    rows_->setVerticalSpacing(10);
-    content(this, title)->addLayout(rows_);
+// 开关与说明分列后，点击标题仍能切换原有的复选框。
+class SettingLabel final : public QLabel
+{
+protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        auto *check = qobject_cast<QCheckBox *>(buddy());
+        if (check && event->button() == Qt::LeftButton && rect().contains(event->position().toPoint()))
+        {
+            check->click();
+            return;
+        }
+        QLabel::mouseReleaseEvent(event);
+    }
+};
+}
+
+SettingsGroup::SettingsGroup(const QString &title) : title_(title)
+{
+    setAccessibleName(title);
+    auto *group = new QVBoxLayout(this);
+    group->setContentsMargins(0, 0, 0, 0);
+    group->setSpacing(9);
+    group->addWidget(label(title, Text::SettingsHeading));
+    rows_ = card(group, QString());
+    rows_->setContentsMargins(18, 1, 18, 1);
+    rows_->setSpacing(0);
 }
 
 void SettingsGroup::add(const QString &name, QWidget *field, const QString &description)
 {
-    auto *caption = label(name);
+    auto *divider = new QFrame;
+    divider->setProperty("role", "divider");
+    divider->setFixedHeight(1);
+    rows_->addWidget(divider);
+    divider->setVisible(!entries_.isEmpty());
+    auto *container = new QWidget;
+    rows_->addWidget(container);
+    auto *row = new QHBoxLayout(container);
+    row->setContentsMargins(0, 11, 0, 11);
+    row->setSpacing(16);
+    auto *text = new QVBoxLayout;
+    text->setSpacing(4);
+    row->addLayout(text, 1);
+    auto *caption = new SettingLabel;
+    caption->setTextFormat(Qt::PlainText);
+    caption->setText(name);
     caption->setBuddy(field);
+    caption->setWordWrap(true);
+    text->addWidget(caption);
     if (field->accessibleName().isEmpty())
     {
         field->setAccessibleName(name);
     }
-    if (description.isEmpty())
+    if (!description.isEmpty())
     {
-        rows_->addRow(caption, field);
-        return;
+        auto *note = label(description, Text::Note);
+        note->setWordWrap(true);
+        text->addWidget(note);
+        field->setAccessibleDescription(description);
     }
-    auto *column = new QVBoxLayout;
-    column->setSpacing(4);
-    column->addWidget(field);
-    auto *note = label(description, Text::Note);
-    note->setWordWrap(true);
-    column->addWidget(note);
-    rows_->addRow(caption, column);
+    if (auto *check = qobject_cast<QCheckBox *>(field))
+    {
+        caption->setCursor(Qt::PointingHandCursor);
+        if (!check->isTristate() && check->text().isEmpty())
+        {
+            Motion::setupSwitch(*check);
+        }
+    }
+    else if (qobject_cast<QComboBox *>(field) || qobject_cast<QAbstractSpinBox *>(field))
+    {
+        field->setMinimumWidth(184);
+        field->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    }
+    row->addWidget(field);
+    entries_.append(Row
+    {
+        container, divider, field, name + ' ' + description
+    });
 }
 
 bool SettingsGroup::filter(const QString &term)
 {
     // 只查标签、说明和下拉选项，不检索用户输入的路径或账号内容。
     const auto query = term.trimmed();
+    const bool entire = title_.contains(query, Qt::CaseInsensitive);
     bool any = false;
-    for (int i = 0; i < rows_->rowCount(); ++i)
+    for (const auto &row : entries_)
     {
-        auto *caption = static_cast<QLabel *>(rows_->itemAt(i, QFormLayout::LabelRole)->widget());
-        const auto *combo = qobject_cast<QComboBox *>(caption->buddy());
-        const auto *column = rows_->itemAt(i, QFormLayout::FieldRole)->layout();
-        bool show = title_.contains(query, Qt::CaseInsensitive) || caption->text().contains(query, Qt::CaseInsensitive)
+        const auto *combo = qobject_cast<QComboBox *>(row.field);
+        const bool show = entire || row.keywords.contains(query, Qt::CaseInsensitive)
             || (combo && combo->findText(query, Qt::MatchContains) >= 0);
-        if (column)
-        {
-            const auto *note = static_cast<QLabel *>(column->itemAt(1)->widget());
-            show |= note->text().contains(query, Qt::CaseInsensitive);
-        }
-        rows_->setRowVisible(i, show);
+        row.divider->setVisible(show && any);
+        row.container->setVisible(show);
+        row.field->setVisible(show);
         any |= show;
     }
     setVisible(any);

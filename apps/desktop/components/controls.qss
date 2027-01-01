@@ -24,7 +24,11 @@ QTabWidget::pane { border: none; background: @panel; }
 QTabBar { background: transparent; }
 QTabBar::tab { color: @secondary; padding: 8px 14px; border-bottom: 3px solid @line; }
 QTabBar::tab:hover { color: @text; background: @selected; }
-QTabBar::tab:selected { color: @accent; font-weight: bold; border-bottom-color: @accent; }
+QTabBar::tab:selected { color: @accent; font-weight: bold; }
+#tabIndicator { background: @accent; border-radius: 1px; }
+QFrame[role="divider"] { background: @line; }
+QCheckBox[settingSwitch="true"] { spacing: 0; }
+QLabel[role="settingsheading"] { color: @secondary; font-weight: bold; }
 QTabBar::tab:disabled { color: @secondary; }
 
 QToolTip { background: @panel; color: @text; padding: 5px 8px; border: 1px solid @line; }

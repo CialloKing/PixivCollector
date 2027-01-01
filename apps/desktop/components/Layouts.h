@@ -4,7 +4,6 @@
 #include <QButtonGroup>
 #include <QFrame>
 
-class QFormLayout;
 class QLabel;
 
 namespace Style
@@ -53,6 +52,14 @@ public:
 
 private:
     QString title_;
-    QFormLayout *rows_;
+    struct Row
+    {
+        QWidget *container;
+        QWidget *divider;
+        QWidget *field;
+        QString keywords;
+    };
+    QVBoxLayout *rows_;
+    QList<Row> entries_;
 };
 }
