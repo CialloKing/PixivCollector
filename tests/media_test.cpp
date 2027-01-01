@@ -124,7 +124,13 @@ private slots:
         QVERIFY(card.animated && !card.incomplete() && card.cover.available());
         const auto asset = versions(library.database()).first();
         QCOMPARE(Ugoira::load(asset).duration, 400);
-        QVERIFY(QFileInfo::exists(dir.filePath("原件/11.json")));
+        QFile metaFile(dir.filePath("原件/11-meta.json"));
+        QVERIFY(metaFile.open(QIODevice::ReadOnly));
+        const auto data = QJsonDocument::fromJson(metaFile.readAll()).object();
+        metaFile.close();
+        QCOMPARE(data.value("id").toString(), "11");
+        QCOMPARE(data.value("type").toInt(), 2);
+        QCOMPARE(data.value("ugoiraInfo").toObject().value("frames").toArray(), QJsonDocument::fromJson(timeline).array());
         library.database().script("UPDATE task_page SET state='queued'");
         QCOMPARE(archive(job, transfer).state, Network::Result::Success);
         QCOMPARE(versions(library.database()).size(), 1);

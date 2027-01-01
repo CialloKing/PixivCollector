@@ -362,7 +362,7 @@ private slots:
         {
             return Network::fetch(local, path, proxy, budget, etag, checkpoint);
         };
-        QFile json(dir.filePath("images/11.json"));
+        QFile json(dir.filePath("images/11-meta.json"));
         QVERIFY(json.open(QIODevice::WriteOnly));
         json.write("existing");
         json.close();
@@ -373,7 +373,16 @@ private slots:
         library.database().script("DELETE FROM original; DELETE FROM file_location; UPDATE task_page SET state='queued'");
         result = archive(job, serve);
         QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
-        QVERIFY(json.exists());
+        QVERIFY(json.open(QIODevice::ReadOnly));
+        const auto data = QJsonDocument::fromJson(json.readAll()).object();
+        json.close();
+        QCOMPARE(data.value("idNum").toInt(), 11);
+        QCOMPARE(data.value("id").toString(), "11_p0");
+        QCOMPARE(data.value("type").toInt(-1), 0);
+        QCOMPARE(data.value("userId").toString(), "9");
+        QCOMPARE(data.value("original").toString(), "https://i.pximg.net/img-original/2020/11_p0.png");
+        QCOMPARE(data.value("fullWidth").toInt(), 8);
+        QVERIFY(!data.value("pages").toArray().isEmpty());
         ScanControl scan;
         QVERIFY(json.remove());
         const auto issues = findings(library.database(), inspectLibrary(library.databasePath(), Inspection(), scan));

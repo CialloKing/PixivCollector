@@ -120,16 +120,18 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
 int recoverManifest(Database &db, const QList<Root> &roots, const Root &root, const QString &path)
 {
     QFile input(path);
-    if (!validPid(QFileInfo(path).baseName()) || fileStamp(path).isEmpty()
+    const auto name = QFileInfo(path).completeBaseName();
+    const auto expected = name.endsWith("-meta") ? name.chopped(5) : name;
+    if (!validPid(expected) || fileStamp(path).isEmpty()
         || !input.open(QIODevice::ReadOnly) || input.size() > 64 * 1024 * 1024)
     {
         return 0;
     }
     const auto bytes = input.readAll();
     const auto data = QJsonDocument::fromJson(bytes).object();
-    const auto pid = data.value("id").toString();
-    if (data.value("schemaVersion") != 1 || data.value("site") != "pixiv" || !validPid(pid)
-        || pid + ".json" != QFileInfo(path).fileName())
+    const auto info = manifestSource(data);
+    const auto pid = info.value("id").toString();
+    if (pid != expected)
     {
         return 0;
     }
@@ -153,20 +155,8 @@ int recoverManifest(Database &db, const QList<Root> &roots, const Root &root, co
     {
         conflicts += !recoverAsset(db, work, roots, asset.toObject());
     }
-    QJsonObject info;
-    const QStringList fields =
-    {
-        "id", "title", "tags", "description", "type", "publishedAt", "ai", "pageCount", "bookmarks"
-    };
-    for (const auto &field : fields)
-    {
-        info.insert(field, data.value(field));
-    }
-    const auto artist = data.value("artist").toObject();
-    info.insert("artistId", artist.value("id"));
-    info.insert("artistName", artist.value("name"));
     saveSource(db, work, pid, info);
-    Query(db, "UPDATE work SET artist_id=? WHERE id=?", artist.value("id").toString(), work).next();
+    Query(db, "UPDATE work SET artist_id=? WHERE id=?", info.value("artistId").toString(), work).next();
     Query(db, "INSERT INTO manifest VALUES(?,?,?,?)", work, root.id,
         QDir(root.path).relativeFilePath(path), Ugoira::hash(bytes)).next();
     tx.commit();

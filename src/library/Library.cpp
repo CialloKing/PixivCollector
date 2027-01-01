@@ -592,7 +592,14 @@ Gallery Library::gallery(bool pendingOnly)
             card.artist = card.source.value("artistName").toString(card.artist);
         }
         card.tags = card.source.value("tags").toVariant().toStringList();
-        card.translations = card.source.value("tagsTranslOnly").toVariant().toStringList();
+        for (const auto &tag : card.source.value("tagsTranslOnly").toArray())
+        {
+            const auto word = tag.toString();
+            if (!word.isEmpty() && !card.tags.contains(word) && !card.translations.contains(word))
+            {
+                card.translations << word;
+            }
+        }
         card.pastTags = QJsonDocument::fromJson(rows.text(25).toUtf8()).toVariant().toStringList();
         for (const auto &tag : std::as_const(card.tags))
         {

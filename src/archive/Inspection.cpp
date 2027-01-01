@@ -1,4 +1,5 @@
 #include "Inspection.h"
+#include "library/Recognition.h"
 #include "library/Animation.h"
 #include "library/Content.h"
 #include "scheduler/Tasks.h"
@@ -215,8 +216,8 @@ QString check(Database &db, qint64 run, const QString &kind, qint64 id, qint64 w
             }
             const auto data = decode(QString::fromUtf8(input.readAll()));
             const auto pages = data.value("pages").toArray();
-            if (data.value("schemaVersion") != 1 || data.value("site") != "pixiv"
-                || !Query(db, "SELECT 1 FROM work WHERE id=? AND external_id=?", work, data.value("id").toString()).next()
+            const auto pid = manifestSource(data).value("id").toString();
+            if (pid.isEmpty() || !Query(db, "SELECT 1 FROM work WHERE id=? AND external_id=?", work, pid).next()
                 || (pages != manifestPages(db, work) && pages != manifestPages(db, work, true)))
             {
                 return "档案与索引不符";

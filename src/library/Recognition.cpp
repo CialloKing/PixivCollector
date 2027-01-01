@@ -1,4 +1,5 @@
 #include "Recognition.h"
+#include "BatchDownloader.h"
 
 #include <QDir>
 #include <QImageReader>
@@ -150,12 +151,42 @@ void Clues::embedded(QImageReader &reader)
     }
 }
 
+QJsonObject manifestSource(const QJsonObject &json)
+{
+    if (json.value("schemaVersion") != 1 || json.value("site") != "pixiv" || !json.value("pages").isArray())
+    {
+        return QJsonObject();
+    }
+    if (json.contains("idNum"))
+    {
+        return BatchDownloader::source(json);
+    }
+    const auto pid = json.value("id").toString();
+    if (!validPid(pid) || (json.contains("pageCount") && json.value("pageCount").toInt() < 1))
+    {
+        return QJsonObject();
+    }
+    QJsonObject work;
+    const auto artist = json.value("artist").toObject();
+    work.insert("artistId", artist.value("id"));
+    work.insert("artistName", artist.value("name"));
+    static const QStringList fields =
+    {
+        "id", "title", "tags", "description", "type", "publishedAt", "ai", "pageCount", "bookmarks"
+    };
+    for (const auto &field : fields)
+    {
+        work.insert(field, json.value(field));
+    }
+    return work;
+}
+
 void readSidecar(Sidecars &index, const QJsonObject &json, const QString &directory)
 {
-    const QString pid = json.value("id").toString();
-    const int count = json.value("pageCount").toInt(-1);
-    if (json.value("schemaVersion") != 1 || json.value("site") != "pixiv" || !validPid(pid)
-        || (json.contains("pageCount") && count < 1))
+    const auto work = manifestSource(json);
+    const auto pid = work.value("id").toString();
+    const int count = work.value("pageCount").toInt(-1);
+    if (work.isEmpty())
     {
         return;
     }
@@ -187,22 +218,10 @@ void readSidecar(Sidecars &index, const QJsonObject &json, const QString &direct
             data.pid = pid;
             data.page = n;
             data.title = json.value("title").toString();
-            data.artist = json.value("artist").toObject().value("name").toString();
+            data.artist = work.value("artistName").toString();
             data.hash = obj.value("sha256").toString().toLower();
             data.bytes = obj.value("bytes").toInteger(-1);
-            // 只收录可用于浏览和本地检索的字段，不保存任意外部路径和下载地址。
-            // 即使新档案删除了所有标签，也要能区分它和根本没有档案的图片。
-            data.source.insert("id", pid);
-            data.source.insert("title", data.title);
-            data.source.insert("artistName", data.artist);
-            static const QStringList fields =
-            {
-                "tags", "description", "type", "publishedAt", "ai", "pageCount", "bookmarks"
-            };
-            for (const auto &field : fields)
-            {
-                data.source.insert(field, json.value(field));
-            }
+            data.source = work;
             index.insert(path.toCaseFolded(), data);
         }
     }

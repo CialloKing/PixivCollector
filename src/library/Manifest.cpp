@@ -1,4 +1,5 @@
 #include "Animation.h"
+#include "BatchDownloader.h"
 #include "Content.h"
 
 #include <QFileInfo>
@@ -46,7 +47,7 @@ QJsonArray manifestPages(Database &db, qint64 work, bool legacy)
 void writeManifest(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info)
 {
     const auto pid = info.value("id").toString();
-    const auto path = target.left(target.lastIndexOf('/') + 1) + pid + ".json";
+    const auto path = target.left(target.lastIndexOf('/') + 1) + pid + "-meta.json";
     Query(db, "INSERT OR IGNORE INTO manifest(work_id,root_id,path) VALUES(?,?,?)", work, root.id, path).next();
     Query saved(db, R"(
         SELECT m.path,m.hash,r.id,r.path,r.identity FROM manifest m JOIN library_root r ON r.id=m.root_id
@@ -59,16 +60,37 @@ void writeManifest(Database &db, const Root &root, qint64 work, const QString &t
     const auto dest = checkedPath(owner, saved.text());
     const auto previousHash = saved.text(1);
     saved.next();
-    info.remove("saved");
-    info.remove("followed");
+    const auto pages = manifestPages(db, work);
+    if (!pages.isEmpty())
+    {
+        const auto first = pages.first().toObject();
+        info.insert("pageCount", qMax(info.value("pageCount").toInt(), pages.last().toObject().value("index").toInt() + 1));
+        if (first.value("index") == 0 && !info.value("fullWidth").toInt())
+        {
+            const auto file = first.value("versions").toArray().first().toObject();
+            info.insert("fullWidth", file.value("width"));
+            info.insert("fullHeight", file.value("height"));
+        }
+    }
+    const auto dataForDownloader = BatchDownloader::result(info);
+    if (!dataForDownloader.isEmpty())
+    {
+        info = dataForDownloader;
+    }
+    else
+    {
+        // 本地作品编号可能超过 JavaScript 的精确整数范围，仍需保留可重建的档案。
+        info.remove("saved");
+        info.remove("followed");
+        QJsonObject artist;
+        artist.insert("id", info.take("artistId"));
+        artist.insert("name", info.take("artistName"));
+        info.insert("artist", artist);
+    }
     info.insert("schemaVersion", 1);
     info.insert("site", "pixiv");
     info.insert("sourceUrl", "https://www.pixiv.net/artworks/" + pid);
-    QJsonObject artist;
-    artist.insert("id", info.take("artistId"));
-    artist.insert("name", info.take("artistName"));
-    info.insert("artist", artist);
-    info.insert("pages", manifestPages(db, work));
+    info.insert("pages", pages);
     QJsonArray assets;
     for (const auto &item : versions(db, work))
     {

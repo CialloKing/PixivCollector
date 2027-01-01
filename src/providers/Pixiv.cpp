@@ -231,6 +231,20 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     work.insert("title", item.value("title").toString());
     work.insert("description", item.value("description").toString());
     work.insert("pageCount", count);
+    work.insert("fullWidth", item.value("width"));
+    work.insert("fullHeight", item.value("height"));
+    work.insert("isOriginal", item.value("isOriginal"));
+    work.insert("commentCount", item.value("commentCount"));
+    work.insert("sl", item.value("sl"));
+    const auto series = item.value("seriesNavData").toObject();
+    work.insert("seriesId", series.value("seriesId"));
+    work.insert("seriesTitle", series.value("title"));
+    work.insert("seriesOrder", series.value("order"));
+    const auto urls = item.value("urls").toObject();
+    work.insert("original", media(urls.value("original")));
+    work.insert("thumb", media(urls.value("thumb")));
+    work.insert("regular", media(urls.value("regular")));
+    work.insert("small", media(urls.value("small")));
     const int type = item.value("illustType").toInt(-1);
     if (type >= 0 && type <= 2)
     {
@@ -244,7 +258,7 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     const int ai = item.value("aiType").toInt();
     work.insert("ai", ai == 1 ? "false" : ai == 2 ? "true" : "unknown");
     work.insert("aiType", item.value("aiType"));
-    QJsonArray tags;
+    QJsonArray tags, translations;
     bool aiTag = false;
     const auto sourceTags = item.value("tags").toObject().value("tags");
     if (sourceTags.isArray())
@@ -253,9 +267,20 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
         {
             const auto name = tag.toObject().value("tag").toString();
             tags.append(name);
+            const auto translated = tag.toObject().value("translation").toObject().value("en").toString();
+            translations.append(translated.isEmpty() ? name : translated);
             aiTag |= name.contains("AI生成") || name.compare("AI", Qt::CaseInsensitive) == 0;
         }
         work.insert("tags", tags);
+        work.insert("tagsTranslOnly", translations);
+        for (const auto &translated : std::as_const(translations))
+        {
+            if (!tags.contains(translated))
+            {
+                tags.append(translated);
+            }
+        }
+        work.insert("tagsWithTransl", tags);
         work.insert("aiTag", aiTag);
     }
     work.insert("publishedAt", item.value("createDate"));
@@ -295,6 +320,8 @@ QJsonArray pages(const QJsonObject &work, const QJsonObject &reply)
         page.insert("ext", "zip");
         page.insert("version", url.path());
         page.insert("frames", frames);
+        page.insert("mime_type", meta.value("mime_type"));
+        page.insert("regular", media(meta.value("src")));
         const auto table = QJsonDocument(frames).toJson(QJsonDocument::Compact);
         page.insert("timelineHash", QString::fromLatin1(QCryptographicHash::hash(table, QCryptographicHash::Sha256).toHex()));
         QJsonArray result;

@@ -38,6 +38,7 @@ struct Sidecar
 
 // 只解析清单中的相对路径做匹配，不按外部提供的路径打开任何文件。
 using Sidecars = QMultiHash<QString, Sidecar>;
+QJsonObject manifestSource(const QJsonObject &json);
 void readSidecar(Sidecars &index, const QJsonObject &json, const QString &directory);
 void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
                  const QString &hash, qint64 bytes);

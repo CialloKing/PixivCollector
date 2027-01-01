@@ -1,5 +1,6 @@
 #include "BatchDownloader.h"
 #include "Recognition.h"
+#include "image/Ugoira.h"
 #include "providers/Pixiv.h"
 
 namespace BatchDownloader
@@ -16,7 +17,11 @@ QString urlForPage(const QJsonValue &value, const QString &id, int page)
         return QString();
     }
     auto path = url.path();
-    path.replace(QRegularExpression(id + "_p[0-9]+(?=[_.])"), id + "_p" + QString::number(page));
+    if (!url.fileName().startsWith(id + "_") && !url.fileName().startsWith(id + "."))
+    {
+        return QString();
+    }
+    path.replace(QRegularExpression("/" + id + "_p[0-9]+(?=[_.])"), "/" + id + "_p" + QString::number(page));
     url.setPath(path);
     return url.toString(QUrl::FullyEncoded);
 }
@@ -57,6 +62,7 @@ QJsonObject source(const QJsonObject &result)
     {
         work.insert("artistId", artist);
     }
+    work.insert("ext", result.value("ext").toString());
     work.insert("publishedAt", result.value("date"));
     work.insert("updatedAt", result.value("uploadDate"));
     work.insert("bookmarks", result.value("bmk"));
@@ -87,6 +93,85 @@ QJsonObject source(const QJsonObject &result)
     {
         work.insert(field, urlForPage(result.value(field), id, 0));
     }
+    if (type == 2 && result.value("ugoiraInfo").isObject())
+    {
+        const auto animation = result.value("ugoiraInfo").toObject();
+        const auto frames = animation.value("frames").toArray();
+        try
+        {
+            Ugoira::schedule(frames);
+            QJsonObject info;
+            info.insert("frames", frames);
+            info.insert("mime_type", animation.value("mime_type").toString());
+            info.insert("originalThumbnail", urlForPage(animation.value("originalThumbnail"), id, 0));
+            work.insert("ugoiraInfo", info);
+        }
+        catch (const std::runtime_error &)
+        {
+            // 时间表不合法时仍可展示作品资料，但不能导出可下载的动图。
+        }
+    }
     return work;
+}
+
+QJsonObject result(const QJsonObject &work, int page)
+{
+    const auto id = work.value("id").toString();
+    const auto number = id.toLongLong();
+    const int type = work.value("type") == "ugoira" ? 2 : work.value("type") == "manga" ? 1 : 0;
+    const int count = work.value("pageCount").toInt(1);
+    if (number <= 0 || number > maxId || id != QString::number(number) || page < 0 || page >= count
+        || count > 10000 || (type == 2 && count != 1))
+    {
+        return QJsonObject();
+    }
+    // 与 Store.resultDefault 的字段类型一致。收藏状态属于账号，不能随共享档案导出。
+    QJsonObject data;
+    data.insert("idNum", number);
+    data.insert("id", type == 2 ? id : id + "_p" + QString::number(page));
+    data.insert("index", page);
+    data.insert("type", type);
+    data.insert("pageCount", count);
+    data.insert("user", work.value("artistName").toString());
+    data.insert("userId", work.value("artistId").toString());
+    data.insert("title", work.value("title").toString());
+    data.insert("description", work.value("description").toString());
+    data.insert("date", work.value("publishedAt").toString());
+    data.insert("uploadDate", work.value("updatedAt").toString());
+    data.insert("bmk", work.value("bookmarks").toInteger());
+    data.insert("viewCount", work.value("views").toInteger());
+    data.insert("likeCount", work.value("likes").toInteger());
+    data.insert("commentCount", work.value("commentCount").toInteger());
+    data.insert("bookmarked", false);
+    data.insert("bmkId", "");
+    data.insert("bookmarkTags", QJsonArray());
+    const auto tags = work.value("tags").toArray();
+    data.insert("tags", tags);
+    data.insert("tagsWithTransl", work.value("tagsWithTransl").toArray(tags));
+    data.insert("tagsTranslOnly", work.value("tagsTranslOnly").toArray(tags));
+    data.insert("aiType", work.value("aiType").toInt());
+    const auto rating = work.value("rating").toString();
+    data.insert("xRestrict", rating == "R-18G" ? 2 : rating == "R-18" ? 1 : 0);
+    data.insert("fullWidth", work.value("fullWidth").toInt());
+    data.insert("fullHeight", work.value("fullHeight").toInt());
+    static const QStringList nullable =
+    {
+        "isOriginal", "rank", "seriesTitle", "seriesOrder", "seriesId", "sl", "ugoiraInfo", "novelMeta", "genre"
+    };
+    for (const auto &field : nullable)
+    {
+        data.insert(field, work.contains(field) ? work.value(field) : QJsonValue(QJsonValue::Null));
+    }
+    static const QStringList urls =
+    {
+        "original", "regular", "small", "thumb"
+    };
+    for (const auto &field : urls)
+    {
+        data.insert(field, urlForPage(work.value(field), id, page));
+    }
+    const auto file = QUrl(data.value("original").toString()).fileName();
+    data.insert("ext", file.isEmpty() ? work.value("ext").toString() : file.section('.', -1).toLower());
+    return data;
 }
 }

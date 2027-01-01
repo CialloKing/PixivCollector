@@ -289,6 +289,32 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
     }
     const auto id = assignWork(db_, pid, -1);
     library_.accounts().observe(request.session, id, source);
+    // 作品档案以 p0 为基准，即使本次只下载了后面的页面。
+    const auto first = pages.first().toObject();
+    if (first.contains("url"))
+    {
+        if (work.value("type") == "ugoira")
+        {
+            QJsonObject animation;
+            animation.insert("frames", first.value("frames"));
+            animation.insert("mime_type", first.value("mime_type").toString());
+            animation.insert("originalThumbnail", work.value("original").toString());
+            work.insert("ugoiraInfo", animation);
+            work.insert("regular", first.value("regular"));
+            work.insert("small", first.value("regular"));
+        }
+        work.insert("original", first.value("url"));
+        if (first.value("width").toInt() > 0 && first.value("height").toInt() > 0)
+        {
+            work.insert("fullWidth", first.value("width"));
+            work.insert("fullHeight", first.value("height"));
+        }
+        if (work.value("thumb").toString().isEmpty())
+        {
+            work.insert("thumb", first.value("thumb"));
+        }
+        Query(db_, "UPDATE discovery SET detail=? WHERE run=? AND pid=?", encode(work), run.id, pid).next();
+    }
     saveSource(db_, id, pid, work);
     const auto published = QDateTime::fromString(work.value("publishedAt").toString(), Qt::ISODate);
     const auto today = QDate::fromString(options.value("today").toString(), Qt::ISODate);
