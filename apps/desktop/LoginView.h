@@ -20,17 +20,20 @@ public:
     void start(const QString &folder, Mode mode);
     void checkIdentity();
     void discard();
+    void read(const QUrl &url, const QString &uid);
 
 signals:
     void status(const QString &message);
     void identity(const QString &uid, const QString &name);
     void failed(const QString &reason);
     void cleared(bool success);
+    void response(const QJsonObject &data, int status, int delay);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void evaluate(const QString &script);
     struct Browser;
     std::unique_ptr<Browser> browser_;
 };

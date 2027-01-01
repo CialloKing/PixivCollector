@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QTimer>
 #include <QJsonObject>
 #include <QLibrary>
 #include <QPointer>
@@ -337,6 +339,79 @@ void LoginView::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     browser_->resize();
+}
+
+void LoginView::read(const QUrl &url, const QString &uid)
+{
+    if (browser_->mode != Restore || browser_->ready || !browser_->web || !validPid(uid)
+        || url.host() != "www.pixiv.net" || !allowed(url)
+        || !(url.path().startsWith("/ajax/") || url.path() == "/ranking.php"))
+    {
+        emit response(QJsonObject(), 401, 0);
+        return;
+    }
+    // 登录材料始终留在已验证账号的 WebView2 内。仅发起同源只读请求，不跟随跳转。
+    QJsonArray args;
+    args.append(url.toString(QUrl::FullyEncoded));
+    args.append(uid);
+    const auto script = QString::fromUtf8(R"JS((([url,uid]) => {
+        if (location.origin !== "https://www.pixiv.net" ||
+            String(JSON.parse(document.getElementById("meta-global-data").content).userData?.id) !== uid)
+            return {status:401};
+        window.__pixivCollectorResult = null;
+        fetch(url, {credentials:"same-origin", mode:"same-origin", redirect:"error",
+                    cache:"no-store", signal:AbortSignal.timeout(25000)})
+            .then(async response => {
+                const after = response.headers.get("retry-after");
+                const delay = Number(after) || Math.ceil((Date.parse(after)-Date.now())/1000) || 0;
+                if (response.status !== 200) return {status:response.status,delay};
+                if (Number(response.headers.get("content-length")) > 8388608) return {status:413};
+                const text = await response.text();
+                if (text.length > 8388608) return {status:413};
+                try { return {status:200,data:JSON.parse(text)}; }
+                catch { return {status:422}; }
+            }).catch(e => ({status:e.name === "TimeoutError" ? 408 : 0}))
+            .then(value => window.__pixivCollectorResult = value);
+        return {waiting:true};
+    })(%1))JS").arg(QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)));
+    evaluate(script);
+}
+
+void LoginView::evaluate(const QString &script)
+{
+    const auto page = source(browser_->web.Get());
+    if (!allowed(page) || page.host() != "www.pixiv.net")
+    {
+        emit response(QJsonObject(), 401, 0);
+        return;
+    }
+    const auto done = Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+        [view = browser_->owner, page](HRESULT result, LPCWSTR json) -> HRESULT
+    {
+        if (!view || !view->browser_->web || source(view->browser_->web.Get()) != page)
+        {
+            return S_OK;
+        }
+        const auto value = SUCCEEDED(result) && json
+            ? QJsonDocument::fromJson(QString::fromWCharArray(json).toUtf8()).object() : QJsonObject();
+        if (value.value("waiting").toBool())
+        {
+            QTimer::singleShot(120, view, [view]()
+            {
+                view->evaluate("window.__pixivCollectorResult || {waiting:true}");
+            });
+        }
+        else
+        {
+            emit view->response(value.value("data").toObject(), value.value("status").toInt(422),
+                value.value("delay").toInt());
+        }
+        return S_OK;
+    });
+    if (FAILED(browser_->web->ExecuteScript(script.toStdWString().c_str(), done.Get())))
+    {
+        emit response(QJsonObject(), 408, 0);
+    }
 }
 
 void LoginView::start(const QString &folder, Mode mode)

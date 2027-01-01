@@ -42,6 +42,7 @@ add_library(collector_desktop STATIC
     apps/desktop/Inspector.cpp
     apps/desktop/Keys.cpp
     apps/desktop/LoginView.cpp
+    apps/desktop/PixivClient.cpp
     apps/desktop/Reader.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/Organize.cpp

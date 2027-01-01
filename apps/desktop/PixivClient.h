@@ -1,0 +1,29 @@
+#pragma once
+
+#include "scheduler/Engine.h"
+#include "LoginView.h"
+#include <QPointer>
+
+// 每个发现任务独占一个短期网页控件。空闲、退出账号或切换会话代次即释放。
+class PixivClient final : public QObject
+{
+public:
+    PixivClient(Engine &engine, Accounts &accounts, QWidget *parent);
+
+private:
+    void send(const Request &request);
+    void finish(qint64 id, const QJsonObject &data, int status, int delay = 0);
+
+    struct Channel
+    {
+        QPointer<LoginView> view;
+        Request request;
+        QTimer *timer = nullptr;
+        bool pending = false;
+    };
+
+    QHash<qint64, Channel> channels_;
+    Engine &engine_;
+    Accounts &accounts_;
+    QWidget *host_;
+};
