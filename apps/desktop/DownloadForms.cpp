@@ -76,11 +76,16 @@ struct ProxyFields
         password->setEchoMode(QLineEdit::Password);
         password->setPlaceholderText("密码");
         password->setText(proxy.password());
+        // 端口控件的建议宽度会挤掉地址和认证提示，按当前字号给文本框留足空间。
+        for (auto *field : {host, user, password})
+        {
+            field->setMinimumWidth(field->fontMetrics().horizontalAdvance(field->placeholderText()) + 36);
+        }
         row->addWidget(mode);
-        row->addWidget(host);
+        row->addWidget(host, 2);
         row->addWidget(port);
-        row->addWidget(user);
-        row->addWidget(password);
+        row->addWidget(user, 1);
+        row->addWidget(password, 1);
         form->addRow(title, row);
     }
 
@@ -274,6 +279,7 @@ void network(QWidget *parent, Engine &engine, const Run &run)
     dialog.setObjectName("downloadNetwork");
     dialog.setWindowTitle("下载与网络");
     auto *form = new QFormLayout(&dialog);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     const auto number = [&](const QString &label, int value, int minimum, int maximum)
     {
         auto *field = new QSpinBox;
@@ -332,7 +338,7 @@ void network(QWidget *parent, Engine &engine, const Run &run)
         tasks.save("fileInterval", QString::number(fileInterval->value()));
         tasks.tune(run.id, priority->value(), rate->value());
         dialog.accept();
-    });
+    }, Style::Button::Primary);
     dialog.exec();
 }
 }
