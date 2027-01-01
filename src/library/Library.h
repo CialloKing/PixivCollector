@@ -16,6 +16,7 @@ struct Root
     QString message;
     bool writable = false;
     bool online = false;
+    qint64 freeBytes = -1;
 };
 
 struct Location

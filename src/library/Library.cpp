@@ -172,6 +172,12 @@ QList<Root> Library::roots()
         root.state = rows.text(5);
         root.message = rows.text(6);
         root.online = directoryIdentity(root.path) == root.identity;
+        ULARGE_INTEGER available;
+        if (root.online && GetDiskFreeSpaceExW(QDir::toNativeSeparators(root.path).toStdWString().c_str(),
+                &available, nullptr, nullptr))
+        {
+            root.freeBytes = qint64(available.QuadPart);
+        }
         result.append(root);
     }
     return result;

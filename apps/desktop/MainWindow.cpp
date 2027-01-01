@@ -3,7 +3,6 @@
 #include "ArchiveDialog.h"
 #include "GalleryView.h"
 #include "Inspector.h"
-#include <QStackedWidget>
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -15,6 +14,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStyleHints>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -75,7 +75,6 @@ QWidget *navigation()
     scroll->setAccessibleName("导航");
     return scroll;
 }
-
 }
 
 QWidget *MainWindow::makeFooter()
@@ -85,6 +84,8 @@ QWidget *MainWindow::makeFooter()
     auto *layout = new QHBoxLayout(bar);
     layout->setContentsMargins(18, 8, 18, 8);
     stats_ = label("", "note");
+    stats_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    stats_->setMinimumWidth(0);
     progress_ = label("本地模式", "note");
     progress_->setTextFormat(Qt::PlainText);
     progress_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);

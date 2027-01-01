@@ -128,7 +128,7 @@ void GalleryView::layoutCards()
         const auto shortest = std::min_element(heights.begin(), heights.end());
         const int column = int(shortest - heights.begin());
         rects_.append(QRect(gap / 2 + column * (width + gap), *shortest, width, height + caption_));
-        *shortest += height + gap;
+        *shortest += rects_.last().height() + gap;
         bottom = qMax(bottom, *shortest);
         // 前缀最大底边单调递增，超长图也不会在滚动时被错误跳过。
         bottoms_.append(bottom);

@@ -53,6 +53,9 @@ private slots:
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         auto *bar = view.verticalScrollBar();
+        // 此处只有一列正方形图，每张都要给两行说明留出空间。
+        const int minimum = view.viewport()->width() - 24 + view.fontMetrics().height() * 2;
+        QVERIFY(bar->maximum() + bar->pageStep() >= cards.size() * minimum);
         bar->setValue(bar->maximum());
         const auto color = [&]()
         {

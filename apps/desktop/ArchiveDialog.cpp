@@ -9,7 +9,6 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QStorageInfo>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -151,6 +150,7 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
     list_->setObjectName("roots");
     list_->setSpacing(3);
     list_->setWordWrap(true);
+    list_->setResizeMode(QListView::Adjust);
     layout->addWidget(list_, 1);
     auto *actions = new QHBoxLayout;
     scan_ = new QPushButton("增量扫描");
@@ -222,6 +222,10 @@ bool ArchiveDialog::busy() const
 void ArchiveDialog::manage()
 {
     refresh(active_);
+    if (!busy())
+    {
+        emit indexChanged();
+    }
     show();
     raise();
     activateWindow();
@@ -242,13 +246,9 @@ void ArchiveDialog::refresh(qint64 select)
             {
                 labels << "默认归档";
             }
-            if (root.online)
+            if (root.freeBytes >= 0)
             {
-                QStorageInfo volume(root.path);
-                if (volume.isReady())
-                {
-                    labels << "可用 " + QLocale().formattedDataSize(volume.bytesAvailable());
-                }
+                labels << "可用 " + QLocale().formattedDataSize(root.freeBytes);
             }
             if (!root.pattern.isEmpty())
             {
@@ -264,6 +264,7 @@ void ArchiveDialog::refresh(qint64 select)
                 current = list_->count();
             }
             list_->addItem(text);
+            list_->item(list_->count() - 1)->setToolTip(text);
         }
         list_->setCurrentRow(current);
     }
