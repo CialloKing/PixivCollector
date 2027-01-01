@@ -4,6 +4,7 @@
 #include "library/Library.h"
 #include "library/Copies.h"
 #include "library/Scan.h"
+#include "archive/Inspection.h"
 #include "library/Search.h"
 #include "library/Similarity.h"
 #include "image/Tile.h"
@@ -481,6 +482,33 @@ private slots:
         QVERIFY(clues.conflict);
         QCOMPARE(clues.pid, "123");
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, compilePattern("{page}.png"));
+    }
+
+    void inspection()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("test.db");
+        Library library(path);
+        QDir(dir.path()).mkdir("images");
+        const auto id = library.addRoot(dir.filePath("images"));
+        QImage image(8, 8, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        const auto file = dir.filePath("images/42_p0.png");
+        QVERIFY(image.save(file));
+        ScanControl control;
+        QCOMPARE(scanRoot(path, id, true, control).state, "ready");
+        Inspection options;
+        options.deep = true;
+        control.pause = true;
+        options.resume = inspectLibrary(path, options, control);
+        control.pause = false;
+        QVERIFY(image.save(dir.filePath("images/43_p0.png")));
+        QVERIFY(QFile::remove(file));
+        auto &db = library.database();
+        QCOMPARE(findings(db, inspectLibrary(path, options, control)).size(), 2);
+        options.resume = 0;
+        options.manual = false;
+        QCOMPARE(findings(db, inspectLibrary(path, options, control)).size(), 1);
     }
 
     void migration()

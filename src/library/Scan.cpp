@@ -337,6 +337,34 @@ ScanResult previewPattern(const QString &path, const QString &pattern, ScanContr
     return result;
 }
 
+QString findOrphans(Database &db, qint64 root, const QString &path, qint64 run, ScanControl &control)
+{
+    ScanResult result;
+    Query(db, "DELETE FROM inspection_item WHERE run=? AND kind='orphan' AND item=?", run, root).next();
+    walk(path, control, result, [&](const Folder &folder)
+    {
+        for (const auto &relative : folder.images)
+        {
+            if (control.pause)
+            {
+                break;
+            }
+            if (!Query(db, "SELECT 1 FROM file_location WHERE root_id=? AND path_key=?", root, relative.toCaseFolded()).next())
+            {
+                const auto name = QDir(path).filePath(relative);
+                if (!Query(db, "SELECT 1 FROM media WHERE kind='export' AND stamp=?", fileStamp(name)).next())
+                {
+                    QImageReader reader(name);
+                    const auto status = reader.read().isNull() ? "孤立文件无法解码" : "孤立文件";
+                    Query(db, "INSERT INTO inspection_item(run,kind,item,status,detail) VALUES(?,'orphan',?,?,?)",
+                        run, root, QString(status), name).next();
+                }
+            }
+        }
+    });
+    return result.failures ? "目录读取不完整" : "ok";
+}
+
 ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &control)
 {
     Database db(database);
@@ -361,8 +389,12 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
             full = row.number(5);
         }
     }
-    Query(db, "UPDATE scan_run SET generation=?,state='scanning',full_scan=?,message='' WHERE root_id=?",
+    Query(db, "UPDATE scan_run SET generation=?,state='scanning',full_scan=?,message='' WHERE root_id=? AND state<>'scanning'",
         generation, full, id).next();
+    if (!sqlite3_changes(db.handle()))
+    {
+        throw std::runtime_error("该目录正在扫描。");
+    }
     const QDir base(root.path);
     QSet<QString> exports;
     Query outputs(db, "SELECT stamp FROM media WHERE kind='export'");

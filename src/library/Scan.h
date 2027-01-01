@@ -21,3 +21,5 @@ struct ScanResult
 
 ScanResult previewPattern(const QString &path, const QString &pattern, ScanControl &control);
 ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &control);
+class Database;
+QString findOrphans(Database &db, qint64 root, const QString &path, qint64 run, ScanControl &control);
