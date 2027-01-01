@@ -456,6 +456,9 @@ private slots:
         tag.aliases = QStringList() << "猫咪";
         library.defineTag("小猫", tag);
         QCOMPARE(index.select("all", "ねこ", 0).cards.first().pid, "555");
+        QCOMPARE(index.select("all", "tag:小猫 tag:ねこ", 0).cards.first().pid, "555");
+        QCOMPARE(index.select("all", "tag:不存在 OR (pid:５５５ -tag:不存在)", 0).cards.size(), 1);
+        QVERIFY(index.select("all", "pid:555 tag:ね", 0).cards.isEmpty());
         QCOMPARE(index.select("all", "夜", 0).cards.first().id, target);
         const auto updated = library.gallery();
         for (const auto &item : updated.cards)

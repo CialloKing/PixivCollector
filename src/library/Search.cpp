@@ -130,7 +130,7 @@ Search::Search(const QString &expression) : length_(int(expression.size()))
     }
     if (!rules_.isEmpty())
     {
-        predicate_ = group(1);
+        predicate_ = group(1, required_);
         if (pos_ < rules_.size())
         {
             invalid(rules_[pos_].offset, "多余的右括号");
@@ -148,7 +148,7 @@ bool Search::take(const QString &op)
     return true;
 }
 
-Search::Predicate Search::group(int precedence)
+Search::Predicate Search::group(int precedence, QString &required)
 {
     Predicate left;
     if (pos_ == rules_.size())
@@ -158,14 +158,15 @@ Search::Predicate Search::group(int precedence)
     const auto &rule = rules_[pos_];
     if (take("NOT"))
     {
-        left = [inner = group(3)](const Card &card)
+        QString ignored;
+        left = [inner = group(3, ignored)](const Card &card)
         {
             return !inner(card);
         };
     }
     else if (take("("))
     {
-        left = group(1);
+        left = group(1, required);
         if (!take(")"))
         {
             invalid(rule.offset, "缺少右括号");
@@ -174,6 +175,11 @@ Search::Predicate Search::group(int precedence)
     else
     {
         left = term(rule);
+        if (rule.field == "text" || rule.field == "artist" || rule.field == "title"
+            || rule.field == "description" || rule.field == "note" || rule.field == "tag")
+        {
+            required = key(rule.value);
+        }
         ++pos_;
     }
     while (pos_ < rules_.size() && rules_[pos_].field != ")")
@@ -186,7 +192,17 @@ Search::Predicate Search::group(int precedence)
             break;
         }
         take(either ? "OR" : "AND");
-        auto right = group(level + 1);
+        QString other;
+        auto right = group(level + 1, other);
+        // 只用必然出现的文本预筛。OR 任一侧都能单独命中，AND 优先保留更具体的长词。
+        if (either)
+        {
+            required.clear();
+        }
+        else if (other.size() > required.size())
+        {
+            required = other;
+        }
         left = [a = std::move(left), b = std::move(right), either](const Card &card)
         {
             return either ? a(card) || b(card) : a(card) && b(card);
@@ -416,6 +432,7 @@ const Gallery &GalleryIndex::catalog()
         invalidate();
         catalog_ = library_.gallery();
         pidIndex_.clear();
+        pidIndex_.reserve(catalog_.cards.size());
         documents_.clear();
         documents_.reserve(catalog_.cards.size());
         hasHidden_ = false;
@@ -466,8 +483,7 @@ Gallery GalleryIndex::select(const QString &scope, const QString &text, int orde
     }
     else
     {
-        const auto &rules = search.rules();
-        const auto needle = rules.size() == 1 && rules.first().field == "text" ? key(rules.first().value) : QString();
+        const auto &needle = search.requiredText();
         for (qsizetype i = 0; i < catalog_.cards.size(); ++i)
         {
             if (needle.isEmpty() || documents_.at(i).contains(needle))

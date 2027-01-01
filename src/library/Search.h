@@ -16,19 +16,24 @@ public:
     explicit Search(const QString &expression);
     bool matches(const Card &card) const;
     QString exactPid() const;
+    const QString &requiredText() const
+    {
+        return required_;
+    }
     const QList<Rule> &rules() const;
     static QString expression(const QList<Rule> &rules);
     static const QMap<QString, QString> &fields();
 
 private:
     using Predicate = std::function<bool(const Card &)>;
-    Predicate group(int precedence);
+    Predicate group(int precedence, QString &required);
     Predicate term(const Rule &rule);
     bool take(const QString &op);
 
     QList<Rule> rules_;
     int pos_ = 0;
     int length_ = 0;
+    QString required_;
     Predicate predicate_;
 };
 
