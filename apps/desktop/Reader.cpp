@@ -1,3 +1,4 @@
+#include "components/Layouts.h"
 #include "MainWindow.h"
 #include "GalleryView.h"
 #include "Keys.h"
@@ -54,26 +55,26 @@ void MainWindow::openReader(bool preview)
     dialog.resize(size() * (preview ? 0.72 : 0.96));
     auto *column = new QVBoxLayout(&dialog);
     column->setContentsMargins(6, 6, 6, 6);
-    auto *top = new QHBoxLayout;
-    column->addLayout(top);
+    auto *bar = new Style::ToolRow;
+    column->addWidget(bar);
     auto *back = new QPushButton("返回");
     auto *title = Style::label("", Style::Text::Heading);
     title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     title->setTextFormat(Qt::PlainText);
-    auto *layout = new QComboBox;
-    layout->addItems(QStringList() << "单页" << "双页" << "连续滚动");
+    auto *layout = new Style::Segments(QStringList() << "单页" << "双页" << "连续滚动");
+    layout->setAccessibleName("阅读模式");
     auto *rtl = new QCheckBox("从右向左");
     auto *fit = new QComboBox;
     fit->addItems(QStringList() << "适应窗口" << "适应宽度" << "原尺寸" << "自定义");
     auto *more = new QPushButton("更多");
     auto *menu = new QMenu(more);
     more->setMenu(menu);
-    top->addWidget(back);
-    top->addWidget(title, 1);
-    top->addWidget(layout);
-    top->addWidget(rtl);
-    top->addWidget(fit);
-    top->addWidget(more);
+    bar->leading->addWidget(back);
+    bar->leading->addWidget(title, 1);
+    bar->trailing->addWidget(layout);
+    bar->trailing->addWidget(rtl);
+    bar->trailing->addWidget(fit);
+    bar->trailing->addWidget(more);
     auto *canvas = new PageCanvas(&dialog);
     column->addWidget(canvas, 1);
     auto *bottom = new QHBoxLayout;
@@ -138,7 +139,7 @@ void MainWindow::openReader(bool preview)
         const QSignalBlocker block(fit);
         fit->setCurrentIndex(3);
     });
-    connect(layout, &QComboBox::currentIndexChanged, &dialog, configure);
+    connect(layout, &Style::Segments::currentIndexChanged, &dialog, configure);
     connect(fit, &QComboBox::currentIndexChanged, &dialog, configure);
     connect(rtl, &QCheckBox::toggled, &dialog, configure);
     QTimer timer;

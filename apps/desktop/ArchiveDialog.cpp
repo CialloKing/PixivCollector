@@ -1,3 +1,4 @@
+#include "components/Layouts.h"
 #include "ArchiveDialog.h"
 #include "Style.h"
 #include "archive/Relocate.h"
@@ -161,20 +162,20 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settin
     list_->setWordWrap(true);
     list_->setResizeMode(QListView::Adjust);
     folders->addWidget(list_, 1);
-    auto *actions = new QHBoxLayout;
+    auto *actions = new Style::ToolRow;
     scan_ = new QPushButton("增量扫描");
     scan_->setObjectName("scan");
     full_ = new QPushButton("全量复查");
     default_ = new QPushButton("设为默认归档");
     locate_ = new QPushButton("重新定位");
     pause_ = new QPushButton("暂停");
-    actions->addWidget(scan_);
-    actions->addWidget(full_);
+    actions->leading->addWidget(scan_);
+    actions->leading->addWidget(full_);
     layout->addWidget(pause_, 0, Qt::AlignRight);
-    actions->addStretch();
-    actions->addWidget(default_);
-    actions->addWidget(locate_);
-    folders->addLayout(actions);
+    actions->leading->addStretch();
+    actions->trailing->addWidget(default_);
+    actions->trailing->addWidget(locate_);
+    folders->addWidget(actions);
     transfers_ = new QWidget;
     auto *transferRow = new QHBoxLayout(transfers_);
     transferRow->setContentsMargins(0, 0, 0, 0);

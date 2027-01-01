@@ -57,3 +57,9 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: trans
 QLabel[role="notice"] {
     color: @panel; background: @text; border-radius: 9px; padding: 10px 18px; font-weight: 600;
 }
+QFrame[role="card"] { background: @panel; border: 1px solid @line; border-radius: 12px; }
+QFrame[role="segments"] { background: @background; border: 1px solid @line; border-radius: 10px; }
+QFrame[role="segments"] QPushButton:checked { background: @selected; color: @accent; font-weight: 600; }
+QFrame[role="segments"] QPushButton:focus { border: 1px solid @accent; }
+QProgressBar { background: @line; border: none; border-radius: 4px; min-height: 8px; }
+QProgressBar::chunk { background: @brand; border-radius: 4px; }

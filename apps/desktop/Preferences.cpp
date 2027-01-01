@@ -1,3 +1,4 @@
+#include "components/Layouts.h"
 #include "MainWindow.h"
 #include "Style.h"
 #include "Keys.h"
@@ -7,7 +8,6 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QFileDialog>
-#include <QFormLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -18,11 +18,10 @@ void MainWindow::openSettings()
     QDialog dialog(this);
     dialog.setWindowTitle("设置");
     auto *column = new QVBoxLayout(&dialog);
-    column->setSizeConstraint(QLayout::SetFixedSize);
+    dialog.resize(570, 420);
     column->setContentsMargins(24, 20, 24, 20);
     column->setSpacing(14);
-    column->addWidget(Style::label("外观", Style::Text::Heading));
-    auto *form = new QFormLayout;
+    auto *form = new Style::SettingsGroup("外观");
     auto *theme = new QComboBox;
     theme->setObjectName("theme");
     theme->addItem("跟随系统", "system");
@@ -39,12 +38,12 @@ void MainWindow::openSettings()
     {
         scale->addItem(QString::number(i) + "%", i);
     }
-    form->addRow("主题", theme);
-    form->addRow("界面密度", density);
-    form->addRow("界面缩放", scale);
-    column->addLayout(form);
+    form->add("主题", theme);
+    form->add("界面密度", density);
+    form->add("界面缩放", scale);
+    column->addWidget(form);
 
-    auto *actions = new QHBoxLayout;
+    auto *actions = new Style::ToolRow;
     auto *load = new QPushButton("导入外观");
     auto *save = new QPushButton("导出外观");
     auto *reset = new QPushButton("恢复默认外观");
@@ -57,18 +56,19 @@ void MainWindow::openSettings()
         Keys::edit(&dialog, bindings);
     });
     reset->setObjectName("resetAppearance");
-    actions->addWidget(load);
-    actions->addWidget(save);
-    actions->addStretch();
-    actions->addWidget(reset);
-    actions->addWidget(keys);
-    actions->addWidget(accounts);
-    column->addLayout(actions);
+    actions->leading->addWidget(load);
+    actions->leading->addWidget(save);
+    actions->leading->addStretch();
+    actions->trailing->addWidget(reset);
+    actions->trailing->addWidget(keys);
+    actions->trailing->addWidget(accounts);
+    column->addWidget(actions);
     column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", Style::Text::Note));
     auto *about = Style::label("PixivCollector " + QApplication::applicationVersion()
         + "  ·  独立第三方应用，由项目维护者开发和分发，与 pixiv 官方无隶属关系。", Style::Text::Note);
     about->setWordWrap(true);
     column->addWidget(about);
+    column->addStretch();
 
     auto *buttons = new QHBoxLayout;
     auto *cancel = new QPushButton("取消");

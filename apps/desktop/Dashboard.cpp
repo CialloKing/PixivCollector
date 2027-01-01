@@ -1,3 +1,4 @@
+#include "components/Layouts.h"
 #include "components/Views.h"
 #include "MainWindow.h"
 #include "ArchiveDialog.h"
@@ -62,9 +63,7 @@ void MainWindow::dashboard()
     activity->addLayout(lists, 1);
     const auto recentList = [&](const QString &title)
     {
-        auto *group = new QVBoxLayout;
-        lists->addLayout(group);
-        group->addWidget(Style::label(title, Style::Text::Muted));
+        auto *group = Style::card(lists, title);
         auto *list = new QListWidget;
         group->addWidget(list);
         connect(list, &QListWidget::itemActivated, &dialog, [&](QListWidgetItem *item)
@@ -150,8 +149,11 @@ void MainWindow::dashboard()
     link(actions, "副本审核", "copies");
     actions->addStretch();
     auto *tasks = page("下载任务");
-    auto *network = Style::label("", Style::Text::Muted);
-    tasks->addWidget(network);
+    auto *metrics = new QHBoxLayout;
+    tasks->addLayout(metrics);
+    auto *success = Style::metric(metrics, "页面成功率");
+    auto *received = Style::metric(metrics, "已接收");
+    auto *failed = Style::metric(metrics, "异常页数");
     auto *runs = table(tasks, QStringList() << "编号" << "入口" << "状态" << "已处理 / 总页数" << "成功" << "异常" << "接收流量");
     tasks->addWidget(Style::label("成功计入已归档与复用页，异常计入失败与档案待修复页。流量累计已结束的传输尝试。", Style::Text::Note));
     auto *manage = new QHBoxLayout;
@@ -191,7 +193,9 @@ void MainWindow::dashboard()
         }
         const auto total = totals.successful + totals.failed;
         const auto rate = total ? QString::number(100.0 * totals.successful / total, 'f', 1) + "%" : "暂无结果";
-        network->setText("页面成功率 " + rate + "    ·    接收 " + sizeText(totals.received));
+        success->setText(rate);
+        received->setText(sizeText(totals.received));
+        failed->setText(QString::number(totals.failed));
         runs->clear();
         Query query(library_.database(), R"(
             SELECT r.id,r.entry,CASE WHEN r.paused THEN '暂停' WHEN r.phase='done' THEN '已结束'

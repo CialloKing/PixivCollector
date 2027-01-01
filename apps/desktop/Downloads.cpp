@@ -1,3 +1,4 @@
+#include "components/Layouts.h"
 #include "MainWindow.h"
 #include "ArchiveDialog.h"
 #include "DownloadForms.h"
@@ -62,11 +63,12 @@ public:
         resize(980, 640);
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(18, 18, 18, 18);
-        auto *top = new QHBoxLayout;
-        top->addWidget(Style::label("下载管理", Style::Text::Heading));
-        top->addStretch();
+        auto *bar = new Style::ToolRow;
+        auto *top = bar->trailing;
+        bar->leading->addWidget(Style::label("下载管理", Style::Text::Heading));
+        bar->leading->addStretch();
         auto *activity = Style::label("", Style::Text::Note);
-        top->addWidget(activity);
+        bar->leading->addWidget(activity);
         connect(&engine_, &Engine::activity, activity, &QLabel::setText);
         action(top, "网络与并发", [this]()
         {
@@ -77,7 +79,7 @@ public:
         {
             add();
         }, Style::Button::Primary);
-        column->addLayout(top);
+        column->addWidget(bar);
         list_.setObjectName("taskRuns");
         list_.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         column->addWidget(&list_);
@@ -106,8 +108,9 @@ public:
         note_.setMaximumHeight(90);
         detail->addWidget(&note_, 1);
         column->addLayout(detail);
-        auto *buttons = new QHBoxLayout;
-        column->addLayout(buttons);
+        auto *footer = new Style::ToolRow;
+        auto *buttons = footer->leading;
+        column->addWidget(footer);
         const QStringList actions =
         {
             "确认", "暂停", "继续", "取消", "重试失败"
@@ -126,7 +129,7 @@ public:
                 Style::setRole(*button, Style::Button::Primary);
             }
         }
-        rerun_ = action(buttons, "重新执行", [this]()
+        rerun_ = action(footer->trailing, "重新执行", [this]()
         {
             const auto run = selected();
             if (run.plan)
@@ -171,7 +174,7 @@ public:
             DownloadForms::subscribe(this, library_, tasks_, selected().uid, artistSelection());
             reload();
         });
-        artists_ = action(buttons, "为勾选画师建任务", [this, artistSelection]()
+        artists_ = action(footer->trailing, "为勾选画师建任务", [this, artistSelection]()
         {
             Run artists;
             artists.entry = "画师";
@@ -180,7 +183,7 @@ public:
             add(artists);
         });
         buttons->addStretch();
-        action(buttons, "关闭", [this]()
+        action(footer->trailing, "关闭", [this]()
         {
             accept();
         });
