@@ -30,8 +30,7 @@ void Tasks::configureRefresh(QJsonObject config)
 
 qint64 Tasks::refreshInterval(double speed)
 {
-    const auto interval = qint64(std::ceil(60000.0 / qBound(0.1, speed, 12.0)));
-    return qMax(interval, qint64(qBound(1, networkValue("requestInterval", 3), 3600)) * 1000);
+    return qMax(workInterval(speed), qint64(qBound(1, networkValue("requestInterval", 3), 3600)) * 1000);
 }
 
 Request Tasks::nextRefresh()
@@ -91,7 +90,7 @@ Request Tasks::nextRefresh()
         }
         return request;
     }
-    if (!reserve(false))
+    if (!reserveRequest())
     {
         return request;
     }

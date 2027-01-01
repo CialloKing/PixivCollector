@@ -304,7 +304,7 @@ void Tasks::reconcile(const Run &run)
         {
             Query(db_, R"(
                 INSERT OR IGNORE INTO plan_item(plan,pid,last_run)
-                SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','excluded'))",
+                SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','started','excluded'))",
                 run.plan, run.id).next();
         }
         return;
@@ -322,7 +322,7 @@ void Tasks::reconcile(const Run &run)
     {
         Query(db_, R"(
             INSERT INTO plan_item(plan,pid,last_run)
-            SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','excluded')
+            SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','started','excluded')
             ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0
             WHERE last_run<=excluded.last_run)", run.plan, run.id).next();
     }

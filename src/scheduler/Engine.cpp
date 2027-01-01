@@ -103,6 +103,7 @@ void Engine::updateNetwork(const QNetworkProxy &global, const QNetworkProxy &sou
     tasks.save("pixivProxy", proxySettings(source));
     globalProxy = global;
     pixivProxy = source;
+    downloadDue_.clear();
 }
 
 void Engine::receive(const Request &request, const QJsonObject &data, int status, int delay)
@@ -196,6 +197,11 @@ void Engine::dispatch()
         });
     }
     timer_.setInterval(runs.isEmpty() ? 1000 : 200);
+    const auto nowMs = QDateTime::currentMSecsSinceEpoch();
+    downloadDue_.removeIf([nowMs](QHash<qint64, qint64>::iterator entry)
+    {
+        return entry.value() <= nowMs;
+    });
     QSet<qint64> busy;
     for (const auto &request : std::as_const(requests_))
     {
@@ -226,8 +232,29 @@ void Engine::dispatch()
         const auto speed = (bytes - sampledBytes_) * 1000 / sample_.restart();
         sampledBytes_ = bytes;
         working_ = !runs.isEmpty();
+        QString note;
+        if (tasks.limited())
+        {
+            note = " · 站点限流";
+        }
+        else
+        {
+            qint64 due = 0;
+            for (const auto &run : std::as_const(runs))
+            {
+                const auto time = downloadDue_.value(run.id);
+                if (time && (!due || time < due))
+                {
+                    due = time;
+                }
+            }
+            if (due)
+            {
+                note = QString(" · %1 秒后可下载").arg((due - nowMs + 999) / 1000);
+            }
+        }
         emit activity(working_ ? QString("任务 %1 · 传输 %2 · %3/s%4").arg(runs.size()).arg(jobs_.size())
-            .arg(QLocale().formattedDataSize(speed), tasks.limited() ? " · 站点限流" : "") : "队列空闲");
+            .arg(QLocale().formattedDataSize(speed), note) : "队列空闲");
     }
     const auto taskLimit = qBound(1, tasks.networkValue("parallelTasks", 2), 8);
     const auto refreshLibrary = [&]()
@@ -283,7 +310,7 @@ void Engine::dispatch()
             const auto request = tasks.next(run);
             if (!request.url.isEmpty())
             {
-                if (!tasks.reserve(false))
+                if (!tasks.reserveRequest())
                 {
                     continue;
                 }
@@ -299,10 +326,9 @@ void Engine::dispatch()
                 emit changed();
             }
         }
-        else if (run.phase == "queue" && jobs_.size() < fileLimit && start(run))
+        else if (run.phase == "queue" && jobs_.size() < fileLimit && !downloadDue_.contains(run.id) && start(run))
         {
             busy.insert(run.id);
-            last_ = run.id;
         }
     }
     if (foregroundFirst)
@@ -342,7 +368,7 @@ bool Engine::start(const Run &run)
             return false;
         }
         const auto session = library_.accounts().session(workerFor(run.uid, run.options, job.pid));
-        if (!library_.accounts().active(session) || !tasks.reserve(true))
+        if (!library_.accounts().active(session))
         {
             return false;
         }
@@ -388,6 +414,14 @@ bool Engine::start(const Run &run)
 void Engine::finish(const Job &job, const Network::Result &result)
 {
     using Network::Result;
+    if (result.state == Result::Deferred)
+    {
+        // 等待时释放线程，保持原队列顺序，不消耗重试次数。重启后从库中重新核算。
+        downloadDue_.insert(job.run.id, result.resumeAt);
+        return;
+    }
+    // 没有取得名额的任务仍应优先于上一轮已执行的同级任务。
+    last_ = job.run.id;
     Query(library_.database(), "UPDATE task_page SET received=received+? WHERE id=?",
         job.budget->bytes.load(), job.id).next();
     if (result.state == Result::Stopped || result.state == Result::Success)

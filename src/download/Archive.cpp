@@ -205,6 +205,18 @@ Result process(const Job &job, Transfer transfer, Database &db)
                 }
             }
             const auto proxy = Network::proxyFor(url, job.global, job.source);
+            if (job.budget->stop)
+            {
+                result.state = Result::Stopped;
+                return result;
+            }
+            // 复用已校验的原图、补登记和配套文件修复都无需占用联网名额。
+            result.resumeAt = Tasks::reserveDownload(db, job.run.id, job.pid);
+            if (result.resumeAt)
+            {
+                result.state = Result::Deferred;
+                return result;
+            }
             result = transfer(url, temp, proxy, *job.budget, etag, [&](const QByteArray &token)
             {
                 Query(db, "INSERT OR REPLACE INTO download_setting VALUES(?,?)", key, QString::fromLatin1(token)).next();

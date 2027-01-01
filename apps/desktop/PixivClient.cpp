@@ -81,7 +81,7 @@ void PixivClient::tryInspection()
         return;
     }
     // 手工检查同样读取详情。等待共享间隔时保留原会话，关闭窗口即取消。
-    if (!engine_.tasks.reserve(false))
+    if (!engine_.tasks.reserveRequest())
     {
         inspectionDelay_.start(250);
         return;

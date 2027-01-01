@@ -309,14 +309,15 @@ private slots:
         request = next();
         QCOMPARE(request.pid, "11");
         tasks.receive(request, decode(R"({"body":{"id":"11","userId":"9","userName":"甲","title":"海",
-            "description":"简介","likeCount":88,"pageCount":1}})"));
-        tasks.receive(next(), decode(R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/11_p0.png"}}]})"));
+            "description":"简介","likeCount":88,"pageCount":2}})"));
+        tasks.receive(next(), decode(R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/11_p0.png"}},
+            {"urls":{"original":"https:\/\/i.pximg.net/img-original/11_p1.png"}}]})"));
         QVERIFY(next().url.isEmpty());
         QCOMPARE(tasks.list().first().phase, "queue");
         QVERIFY(Query(library.database(), "SELECT 1 FROM account_work WHERE uid='42' AND bookmarked IS NULL").next());
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' AND pid='11'").next());
         Engine engine(library);
-        engine.transfer = [](const QUrl &, const QString &path, const QNetworkProxy &, Network::Budget &budget,
+        engine.transfer = [](const QUrl &url, const QString &path, const QNetworkProxy &, Network::Budget &budget,
             const QByteArray &, const std::function<void(const QByteArray &)> &)
         {
             if (budget.bytesPerSecond != 0)
@@ -324,7 +325,7 @@ private slots:
                 throw std::runtime_error("默认传输应不限速");
             }
             QImage image(8, 6, QImage::Format_RGB32);
-            image.fill(Qt::blue);
+            image.fill(url.fileName().endsWith("p0.png") ? Qt::blue : Qt::red);
             image.save(path, "PNG");
             return Network::Result();
         };
@@ -332,9 +333,15 @@ private slots:
         const auto run = tasks.list().first();
         QCOMPARE(run.phase, "preview");
         tasks.save(tasks.namingKey(run.root, defaultPattern), "1");
+        tasks.save("fileInterval", "1");
         tasks.control(run.id, "确认");
         engine.schedule();
+        QTRY_VERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE page=0 AND state='stored'").next());
+        const auto started = tasks.setting("pixiv.lastWork");
+        QCOMPARE(decode(started).value("pid").toString(), "11");
         QTRY_COMPARE(tasks.list().first().phase, "done");
+        QCOMPARE(tasks.setting("pixiv.lastWork"), started);
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE page=1 AND state='stored' AND attempts=0").next());
         const auto stem = dir.filePath("images/pixiv/甲-9/甲_pid11_海p0");
         QVERIFY(QFile::exists(stem + ".png"));
         QFile json(stem + "-meta.json"), txt(stem + "-简介.txt");
@@ -503,8 +510,8 @@ private slots:
         QCOMPARE(requests.size(), 1);
         engine.receive(requests.first(), QJsonObject(), 429, 60);
         QVERIFY(tasks.limited());
-        QVERIFY(!tasks.reserve(true));
-        QVERIFY(!tasks.reserve(false));
+        QVERIFY(Tasks::reserveDownload(library.database(), paused, "11") > QDateTime::currentMSecsSinceEpoch());
+        QVERIFY(!tasks.reserveRequest());
         tasks.control(paused, "取消");
         QVERIFY(tasks.list(true).isEmpty());
     }
@@ -634,6 +641,14 @@ private slots:
             ++job.id;
         };
         queue();
+        tasks.save("pixiv.lastFile", "0");
+        const auto deferred = archive(job, serve);
+        QCOMPARE(deferred.state, Network::Result::Deferred);
+        QCOMPARE(deferred.resumeAt, decode(tasks.setting("pixiv.lastWork")).value("time").toInteger() + 30000);
+        tasks.save("downloadSpeed", "0.5");
+        QCOMPARE(archive(job, serve).resumeAt, deferred.resumeAt + 90000);
+        QCOMPARE(hits, 1);
+        tasks.save("pixiv.lastWork", "");
         QCOMPARE(archive(job, serve).state, Network::Result::Success);
         QCOMPARE(hits, 2);
         QCOMPARE(library.gallery().cards.first().cover.id, card.cover.id);
@@ -660,12 +675,15 @@ private slots:
         };
         applyCopy(db, planCopy(copies(db, content), CopyAction::Trash, 0, 0), true, moveAside);
         queue();
+        tasks.save("pixiv.lastFile", "0");
         QCOMPARE(archive(job, serve).state, Network::Result::Success);
         QCOMPARE(hits, 3);
         QVERIFY(library.gallery().cards.first().cover.available());
         queue();
+        tasks.save("pixiv.lastWork", "");
         QCOMPARE(archive(job, serve).state, Network::Result::Success);
         QCOMPARE(hits, 3);
+        QVERIFY(tasks.setting("pixiv.lastWork").isEmpty());
     }
 
     void preview()

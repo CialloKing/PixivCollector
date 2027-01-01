@@ -47,6 +47,7 @@ private:
     QThreadPool pool_;
     QHash<qint64, Request> requests_;
     QHash<qint64, Job> jobs_;
+    QHash<qint64, qint64> downloadDue_;
     QHash<qint64, Session> sessions_;
     qint64 last_ = 0;
     qint64 tick_ = 0;

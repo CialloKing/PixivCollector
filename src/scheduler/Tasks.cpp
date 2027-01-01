@@ -9,6 +9,32 @@
 #include <QDateTime>
 #include <QDir>
 #include <QJsonDocument>
+#include <cmath>
+
+namespace
+{
+QString readSetting(Database &db, const QString &key)
+{
+    Query row(db, "SELECT value FROM download_setting WHERE key=?", key);
+    return row.next() ? row.text() : QString();
+}
+
+void writeSetting(Database &db, const QString &key, const QString &value)
+{
+    Query(db, "INSERT OR REPLACE INTO download_setting VALUES(?,?)", key, value).next();
+}
+
+double readDownloadSpeed(Database &db)
+{
+    const auto speed = readSetting(db, "downloadSpeed").toDouble();
+    return speed >= 0.1 && speed <= 12 ? speed : 2;
+}
+}
+
+qint64 workInterval(double speed)
+{
+    return qint64(std::ceil(60000.0 / qBound(0.1, speed, 12.0)));
+}
 
 QString encode(const QJsonObject &obj)
 {
@@ -26,13 +52,12 @@ Tasks::Tasks(Library &library) : library_(library), db_(library.database())
 
 QString Tasks::setting(const QString &key)
 {
-    Query row(db_, "SELECT value FROM download_setting WHERE key=?", key);
-    return row.next() ? row.text() : QString();
+    return readSetting(db_, key);
 }
 
 void Tasks::save(const QString &key, const QString &value)
 {
-    Query(db_, "INSERT OR REPLACE INTO download_setting VALUES(?,?)", key, value).next();
+    writeSetting(db_, key, value);
 }
 
 QString Tasks::namingKey(qint64 root, const QString &pattern)
@@ -58,12 +83,12 @@ int Tasks::networkValue(const QString &key, int fallback)
     return ok && value >= 0 ? value : fallback;
 }
 
-bool Tasks::reserve(bool file)
+bool Tasks::reserveRequest()
 {
     // 各账号、计划与命令行共享出发时间。只记录实际启动，不补发休眠期间积攒的请求。
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    const auto interval = file ? networkValue("fileInterval", 5) : networkValue("requestInterval", 3);
-    const QString key = file ? "pixiv.lastFile" : "pixiv.lastRequest";
+    const auto interval = networkValue("requestInterval", 3);
+    const QString key = "pixiv.lastRequest";
     const auto cutoff = now - qint64(qBound(1, interval, 3600)) * 1000;
     if (setting(key).toLongLong() > cutoff)
     {
@@ -75,6 +100,46 @@ bool Tasks::reserve(bool file)
         ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER)<=?)",
         key, QString::number(now), now / 1000, cutoff).next();
     return sqlite3_changes(db_.handle()) > 0;
+}
+
+double Tasks::downloadSpeed()
+{
+    return readDownloadSpeed(db_);
+}
+
+qint64 Tasks::reserveDownload(Database &db, qint64 run, const QString &pid)
+{
+    // 多个传输线程共用图库。检查和登记必须在同一次写事务中，等待期间不持锁。
+    Transaction tx(db);
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    const auto last = decode(readSetting(db, "pixiv.lastWork"));
+    const auto nextWork = last.value("time").toInteger() + workInterval(readDownloadSpeed(db));
+    const auto interval = readSetting(db, "fileInterval").toInt();
+    const auto nextFile = readSetting(db, "pixiv.lastFile").toLongLong() + 1000LL * qBound(1, interval > 0 ? interval : 5, 3600);
+    const auto resume = readSetting(db, "pixiv.wait").toLongLong() * 1000;
+
+    // 按运行与 PID 标记首次联网，跨页、暂停、重试和重启沿用。同一间隔内其他任务的同一 PID 也只计一次。
+    const bool started = Query(db, "SELECT 1 FROM discovery WHERE run=? AND pid=? AND state='started'", run, pid).next();
+    const bool charge = !started && (now >= nextWork || last.value("pid") != pid);
+    const auto due = qMax(resume, charge ? qMax(nextWork, nextFile) : nextFile);
+    if (due > now)
+    {
+        return due;
+    }
+    if (charge)
+    {
+        QJsonObject work;
+        work.insert("time", now);
+        work.insert("pid", pid);
+        writeSetting(db, "pixiv.lastWork", encode(work));
+    }
+    if (!started)
+    {
+        Query(db, "UPDATE discovery SET state='started' WHERE run=? AND pid=? AND state='ready'", run, pid).next();
+    }
+    writeSetting(db, "pixiv.lastFile", QString::number(now));
+    tx.commit();
+    return 0;
 }
 
 void Tasks::throttle(int seconds)

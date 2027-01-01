@@ -63,7 +63,9 @@ public:
     QString namingKey(qint64 root, const QString &pattern);
     bool needsConfirmation(const Run &run);
     int networkValue(const QString &key, int fallback);
-    bool reserve(bool file);
+    bool reserveRequest();
+    double downloadSpeed();
+    static qint64 reserveDownload(Database &db, qint64 run, const QString &pid);
     void throttle(int seconds);
     bool limited();
     bool current(const Session &session, qint64 run, const QString &phase, const QString &pid = QString());
@@ -96,6 +98,7 @@ private:
 };
 
 QString workerFor(const QString &uid, const QJsonObject &options, const QString &pid);
+qint64 workInterval(double speed);
 QString encode(const QJsonObject &obj);
 QJsonObject decode(const QString &text);
 inline constexpr auto defaultReview = "1,3,7,30";

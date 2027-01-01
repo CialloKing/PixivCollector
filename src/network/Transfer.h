@@ -18,11 +18,12 @@ struct Result
 {
     enum State
     {
-        Success, Stopped, Transient, Offline, Storage, Limited, Failed, Restart
+        Success, Stopped, Deferred, Transient, Offline, Storage, Limited, Failed, Restart
     };
     State state = Success;
     QString message;
     int seconds = 0;
+    qint64 resumeAt = 0;
 };
 
 QNetworkProxy proxyFor(const QUrl &url, const QNetworkProxy &global, const QNetworkProxy &overrideProxy);
