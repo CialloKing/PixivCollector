@@ -23,7 +23,7 @@ class Settings
 public:
     explicit Settings(const QString &path);
 
-    QString load();
+    QString load(bool readOnly = false);
     Appearance appearance() const;
     QJsonObject window() const;
     QString databasePath() const;

@@ -33,6 +33,7 @@ set_tests_properties(desktop PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_SCALE_FACTOR=
 find_program(NODE_EXECUTABLE node)
 if(NODE_EXECUTABLE)
     add_test(NAME pixiv_viewer COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pixiv_viewer_test.js")
+    add_test(NAME mcp COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/mcp_test.js" "$<TARGET_FILE:PixivCollectorCLI>")
 endif()
 
 # 只在明确指定目标时构建，性能测量使用独立的可丢弃图库。

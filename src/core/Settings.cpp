@@ -223,11 +223,11 @@ Settings::Settings(const QString &path) : path_(path)
 {
 }
 
-QString Settings::load()
+QString Settings::load(bool readOnly)
 {
     const auto dir = QFileInfo(path_).absoluteDir();
     QTemporaryFile probe(dir.filePath(".write-XXXXXX"));
-    if (!dir.mkpath(".") || !probe.open())
+    if (!readOnly && (!dir.mkpath(".") || !probe.open()))
     {
         return "配置目录不可写，请选择可写的便携根目录。";
     }

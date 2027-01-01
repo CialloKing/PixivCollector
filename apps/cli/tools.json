@@ -1,0 +1,19 @@
+{
+  "fields": {
+    "limit": {"type":"integer","minimum":1,"maximum":100,"default":20},
+    "offset": {"type":"integer","minimum":0,"maximum":2147483647,"default":0},
+    "id": {"type":"integer","minimum":1,"maximum":9007199254740991,"description":"列表返回的本地编号，不是 Pixiv PID"},
+    "query": {"type":"string","maxLength":512,"description":"本地关键词或组合条件，支持 pid、title、artist、tag、type、ai、pages、bookmarks、date、rating、favorite，例如 tag:猫 rating:>=4"}
+  },
+  "tools": {
+    "library_status": {"description":"查看当前图库目录数、已登记账号数和任务数。", "resource":"library"},
+    "root_list": {"description":"列出已登记目录的编号、默认归档标记和最近扫描状态，省略路径。", "optional":["limit","offset"], "resource":"roots"},
+    "account_list": {"description":"列出已登记账号 UID、昵称和默认账号，不核验在线会话。", "optional":["limit","offset"]},
+    "work_search": {"description":"按本地编号倒序搜索未隐藏的作品。省略 query 列出全部，使用 nextOffset 翻页。", "optional":["query","limit","offset"], "resource":"works"},
+    "work_get": {"description":"按本地作品编号读取标题、标签、页数和本地评分修订号。", "required":["id"], "resource":"works/{id}"},
+    "task_list": {"description":"按编号倒序查询下载任务及进度。", "optional":["limit","offset"], "resource":"tasks"},
+    "task_get": {"description":"按任务编号查询阶段、暂停状态及进度。", "required":["id"], "resource":"tasks/{id}"},
+    "task_pages": {"description":"查看任务的作品 PID、从零开始的页码、选择状态和处理结果。", "required":["id"], "optional":["limit","offset"]},
+    "plan_list": {"description":"查询未取消的自动计划和画师订阅，nextDue 为 Unix 秒。", "optional":["limit","offset"], "resource":"plans"}
+  }
+}

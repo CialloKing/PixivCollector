@@ -1,4 +1,5 @@
 #include "core/Commands.h"
+#include "Mcp.h"
 #include "PixivClient.h"
 #include "accounts/Profiles.h"
 #include <QApplication>
@@ -155,17 +156,10 @@ void restore(Accounts &accounts, const QString &uid, QWidget &host)
         return;
     }
 }
+}
 
-QJsonObject execute(QStringList args)
+QJsonObject runCommand(QJsonObject request, const Settings &settings)
 {
-    QString config = QCoreApplication::applicationDirPath() + "/config/settings.json";
-    auto request = parse(args, config);
-    Settings settings(config);
-    const auto error = settings.load();
-    if (!error.isEmpty())
-    {
-        return Commands::reply(2, error);
-    }
     const auto path = canonicalDatabase(settings.databasePath());
     const auto endpoint = Commands::endpoint(path);
     request.insert("library", endpoint);
@@ -255,7 +249,6 @@ QJsonObject execute(QStringList args)
     timer.start(100);
     return commands.submit(request);
 }
-}
 
 int main(int argc, char **argv)
 {
@@ -265,6 +258,11 @@ int main(int argc, char **argv)
     app.setQuitOnLastWindowClosed(false);
     SetConsoleCtrlHandler(cancel, TRUE);
     auto args = app.arguments().mid(1);
+    QString config = QCoreApplication::applicationDirPath() + "/config/settings.json";
+    if (args.value(0) == "mcp" && args.value(1) == "serve" && !args.contains("--help"))
+    {
+        return serveMcp(args.mid(2), config);
+    }
     const bool json = args.removeAll("--json");
     QJsonObject result;
     try
@@ -274,11 +272,15 @@ int main(int argc, char **argv)
             result = Commands::reply(0, "PixivCollectorCLI 命令 [--json] [--config FILE] [--request-id ID]\n"
                 "  library scan --root DIR [--full]\n  task list | task run|pause|resume|cancel ID\n"
                 "  task create --uid UID --input PID [--mode 预览|直接下载|仅建档] [--rate KiB/s] [--no-sidecar]\n"
-                "  archive verify [--full] [--rate KiB/s] [--resume ID] | archive pause");
+                "  archive verify [--full] [--rate KiB/s] [--resume ID] | archive pause\n"
+                "  mcp serve [--config FILE] [--allow-write]  本地 stdio 服务，默认只读");
         }
         else
         {
-            result = execute(args);
+            const auto request = parse(args, config);
+            Settings settings(config);
+            const auto error = settings.load();
+            result = error.isEmpty() ? runCommand(request, settings) : Commands::reply(2, error);
         }
     }
     catch (const std::invalid_argument &e)
