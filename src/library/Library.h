@@ -106,6 +106,9 @@ struct Gallery
     QList<Card> cards;
     qint64 files = 0;
     qint64 bytes = 0;
+    QMultiHash<qint64, QPair<QString, qint64>> shared;
+
+    void recount();
 };
 
 enum class Operation

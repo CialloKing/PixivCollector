@@ -56,8 +56,6 @@ void MainWindow::refreshGallery(qint64 select)
         const Search search(text);
         auto result = library_.gallery(scope_ == "pending");
         const bool empty = result.cards.isEmpty() && scope_ == "all" && text.isEmpty();
-        result.files = 0;
-        result.bytes = 0;
         result.cards.removeIf([&](const Card &card)
         {
             if (card.marks.hidden != (scope_ == "hidden") || (scope_ == "heart" && !card.marks.favorite)
@@ -65,10 +63,9 @@ void MainWindow::refreshGallery(qint64 select)
             {
                 return true;
             }
-            result.files += card.files;
-            result.bytes += card.bytes;
             return false;
         });
+        result.recount();
         std::sort(result.cards.begin(), result.cards.end(), [&](const Card &a, const Card &b)
         {
             if ((a.pid == text) != (b.pid == text) && !text.isEmpty())

@@ -350,6 +350,26 @@ qint64 Library::confirm(qint64 file, const QString &pid, int page)
     return work;
 }
 
+void Gallery::recount()
+{
+    files = bytes = 0;
+    QSet<QString> counted;
+    for (const auto &card : std::as_const(cards))
+    {
+        files += card.files;
+        bytes += card.bytes;
+        for (auto it = shared.constFind(card.id); it != shared.cend() && it.key() == card.id; ++it)
+        {
+            if (counted.contains(it->first))
+            {
+                --files;
+                bytes -= it->second;
+            }
+            counted.insert(it->first);
+        }
+    }
+}
+
 Gallery Library::gallery(bool pendingOnly)
 {
     db_->script("DELETE FROM offline");
@@ -417,9 +437,7 @@ Gallery Library::gallery(bool pendingOnly)
         card.pages = int(rows.number(15));
         card.files = int(rows.number(16));
         card.pending = rows.number(17);
-        result.files += card.files;
         card.bytes = rows.number(18);
-        result.bytes += card.bytes;
         card.added = rows.number(19);
         card.highest = card.files ? int(rows.number(20)) : -1;
         if (!card.files)
@@ -457,6 +475,17 @@ Gallery Library::gallery(bool pendingOnly)
         }
         result.cards.append(card);
     }
+    // 只携带重复的文件身份。筛选后仍能计算实际文件数，独立副本按各自占用计入。
+    Query shared(*db_, R"(
+        SELECT x.work_id,f.stamp,b.bytes FROM file_location f JOIN file_ref x ON x.file_id=f.id
+        JOIN blob_content b ON b.id=f.content_id WHERE x.active=1 AND f.stamp IN (
+            SELECT stamp FROM file_location JOIN file_ref ON file_id=id WHERE active=1
+            GROUP BY stamp HAVING count(*)>1))");
+    while (shared.next())
+    {
+        result.shared.insert(shared.number(), qMakePair(shared.text(1), shared.number(2)));
+    }
+    result.recount();
     return result;
 }
 
