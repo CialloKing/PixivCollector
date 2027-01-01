@@ -476,7 +476,7 @@ void MainWindow::command(const QString &action)
     else if (action == "刷新")
     {
         // 介质上的第三方文件和动图也可能在程序外被更改。
-        changes_ = -1;
+        index_.invalidate();
         refreshGallery(gallery_->selected());
     }
     else if (action == "设置")

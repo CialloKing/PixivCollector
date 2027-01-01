@@ -371,6 +371,10 @@ private slots:
         QCOMPARE(gallery.files, 9);
         QCOMPARE(gallery.cards.size(), 7);
         QCOMPARE(library.gallery(true).cards.size(), 3);
+        GalleryIndex index(library);
+        QCOMPARE(index.select("pending", "", 0).cards.size(), 3);
+        QCOMPARE(index.select("all", "pid:１１１", 0).cards.first().pages, 2);
+        QCOMPARE(index.select("all", "pid:999", 0).cards.size(), 0);
         QMap<QString, int> pages;
         qint64 conflict = 0;
         for (const auto &card : gallery.cards)
@@ -422,6 +426,8 @@ private slots:
         library.defineTag("猫", tag);
         tag.aliases = QStringList() << "猫咪";
         library.defineTag("小猫", tag);
+        QCOMPARE(index.select("all", "ねこ", 0).cards.first().pid, "555");
+        QCOMPARE(index.select("all", "夜", 0).cards.first().id, target);
         const auto updated = library.gallery();
         for (const auto &item : updated.cards)
         {
@@ -498,16 +504,18 @@ private slots:
         ScanControl resume;
         QCOMPARE(scanRoot(db, id, false, resume).state, "ready");
         QVERIFY(resume.skipped >= 5);
-        QCOMPARE(library.gallery().cards.first().pages, 80);
+        GalleryIndex index(library);
+        QCOMPARE(index.select("all", "", 0).cards.first().pages, 80);
         QVERIFY(tree.rename("原图", "暂离"));
         ScanControl offline;
         QCOMPARE(scanRoot(db, id, false, offline).state, "offline");
-        QCOMPARE(library.gallery().cards.first().cover.status, "offline");
+        QCOMPARE(index.select("all", "", 0).cards.first().cover.status, "offline");
         QVERIFY(tree.rename("暂离", "原图"));
         QVERIFY(tree.rename("原图/123_p1.png", "暂存.png"));
         ScanControl delta;
         QCOMPARE(scanRoot(db, id, false, delta).state, "ready");
         QCOMPARE(delta.skipped.load(), 79);
+        QCOMPARE(index.select("all", "", 0).cards.first().present, 79);
         QCOMPARE(library.locations(library.gallery().cards.first().id)[1].status, "missing");
         QVERIFY(tree.rename("原图", "暂离"));
         QVERIFY(tree.mkdir("原图"));

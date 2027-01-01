@@ -350,3 +350,150 @@ QString Search::expression(const QList<Rule> &rules)
     }
     return parts.join(' ');
 }
+
+namespace
+{
+// 各字段独立规范化，分隔符只用于缩小候选集；跨字段、别名和 PID 仍由原谓词复核。
+QString document(const Card &card)
+{
+    QString result = card.pid;
+    const auto add = [&](const QString &value)
+    {
+        if (!value.isEmpty())
+        {
+            result += QChar::Null;
+            result += key(value);
+        }
+    };
+    add(card.name());
+    add(card.artist);
+    add(card.source.value("description").toString());
+    add(card.marks.note);
+    const QStringList *lists[] =
+    {
+        &card.tags, &card.aliases, &card.translations, &card.marks.tags, &card.pastTags
+    };
+    for (const auto *labels : lists)
+    {
+        for (const auto &label : *labels)
+        {
+            add(label);
+        }
+    }
+    return result;
+}
+}
+
+Gallery GalleryIndex::select(const QString &scope, const QString &text, int order)
+{
+    const Search search(text);
+    auto &db = library_.database();
+    Query version(db, "PRAGMA data_version");
+    version.next();
+    const auto revision = version.number();
+    version.next();
+    QList<qint64> offline;
+    for (const auto &root : library_.roots())
+    {
+        if (!root.online)
+        {
+            offline.append(root.id);
+        }
+    }
+    // data_version 只反映其他连接的提交，本连接的整理操作另看 total_changes。
+    if (changes_ != sqlite3_total_changes64(db.handle()) || dataVersion_ != revision || offline_ != offline)
+    {
+        catalog_ = library_.gallery();
+        pidIndex_.clear();
+        documents_.clear();
+        documents_.reserve(catalog_.cards.size());
+        for (qsizetype i = 0; i < catalog_.cards.size(); ++i)
+        {
+            const auto &card = catalog_.cards.at(i);
+            documents_.append(document(card));
+            const auto &pid = card.pid;
+            if (!pid.isEmpty())
+            {
+                pidIndex_.insert(pid, i);
+            }
+        }
+        changes_ = sqlite3_total_changes64(db.handle());
+        dataVersion_ = revision;
+        offline_ = offline;
+    }
+    Gallery result;
+    result.shared = catalog_.shared;
+    const auto include = [&](const Card &card)
+    {
+        if (card.marks.hidden == (scope == "hidden") && (scope != "heart" || card.marks.favorite)
+            && (scope != "pending" || card.pending) && search.matches(card))
+        {
+            result.cards.append(card);
+        }
+    };
+    const auto pid = search.exactPid();
+    if (text.isEmpty() && scope == "all" && order == 0
+        && std::none_of(catalog_.cards.cbegin(), catalog_.cards.cend(), [](const Card &card)
+        {
+            return card.marks.hidden;
+        }))
+    {
+        return catalog_;
+    }
+    else if (!pid.isEmpty())
+    {
+        const auto found = pidIndex_.constFind(pid);
+        if (found != pidIndex_.cend())
+        {
+            include(catalog_.cards.at(*found));
+        }
+    }
+    else
+    {
+        const auto &rules = search.rules();
+        const auto needle = rules.size() == 1 && rules.first().field == "text" ? key(rules.first().value) : QString();
+        for (qsizetype i = 0; i < catalog_.cards.size(); ++i)
+        {
+            if (needle.isEmpty() || documents_.at(i).contains(needle))
+            {
+                include(catalog_.cards.at(i));
+            }
+        }
+    }
+    result.recount();
+    const auto less = [&](const Card &a, const Card &b)
+    {
+        if ((a.pid == text) != (b.pid == text) && !text.isEmpty())
+        {
+            return a.pid == text;
+        }
+        if (order == 2 && a.marks.rating != b.marks.rating)
+        {
+            return a.marks.rating > b.marks.rating;
+        }
+        if (order == 3 && a.name() != b.name())
+        {
+            return a.name() < b.name();
+        }
+        const auto left = std::tie(a.added, a.id);
+        const auto right = std::tie(b.added, b.id);
+        return order == 1 ? left < right : left > right;
+    };
+    // 默认顺序已由数据库保证，普通关键词仅需把同号作品提到最前。
+    if (order != 0)
+    {
+        std::sort(result.cards.begin(), result.cards.end(), less);
+    }
+    else if (pidIndex_.contains(text))
+    {
+        const auto match = std::find_if(result.cards.cbegin(), result.cards.cend(), [&](const Card &card)
+        {
+            return card.pid == text;
+        });
+        if (match != result.cards.cend())
+        {
+            result.cards.move(match - result.cards.cbegin(), 0);
+        }
+    }
+    return result;
+}

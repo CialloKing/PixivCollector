@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/Settings.h"
-#include "library/Library.h"
+#include "library/Search.h"
 
 #include <QMainWindow>
 
@@ -71,11 +71,7 @@ private:
     QLabel *progress_;
     QLabel *hint_;
     QLineEdit *query_;
-    Gallery catalog_;
-    QHash<QString, qsizetype> pidIndex_;
-    QList<qint64> offline_;
-    qint64 changes_ = -1;
-    qint64 dataVersion_ = -1;
+    GalleryIndex index_ = GalleryIndex(library_);
     QString scope_ = "all";
     int mode_ = 0;
     int order_ = 0;

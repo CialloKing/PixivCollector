@@ -31,3 +31,29 @@ private:
     int length_ = 0;
     Predicate predicate_;
 };
+
+class GalleryIndex
+{
+public:
+    explicit GalleryIndex(Library &library) : library_(library)
+    {
+    }
+    Gallery select(const QString &scope, const QString &text, int order);
+    void invalidate()
+    {
+        changes_ = -1;
+    }
+    bool empty() const
+    {
+        return catalog_.cards.isEmpty();
+    }
+
+private:
+    Library &library_;
+    Gallery catalog_;
+    QStringList documents_;
+    QHash<QString, qsizetype> pidIndex_;
+    QList<qint64> offline_;
+    qint64 changes_ = -1;
+    qint64 dataVersion_ = -1;
+};
