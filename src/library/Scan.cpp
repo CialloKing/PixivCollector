@@ -14,7 +14,7 @@
 #include <QSet>
 #include <QThreadPool>
 #include <QtConcurrentMap>
-#include <filesystem>
+#include <memory>
 #include <qt_windows.h>
 
 namespace
@@ -38,7 +38,6 @@ void failed(ScanResult &result, const QString &path)
 template<class Visit>
 void walk(const QString &root, ScanControl &control, ScanResult &result, Visit visit)
 {
-    namespace fs = std::filesystem;
     static const QSet<QString> supported = QSet<QString>() << "jpg" << "jpeg" << "png" << "bmp" << "gif" << "webp";
     const QDir base(root);
     QStringList stack;
@@ -56,24 +55,28 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
             continue;
         }
         visited.insert(key);
-        // 需要区分空目录与枚举失败，不能用返回空列表的接口推断文件消失。
-        std::error_code error;
-        fs::directory_iterator entry(path.toStdWString(), error);
-        for (; !error && entry != fs::directory_iterator() && !control.pause; entry.increment(error))
+        // 直接使用目录枚举返回的属性，避免为每张原图和配套文件再发起一次文件系统查询。
+        WIN32_FIND_DATAW entry;
+        const auto pattern = QDir::toNativeSeparators(QDir(path).filePath("*")).toStdWString();
+        const auto handle = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &entry, FindExSearchNameMatch, nullptr, 0);
+        if (handle == INVALID_HANDLE_VALUE)
         {
-            const auto &native = entry->path();
-            const auto attrs = GetFileAttributesW(native.c_str());
-            const QString file = QString::fromStdWString(native.filename().wstring());
+            if (GetLastError() != ERROR_FILE_NOT_FOUND)
+            {
+                failed(result, path);
+            }
+            continue;
+        }
+        std::unique_ptr<void, decltype(&FindClose)> search(handle, FindClose);
+        do
+        {
+            const auto attrs = entry.dwFileAttributes;
+            const QString file = QString::fromWCharArray(entry.cFileName);
+            if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) || file == "." || file == "..")
+            {
+                continue;
+            }
             const auto relative = folder.relative.isEmpty() ? file : folder.relative + '/' + file;
-            if (attrs == INVALID_FILE_ATTRIBUTES)
-            {
-                failed(result, relative);
-                continue;
-            }
-            if (attrs & FILE_ATTRIBUTE_REPARSE_POINT)
-            {
-                continue;
-            }
             const auto suffix = file.section('.', -1).toLower();
             if (attrs & FILE_ATTRIBUTE_DIRECTORY)
             {
@@ -97,10 +100,13 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
                 folder.images << relative;
             }
         }
-        if (error)
+        while (!control.pause && FindNextFileW(handle, &entry));
+        // 不能把枚举中途出错当作目录已读完，否则会误报缺失文件。
+        if (!control.pause && GetLastError() != ERROR_NO_MORE_FILES)
         {
             failed(result, path);
         }
+        search.reset();
         if (!control.pause && !folder.images.isEmpty())
         {
             visit(folder);
@@ -658,28 +664,40 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
                 return;
             }
             // 只在写入时占用 SQLite 写锁。短批次限制并发读图的内存和暂停时需重做的工作。
-            constexpr qsizetype batchSize = 32;
+            constexpr qsizetype batchSize = 64;
             QList<Image> batch;
             batch.reserve(batchSize);
             for (qsizetype start = 0; start < folder.images.size() && !control.pause; start += batchSize)
             {
                 batch.clear();
                 const auto end = qMin(start + batchSize, folder.images.size());
-                bool inspectBatch = false;
                 for (auto n = start; n < end && !control.pause; ++n)
                 {
-                    Image image;
+                    auto &image = batch.emplaceBack();
                     image.relative = folder.images.at(n);
                     image.path = base.filePath(image.relative);
-                    image.stamp = fileStamp(image.path);
-                    if (exports.contains(image.stamp))
+                }
+                // 即使整批都未变化，仍需打开文件核对身份。复用读图线程，不并发使用 SQLite 连接。
+                QtConcurrent::blockingMap(&readers, batch, [&](Image &image)
+                {
+                    if (!control.pause)
                     {
-                        continue;
+                        image.stamp = fileStamp(image.path);
+                        image.sidecar = sidecarKey(index, image.relative);
                     }
-                    image.sidecar = sidecarKey(index, image.relative);
+                });
+                if (!exports.isEmpty())
+                {
+                    batch.removeIf([&](const Image &image)
+                    {
+                        return exports.contains(image.stamp);
+                    });
+                }
+                bool inspectBatch = false;
+                for (auto &image : batch)
+                {
                     lookup(db, id, image, full, resume);
                     inspectBatch |= !image.old.reuse;
-                    batch.append(std::move(image));
                 }
                 if (inspectBatch)
                 {
