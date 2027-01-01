@@ -31,6 +31,7 @@ add_library(collector_core STATIC
     src/image/Perceptual.cpp
     src/database/Database.cpp
     src/library/Library.cpp
+    src/library/Media.cpp
     src/library/Availability.cpp
     src/library/Collection.cpp
     src/library/Content.cpp

@@ -94,6 +94,8 @@ struct Card
     QStringList aliases;
     QStringList pastTags;
     QList<Origin> origins;
+    QStringList versions;
+    bool animated = false;
 
     int total() const;
     bool incomplete() const;

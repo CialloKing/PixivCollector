@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Media.h"
 #include "Recognition.h"
 
 #include <QDateTime>
@@ -407,6 +408,11 @@ Gallery Library::gallery(bool pendingOnly)
         }
         origins[sources.number()].append(origin);
     }
+    QHash<qint64, QList<Media>> assets;
+    for (const auto &media : versions(*db_))
+    {
+        assets[media.work].append(media);
+    }
     Query rows(*db_, R"(
         WITH groups AS (
             SELECT work_id, count(*) AS count_files, count(DISTINCT nullif(page,-1)) AS pages,
@@ -423,6 +429,7 @@ Gallery Library::gallery(bool pendingOnly)
                               ORDER BY availability!='ok',page=-1,page,preferred DESC,id LIMIT 1)
         WHERE g.work_id IS NOT NULL OR (?=0 AND s.work_id IS NOT NULL
             AND EXISTS(SELECT 1 FROM work_origin o WHERE o.work_id=w.id) AND f.id IS NULL)
+            OR (?1=0 AND EXISTS(SELECT 1 FROM media WHERE work_id=w.id))
         ORDER BY w.added_at DESC,w.id DESC)", pendingOnly, pendingOnly);
     Gallery result;
     while (rows.next())
@@ -448,6 +455,15 @@ Gallery Library::gallery(bool pendingOnly)
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
         card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
+        for (const auto &asset : assets.take(card.id))
+        {
+            card.versions << asset.label();
+            if (asset.kind == "backup" && asset.file.available()
+                && (card.cover.status != "ok" || (asset.preferred && card.cover.page == asset.file.page)))
+            {
+                card.cover = asset.file;
+            }
+        }
         if (card.title.isEmpty() || !card.origins.isEmpty())
         {
             card.title = card.source.value("title").toString(card.title);

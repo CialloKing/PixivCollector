@@ -1,3 +1,4 @@
+#include "library/Media.h"
 #include "Archive.h"
 #include "download/Input.h"
 #include "library/Content.h"
@@ -21,34 +22,6 @@ using Network::Result;
 QString sha(const QByteArray &data)
 {
     return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
-}
-
-QString checkedPath(const Root &root, const QString &relative)
-{
-    if (directoryIdentity(root.path) != root.identity || root.identity.isEmpty()
-        || QDir::isAbsolutePath(relative) || relative.contains(':') || relative.contains('\\')
-        || relative.split('/').contains("..") || QDir::cleanPath(relative) != relative)
-    {
-        throw std::runtime_error("目录离线或路径越界。");
-    }
-    auto parts = relative.split('/');
-    const auto name = parts.takeLast();
-    QDir current(root.path);
-    for (const auto &part : parts)
-    {
-        const auto path = current.filePath(part);
-        // 其他下载线程可能刚刚创建了同一画师目录，最终以目录身份为准。
-        if (!current.exists(part))
-        {
-            current.mkdir(part);
-        }
-        if (directoryIdentity(path).isEmpty())
-        {
-            throw std::runtime_error("归档路径不可写或含目录链接。");
-        }
-        current.setPath(path);
-    }
-    return current.filePath(name);
 }
 
 void sidecar(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info)

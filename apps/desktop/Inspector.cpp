@@ -161,6 +161,7 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     field("颜色", card.marks.color);
     field("简介", card.source.value("description").toString());
     field("来源", card.link());
+    field("版本", card.versions.join("\n"));
     for (const auto &origin : card.origins)
     {
         const auto time = QDateTime::fromMSecsSinceEpoch(origin.lastSeen).toString("yyyy-MM-dd HH:mm");
@@ -172,7 +173,7 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     info_ = info.join('\n');
     if (files.isEmpty())
     {
-        summary << "仅建档" << info_;
+        summary << (card.versions.isEmpty() ? "仅建档" : "独立版本") << info_;
     }
     summary_->setText(summary.join('\n'));
     for (const auto &file : files)

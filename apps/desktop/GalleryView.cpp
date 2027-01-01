@@ -287,7 +287,7 @@ void GalleryView::paintEvent(QPaintEvent *)
         }
         else
         {
-            if (!image && card.files)
+            if (!image && (card.files || file.id < 0))
             {
                 request(file);
             }
@@ -338,6 +338,10 @@ void GalleryView::paintEvent(QPaintEvent *)
         if (card.pending)
         {
             tags << "待识别";
+        }
+        if (file.id < 0)
+        {
+            tags << (card.animated ? "动图" : "第三方");
         }
         if (card.pages)
         {

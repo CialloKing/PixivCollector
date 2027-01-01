@@ -2,6 +2,7 @@
 #include "GalleryView.h"
 #include "Keys.h"
 #include "PageCanvas.h"
+#include "library/Media.h"
 #include "Style.h"
 
 #include <QCheckBox>
@@ -38,7 +39,7 @@ void MainWindow::openReader(bool preview)
 {
     const auto works = gallery_->cards();
     int index = gallery_->currentIndex();
-    if (index < 0 || !works.at(index).files)
+    if (index < 0 || (!works.at(index).files && works.at(index).versions.isEmpty()))
     {
         return;
     }
@@ -109,7 +110,7 @@ void MainWindow::openReader(bool preview)
         dialog.setWindowTitle((preview ? "快速预览 · " : "查看器 · ") + work.name());
         try
         {
-            canvas->load(work, library_.locations(work.id));
+            canvas->load(work, readingFiles(library_, work.id));
         }
         catch (const std::exception &e)
         {
