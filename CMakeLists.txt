@@ -61,6 +61,7 @@ target_link_libraries(collector_core PRIVATE LibArchive::LibArchive)
 
 add_library(collector_widgets STATIC
     apps/desktop/components/Theme.cpp
+    apps/desktop/components/Views.cpp
     apps/desktop/components/Widgets.cpp)
 target_include_directories(collector_widgets PUBLIC apps/desktop)
 target_link_libraries(collector_widgets PUBLIC Qt6::Widgets PRIVATE Qt6::Svg)

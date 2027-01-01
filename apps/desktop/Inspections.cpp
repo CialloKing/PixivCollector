@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "ArchiveDialog.h"
 #include "Style.h"
 #include "archive/Inspection.h"
@@ -71,8 +72,7 @@ QWidget *ArchiveDialog::inspectionPage()
     runs_ = new QComboBox;
     column->addWidget(runs_);
     issues_ = new QTreeWidget;
-    issues_->setRootIsDecorated(false);
-    issues_->setHeaderLabels(QStringList() << "核查结果" << "作品" << "页" << "路径或说明");
+    Style::setupRows(*issues_, QStringList() << "核查结果" << "作品" << "页" << "路径或说明");
     issues_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     column->addWidget(issues_, 1);
     connect(runs_, &QComboBox::currentIndexChanged, this, &ArchiveDialog::showFindings);

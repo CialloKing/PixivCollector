@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "MainWindow.h"
 #include "library/BatchDownloader.h"
 #include "ArchiveDialog.h"
@@ -390,8 +391,7 @@ void MainWindow::review(const QString &action, const QList<Change> &plans)
     table->setObjectName("preview");
     table->setHorizontalHeaderLabels(QStringList() << (marking ? "作品 / 原标记" : "原路径")
         << (marking ? "新标记" : "目标路径") << (marking ? "文件" : "同内容路径") << "状态");
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    Style::setupPreview(*table, QAbstractItemView::ExtendedSelection);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table->setColumnWidth(3, 210);

@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "AccountDialog.h"
 #include "LoginView.h"
 #include "Style.h"
@@ -159,10 +160,7 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->verticalHeader()->hide();
-    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setSelectionMode(QAbstractItemView::SingleSelection);
-    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table_->setShowGrid(false);
+    Style::setupPreview(*table_);
     column->addWidget(table_, 1);
     notice_ = Style::label("", Style::Text::Muted);
     notice_->setWordWrap(true);

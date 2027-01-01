@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "MainWindow.h"
 #include "GalleryView.h"
 #include "Inspector.h"
@@ -130,6 +131,7 @@ void MainWindow::editRules()
     input->setPlaceholderText("例如 (tag:海 OR tag:湖) -tag:人物 rating:>=4");
     column->addWidget(input);
     auto *table = new QTableWidget(0, 2);
+    Style::setupTable(*table);
     table->setHorizontalHeaderLabels(QStringList() << "条件或逻辑" << "值");
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setStretchLastSection(true);

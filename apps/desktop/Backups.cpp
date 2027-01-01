@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "Review.h"
 #include "Style.h"
 #include "providers/Booru.h"
@@ -72,8 +73,7 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
     preview->setMaximumHeight(74);
     layout->addWidget(preview);
     auto *list = new QTreeWidget;
-    list->setRootIsDecorated(false);
-    list->setHeaderLabels(QStringList() << "PID" << "来源" << "帖子" << "尺寸" << "页号" << "证据 / 结果" << "原链接");
+    Style::setupRows(*list, QStringList() << "PID" << "来源" << "帖子" << "尺寸" << "页号" << "证据 / 结果" << "原链接");
     list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     layout->addWidget(list, 1);
     auto *note = Style::label("未发送请求。仅在有权访问所选来源时查询。", Style::Text::Note);

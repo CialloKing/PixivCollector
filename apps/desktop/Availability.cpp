@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "Review.h"
 #include "PixivClient.h"
 #include "Style.h"
@@ -48,9 +49,7 @@ void Review::availability(QWidget *parent, Library &library, PixivClient &client
     filters->addWidget(state);
     filters->addWidget(search, 1);
     auto *list = new QTreeWidget;
-    list->setRootIsDecorated(false);
-    list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    list->setHeaderLabels(QStringList() << "PID" << "检查结果" << "检查时间" << "最后可用" << "证据");
+    Style::setupRows(*list, QStringList() << "PID" << "检查结果" << "检查时间" << "最后可用" << "证据", QAbstractItemView::ExtendedSelection);
     list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     layout->addWidget(list, 1);
     auto *history = new QPlainTextEdit;

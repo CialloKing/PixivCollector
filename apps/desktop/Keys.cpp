@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "Keys.h"
 #include "Style.h"
 
@@ -127,6 +128,7 @@ void Keys::edit(QWidget *parent, QJsonObject &bindings)
     dialog.resize(480, 560);
     auto *layout = new QVBoxLayout(&dialog);
     auto *table = new QTableWidget(int(std::size(defaults)), 2);
+    Style::setupTable(*table);
     table->setHorizontalHeaderLabels(QStringList() << "操作" << "按键");
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     table->verticalHeader()->hide();

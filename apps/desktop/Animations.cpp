@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "MainWindow.h"
 #include "GalleryView.h"
 #include "Style.h"
@@ -271,9 +272,7 @@ void MainWindow::animations(bool open)
     auto *row = new QHBoxLayout;
     column->addLayout(row);
     auto *list = new QTreeWidget;
-    list->setRootIsDecorated(false);
-    list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    list->setHeaderLabels(QStringList() << "PID" << "帧数" << "时长" << "原包与版本");
+    Style::setupRows(*list, QStringList() << "PID" << "帧数" << "时长" << "原包与版本", QAbstractItemView::ExtendedSelection);
     list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     column->addWidget(list, 1);
     column->addWidget(Style::label("双击播放，Ctrl 或 Shift 多选后导出。导入会复制原包和 JSON 到默认归档目录。", Style::Text::Note));

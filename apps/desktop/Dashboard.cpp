@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "MainWindow.h"
 #include "ArchiveDialog.h"
 #include "GalleryView.h"
@@ -26,9 +27,7 @@ QString sizeText(qint64 bytes)
 QTreeWidget *table(QVBoxLayout *layout, const QStringList &columns)
 {
     auto *view = new QTreeWidget;
-    view->setRootIsDecorated(false);
-    view->setAlternatingRowColors(true);
-    view->setHeaderLabels(columns);
+    Style::setupRows(*view, columns);
     view->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     layout->addWidget(view, 1);
     return view;

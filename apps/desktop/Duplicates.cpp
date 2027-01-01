@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "MainWindow.h"
 #include "ArchiveDialog.h"
 #include "GalleryView.h"
@@ -26,8 +27,7 @@ void exclusions(QWidget *parent, Database &db)
     column->addWidget(Style::label("所有账号共用。撤销后，下次新建或重跑任务时重新判断。", Style::Text::Note));
     QTreeWidget list;
     list.setObjectName("exclusions");
-    list.setRootIsDecorated(false);
-    list.setHeaderLabels(QStringList() << "范围" << "PID / 画师 UID" << "页号");
+    Style::setupRows(list, QStringList() << "范围" << "PID / 画师 UID" << "页号");
     list.setColumnWidth(1, 200);
     column->addWidget(&list);
     Query rules(db, "SELECT kind,value,page FROM exclusion ORDER BY kind,value,page");
@@ -116,8 +116,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
         column->addWidget(digest);
         QTreeWidget table;
         table.setObjectName("copyList");
-        table.setRootIsDecorated(false);
-        table.setHeaderLabels(QStringList() << "作品与页码" << "状态" << "来源" << "文件路径");
+        Style::setupRows(table, QStringList() << "作品与页码" << "状态" << "来源" << "文件路径");
         table.setColumnWidth(0, 185);
         table.setColumnWidth(1, 112);
         table.setColumnWidth(2, 126);

@@ -1,3 +1,4 @@
+#include "components/Views.h"
 #include "DownloadForms.h"
 #include "Style.h"
 
@@ -51,11 +52,10 @@ void reviews(QWidget *parent, Database &db, Tasks &tasks)
     column->addWidget(Style::label("按投稿时间计算，本机时间显示。达标后自动下载，过期时点合并一次。", Style::Text::Note));
     QTreeWidget list;
     list.setObjectName("reviews");
-    list.setHeaderLabels(QStringList() << "任务 / 账号" << "作品" << "下次重评" << "最近判断");
+    Style::setupRows(list, QStringList() << "任务 / 账号" << "作品" << "下次重评" << "最近判断");
     list.setColumnWidth(0, 160);
     list.setColumnWidth(1, 110);
     list.setColumnWidth(2, 170);
-    list.setRootIsDecorated(false);
     column->addWidget(&list);
     const auto reload = [&]()
     {
@@ -128,9 +128,8 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     top->addWidget(status);
     QTreeWidget tree;
     tree.setObjectName("plans");
-    tree.setRootIsDecorated(false);
     tree.setUniformRowHeights(true);
-    tree.setHeaderLabels(QStringList() << "计划 / 范围" << "账号" << "触发" << "时区" << "下次执行" << "最近运行");
+    Style::setupRows(tree, QStringList() << "计划 / 范围" << "账号" << "触发" << "时区" << "下次执行" << "最近运行");
     tree.setColumnWidth(0, 215);
     tree.setColumnWidth(1, 106);
     tree.setColumnWidth(2, 110);
