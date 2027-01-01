@@ -1,5 +1,6 @@
 #include "download/Input.h"
 #include "filter/Rules.h"
+#include "providers/Pixiv.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -9,6 +10,30 @@ class DownloadTest : public QObject
     Q_OBJECT
 
 private slots:
+    void sources()
+    {
+        QJsonObject options;
+        options.insert("query", "猫 & 海");
+        QVERIFY(Pixiv::request("搜索", "42", options, 0).isValid());
+        const auto read = [](const char *json)
+        {
+            return QJsonDocument::fromJson(json).object();
+        };
+        const auto search = read(R"({"body":{"illustManga":{"data":[{"id":"11"}],"total":1}}})");
+        const auto rank = read(R"({"contents":[{"illust_id":11,"rank":3}],"next":false})");
+        const auto profile = read(R"({"body":{"illusts":{"11":null},"manga":{"20":null}}})");
+        const auto saved = read(R"({"body":{"works":[{"id":"11"}],"total":1}})");
+        const auto following = read(R"({"body":{"users":[{"userId":"42","userName":"甲"}],"total":1}})");
+        const auto feed = read(R"({"body":{"page":{"ids":["11"]}}})");
+        QCOMPARE(Pixiv::list("搜索", options, search, 0).ids.first(), "11");
+        QCOMPARE(Pixiv::list("排行", options, rank, 0).ranks.value("11"), 3);
+        QCOMPARE(Pixiv::list("画师", options, profile, 0).ids.first(), "20");
+        QCOMPARE(Pixiv::list("收藏", options, saved, 0).ids.first(), "11");
+        QCOMPARE(Pixiv::list("关注", options, following, 0).artists.value("42"), "甲");
+        QVERIFY(!Pixiv::list("关注新作", options, feed, 0).complete);
+        QVERIFY(!Pixiv::image(QUrl("https://i.pximg.net.evil.test/")));
+    }
+
     void filtering()
     {
         QJsonObject rule;
