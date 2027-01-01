@@ -28,12 +28,16 @@ private:
     QWidget *makeFooter();
     void refreshGallery(qint64 select = 0);
     void openSettings();
+    void openReader(bool preview);
+    void command(const QString &action);
     void applyAppearance(const Appearance &value);
     void arrange();
     void fitToScreen();
     QJsonObject layoutState() const;
 
     Settings &settings_;
+    QJsonObject reading_;
+    QJsonObject bindings_;
     Library &library_;
     ArchiveDialog *archive_;
     GalleryView *gallery_;

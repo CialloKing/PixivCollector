@@ -16,14 +16,18 @@ public:
     void setCards(QList<Card> cards, qint64 selected);
     void setScale(int percent);
     qint64 selected() const;
+    int currentIndex() const;
+    const QList<Card> &cards() const;
 
 signals:
     void chosen(const Card &card);
+    void activated();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
 

@@ -104,6 +104,16 @@ void GalleryView::setScale(int percent)
     layoutCards();
 }
 
+int GalleryView::currentIndex() const
+{
+    return selected_;
+}
+
+const QList<Card> &GalleryView::cards() const
+{
+    return cards_;
+}
+
 void GalleryView::resizeEvent(QResizeEvent *event)
 {
     QAbstractScrollArea::resizeEvent(event);
@@ -288,6 +298,15 @@ void GalleryView::keyPressEvent(QKeyEvent *event)
         return;
     }
     QAbstractScrollArea::keyPressEvent(event);
+}
+
+void GalleryView::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton && selected_ >= 0
+        && rects_[selected_].contains(event->pos() + QPoint(0, verticalScrollBar()->value())))
+    {
+        emit activated();
+    }
 }
 
 void GalleryView::wheelEvent(QWheelEvent *event)

@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "Style.h"
+#include "Keys.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -46,11 +47,18 @@ void MainWindow::openSettings()
     auto *load = new QPushButton("导入外观");
     auto *save = new QPushButton("导出外观");
     auto *reset = new QPushButton("恢复默认外观");
+    auto *keys = new QPushButton("快捷键");
+    auto bindings = bindings_;
+    connect(keys, &QPushButton::clicked, &dialog, [&]()
+    {
+        Keys::edit(&dialog, bindings);
+    });
     reset->setObjectName("resetAppearance");
     actions->addWidget(load);
     actions->addWidget(save);
     actions->addStretch();
     actions->addWidget(reset);
+    actions->addWidget(keys);
     column->addLayout(actions);
     column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", "note"));
     auto *about = Style::label("PixivCollector " + QApplication::applicationVersion()
@@ -127,9 +135,12 @@ void MainWindow::openSettings()
     connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
     connect(accept, &QPushButton::clicked, &dialog, [&]()
     {
-        const auto error = settings_.save(appearance_, layoutState(), imported);
+        auto state = layoutState();
+        state.insert("keys", bindings);
+        const auto error = settings_.save(appearance_, state, imported);
         if (error.isEmpty())
         {
+            bindings_ = bindings;
             dialog.accept();
         }
         else

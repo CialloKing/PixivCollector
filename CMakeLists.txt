@@ -27,12 +27,14 @@ add_library(collector_desktop STATIC
     apps/desktop/ArchiveDialog.cpp
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp
+    apps/desktop/Keys.cpp
+    apps/desktop/Reader.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/PageCanvas.cpp
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)
 target_include_directories(collector_desktop PUBLIC apps/desktop)
-target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets PRIVATE Qt6::Svg Qt6::Concurrent)
+target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets PRIVATE Qt6::Svg Qt6::Concurrent shell32)
 qt_add_resources(collector_desktop desktop_resources
     PREFIX "/" BASE resources
     FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg)

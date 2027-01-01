@@ -8,9 +8,28 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
-#include <QProcess>
+#include <qt_windows.h>
+#include <shlobj.h>
 #include <QPushButton>
 #include <QVBoxLayout>
+
+void Style::locate(QWidget *parent, const Location &file)
+{
+    if (file.available())
+    {
+        auto *item = ILCreateFromPathW(QDir::toNativeSeparators(file.path()).toStdWString().c_str());
+        if (item)
+        {
+            const auto result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+            ILFree(item);
+            if (SUCCEEDED(result))
+            {
+                return;
+            }
+        }
+    }
+    QMessageBox::warning(parent, "无法定位", "文件已变化或不可用，请核实目录并重新扫描。");
+}
 
 Inspector::Inspector()
 {
@@ -63,12 +82,7 @@ Inspector::Inspector()
     connect(pages_, &QComboBox::currentIndexChanged, this, &Inspector::select);
     connect(locate_, &QPushButton::clicked, this, [this]()
     {
-        const auto &file = files_.at(pages_->currentIndex());
-        if (!file.available() || !QProcess::startDetached("explorer.exe",
-            QStringList() << "/select," + QDir::toNativeSeparators(file.path())))
-        {
-            QMessageBox::warning(this, "无法定位", "文件已变化或不可用，请核实目录并重新扫描。");
-        }
+        Style::locate(this, files_.at(pages_->currentIndex()));
     });
     connect(apply_, &QPushButton::clicked, this, [this]()
     {

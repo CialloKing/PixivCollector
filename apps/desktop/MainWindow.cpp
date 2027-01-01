@@ -3,6 +3,7 @@
 #include "ArchiveDialog.h"
 #include "GalleryView.h"
 #include "Inspector.h"
+#include "Keys.h"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -12,7 +13,6 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
-#include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStyleHints>
@@ -141,8 +141,6 @@ QWidget *MainWindow::makeHeader()
     row->addWidget(settings);
     row->addWidget(rightToggle_);
     connect(settings, &QPushButton::clicked, this, &MainWindow::openSettings);
-    auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), this);
-    connect(shortcut, &QShortcut::activated, this, &MainWindow::openSettings);
     connect(leftToggle_, &QPushButton::clicked, this, [this]()
     {
         leftOpen_ = panes_->widget(0)->isHidden();
@@ -305,13 +303,18 @@ MainWindow::MainWindow(Settings &settings, Library &library)
             QMessageBox::warning(this, "未确认归属", QString::fromUtf8(e.what()));
         }
     });
-    auto *refresh = new QShortcut(QKeySequence("Ctrl+R"), this);
-    connect(refresh, &QShortcut::activated, this, [this]()
+    connect(gallery_, &GalleryView::activated, this, [this]()
     {
-        refreshGallery(gallery_->selected());
+        openReader(false);
     });
 
     const auto state = settings.window();
+    reading_ = state.value("reading").toObject();
+    bindings_ = state.value("keys").toObject();
+    Keys::install(this, bindings_, false, [this](const QString &action)
+    {
+        command(action);
+    });
     leftWidth_ = qBound(1, state.value("leftWidth").toInt(208), 600);
     rightWidth_ = qBound(1, state.value("rightWidth").toInt(270), 800);
     leftOpen_ = state.value("leftOpen").toBool(true);
@@ -359,6 +362,22 @@ MainWindow::MainWindow(Settings &settings, Library &library)
         fitToScreen();
         connect(windowHandle(), &QWindow::screenChanged, relocate, qOverload<>(&QTimer::start));
     });
+}
+
+void MainWindow::command(const QString &action)
+{
+    if (action == "打开作品" || action == "快速预览")
+    {
+        openReader(action == "快速预览");
+    }
+    else if (action == "刷新")
+    {
+        refreshGallery(gallery_->selected());
+    }
+    else if (action == "设置")
+    {
+        openSettings();
+    }
 }
 
 void MainWindow::applyAppearance(const Appearance &value)
@@ -435,6 +454,8 @@ void MainWindow::fitToScreen()
 QJsonObject MainWindow::layoutState() const
 {
     auto state = settings_.window();
+    state.insert("keys", bindings_);
+    state.insert("reading", reading_);
     state.insert("geometry", QString::fromLatin1(saveGeometry().toBase64()));
     state.insert("leftWidth", leftWidth_);
     state.insert("rightWidth", rightWidth_);

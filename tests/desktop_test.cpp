@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 #include "GalleryView.h"
 #include "PageCanvas.h"
+#include "Keys.h"
+#include <QLineEdit>
 #include "ArchiveDialog.h"
 #include "library/Scan.h"
 
@@ -24,6 +26,54 @@ class DesktopTest : public QObject
     Q_OBJECT
 
 private slots:
+    void reader()
+    {
+        QJsonObject keys;
+        QVERIFY(Keys::conflict(keys).isEmpty());
+        keys.insert("快速预览", "Return");
+        QVERIFY(!Keys::conflict(keys).isEmpty());
+        QTemporaryDir dir;
+        Settings settings(dir.filePath("config/settings.json"));
+        QVERIFY(settings.load().isEmpty());
+        Library library(settings.databasePath());
+        QDir root(dir.filePath("原图"));
+        QVERIFY(root.mkpath("."));
+        QImage image(1200, 1800, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QVERIFY(image.save(root.filePath("123_p0.png")));
+        ScanControl scan;
+        scanRoot(library.databasePath(), library.addRoot(root.path()), false, scan);
+        MainWindow window(settings, library);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<GalleryView *>();
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
+        const auto selected = view->selected();
+        QVERIFY(selected);
+        const Qt::Key keysToTest[] =
+        {
+            Qt::Key_Space, Qt::Key_Return
+        };
+        for (auto code : keysToTest)
+        {
+            bool opened = false;
+            QTimer::singleShot(20, &window, [&]()
+            {
+                auto *dialog = QApplication::activeModalWidget();
+                if (dialog)
+                {
+                    QTest::keyClick(dialog, Qt::Key_F11);
+                    opened = dialog->objectName() == "reader" && dialog->isFullScreen();
+                    QTest::keyClick(dialog, Qt::Key_Escape);
+                    dialog->close();
+                }
+            });
+            QTest::keyClick(view, code);
+            QVERIFY(opened);
+            QCOMPARE(view->selected(), selected);
+        }
+    }
+
     void waterfall()
     {
         QTemporaryDir dir;
