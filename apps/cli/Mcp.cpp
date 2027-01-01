@@ -62,6 +62,21 @@ void validate(const QJsonObject &schema, const QJsonObject &args)
         {
             valid = value.isBool();
         }
+        else if (type == "array" && value.isArray())
+        {
+            const auto allowed = rule.value("items").toObject().value("enum").toArray();
+            QJsonArray seen;
+            valid = value.toArray().size() <= rule.value("maxItems").toInt();
+            for (const auto &item : value.toArray())
+            {
+                if (!valid || !allowed.contains(item) || (rule.value("uniqueItems").toBool() && seen.contains(item)))
+                {
+                    valid = false;
+                    break;
+                }
+                seen.append(item);
+            }
+        }
         if (!valid)
         {
             throw std::invalid_argument(("未知参数或取值无效 " + it.key().left(64)).toStdString());

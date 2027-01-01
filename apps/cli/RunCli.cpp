@@ -113,6 +113,14 @@ QJsonObject parse(QStringList args, QString &config)
         {
             request.insert("sidecar", false);
         }
+        else if (name == "task create" && option == "--no-embed-timeline")
+        {
+            request.insert("embedTimeline", false);
+        }
+        else if (name == "task create" && option == "--ugoira-formats")
+        {
+            request.insert("ugoiraFormats", QJsonArray::fromStringList(value().toLower().split(',')));
+        }
         else
         {
             throw std::invalid_argument("命令含未知或不适用的参数。");
@@ -277,6 +285,7 @@ int runCli(int argc, char **argv)
             result = Commands::reply(0, "PixivCollectorCLI 命令 [--json] [--config FILE] [--request-id ID]\n"
                 "  library scan --root DIR [--full]\n  task list | task run|pause|resume|cancel ID\n"
                 "  task create --uid UID --input PID [--mode 预览|直接下载|仅建档] [--rate KiB/s] [--pattern 模板] [--no-sidecar] [--description]\n"
+                "              [--no-embed-timeline] [--ugoira-formats gif,webp,apng,webm,mp4]\n"
                 "  archive verify [--full] [--rate KiB/s] [--resume ID] | archive pause\n"
                 "  mcp serve [--config FILE] [--allow-write]  本地 stdio 服务，默认只读");
         }

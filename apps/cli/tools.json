@@ -15,6 +15,8 @@
     "description": {"type":"boolean","description":"另存 TXT 简介"},
     "pattern": {"type":"string","maxLength":512,"description":"归档目录下的相对命名模板"},
     "sidecar": {"type":"boolean","description":"写入作品 JSON"},
+    "embedTimeline": {"type":"boolean","default":true,"description":"动图 ZIP 中写入 animation.json"},
+    "ugoiraFormats": {"type":"array","uniqueItems":true,"maxItems":5,"items":{"type":"string","enum":["gif","webp","apng","webm","mp4"]},"description":"保留 ZIP，额外生成所选格式。GIF 使用最高画质。"},
     "full": {"type":"boolean","default":false,"description":"执行全量扫描或完整校验"},
     "resume": {"type":"integer","minimum":1,"maximum":9007199254740991,"description":"继续指定巡检 operationId"}
   },
@@ -32,7 +34,7 @@
     "library_scan": {"write":true,"description":"按 root_list 的目录编号重新扫描，等待扫描结束。不能添加目录。","required":["id"],"optional":["full"]},
     "archive_verify": {"write":true,"description":"巡检图库并记录结果，等待结束。返回待核实数量，明细在桌面查看。","optional":["full","rate","resume"]},
     "archive_pause": {"write":true,"description":"请求暂停正在进行的扫描或巡检。"},
-    "task_create": {"write":true,"online":true,"description":"新建并执行作品任务。默认预览，预览需在桌面确认。直接下载会联网写入默认归档目录。返回 operationId 后请勿重复创建。","required":["uid","input","request_id"],"optional":["mode","rate","sidecar","description","pattern"]},
+    "task_create": {"write":true,"online":true,"description":"新建并执行作品任务。默认预览，预览需在桌面确认。直接下载会联网写入默认归档目录。返回 operationId 后请勿重复创建。","required":["uid","input","request_id"],"optional":["mode","rate","sidecar","description","pattern","embedTimeline","ugoiraFormats"]},
     "task_run": {"write":true,"online":true,"description":"执行指定任务，可能联网并写入文件。","required":["id"]},
     "task_pause": {"write":true,"description":"暂停指定下载任务。","required":["id"]},
     "task_resume": {"write":true,"online":true,"description":"继续已暂停的任务，可能联网并写入文件。","required":["id"]},
