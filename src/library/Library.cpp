@@ -414,13 +414,13 @@ Gallery Library::gallery(bool pendingOnly)
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
         card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
-        if (card.title.isEmpty())
+        if (card.title.isEmpty() || !card.origins.isEmpty())
         {
-            card.title = card.source.value("title").toString();
+            card.title = card.source.value("title").toString(card.title);
         }
-        if (card.artist.isEmpty())
+        if (card.artist.isEmpty() || !card.origins.isEmpty())
         {
-            card.artist = card.source.value("artistName").toString();
+            card.artist = card.source.value("artistName").toString(card.artist);
         }
         card.tags = card.source.value("tags").toVariant().toStringList();
         card.pastTags = QJsonDocument::fromJson(rows.text(25).toUtf8()).toVariant().toStringList();

@@ -251,7 +251,9 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
     {
         carryLocalMarks(db, old.id, work);
     }
-    if (!clues.source.isEmpty() && !clues.conflict)
+    // 扫描旧侧车时不回退已联网更新的标题和标签。
+    if (!clues.source.isEmpty() && !clues.conflict
+        && !Query(db, "SELECT 1 FROM work_origin WHERE work_id=?", work).next())
     {
         saveSource(db, work, clues.pid, clues.source);
     }

@@ -337,8 +337,20 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         }
         const auto submitOne = [&](const QString &source)
         {
-            if (previous.id && uid == previous.uid && source == previous.entry && preset == last.value("filter").toObject()
-                && options.value("query") == last.value("query") && options.value("input") == last.value("input"))
+            options.remove("previous");
+            const auto scope = [](QJsonObject obj)
+            {
+                const QStringList general =
+                {
+                    "mode","pattern","file","today","sidecar","priority","rate","previous"
+                };
+                for (const auto &key : general)
+                {
+                    obj.remove(key);
+                }
+                return obj;
+            };
+            if (previous.id && uid == previous.uid && source == previous.entry && scope(options) == scope(last))
             {
                 options.insert("previous", previous.id);
             }
