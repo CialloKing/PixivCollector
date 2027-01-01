@@ -105,7 +105,7 @@ void addControls(QVBoxLayout *page)
     buttons->sample(button("刷新", "auto", Button::Flat), "Flat");
     buttons->sample(button("移除作品", QString(), Button::Danger), "Danger");
     buttons->sample(button("查看详情", QString(), Button::Link), "Link");
-    buttons->sample(button("我的收藏", "heart", Button::Nav), "Nav");
+    buttons->sample(button("作品收藏", "heart", Button::Nav), "Nav");
     auto *disabled = button("不可用");
     disabled->setDisabled(true);
     buttons->sample(disabled, "Disabled");

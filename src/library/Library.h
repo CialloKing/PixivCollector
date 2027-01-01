@@ -101,6 +101,7 @@ struct Card
 
     int total() const;
     bool incomplete() const;
+    bool bookmarked(const QString &uid = QString()) const;
     QString link() const;
     QString name() const;
 };

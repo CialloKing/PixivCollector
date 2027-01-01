@@ -474,9 +474,13 @@ void GalleryView::paintEvent(QPaintEvent *)
         painter.setPen(palette().text().color());
         painter.drawText(line, Qt::AlignVCenter, metrics.elidedText(title, Qt::ElideRight, line.width()));
         QStringList tags;
-        if (card.marks.favorite)
+        if (card.bookmarked())
         {
             tags << "♥";
+        }
+        if (card.marks.favorite)
+        {
+            tags << "星标";
         }
         if (card.marks.rating)
         {

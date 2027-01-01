@@ -51,7 +51,7 @@ QWidget *navigation()
         action->setAutoExclusive(scope);
         rows->addWidget(action);
     };
-    enabled("我的收藏", "heart", true);
+    enabled("作品收藏", "heart", true);
     enabled("最近添加", "clock");
     enabled("画师", "artist");
     enabled("标签", "tag");

@@ -28,7 +28,7 @@ constexpr Binding defaults[] =
 {
     {"打开作品", "Return"}, {"快速预览", "Space"}, {"搜索", "Ctrl+F"}, {"设置", "Ctrl+,"},
     {"刷新", "Ctrl+R"}, {"全选", "Ctrl+A"}, {"复制文件", "Ctrl+C"}, {"复制链接", "Ctrl+Shift+C"},
-    {"切换收藏", "Ctrl+D"}, {"重命名", "F2"}, {"撤销", "Ctrl+Z"}, {"清除评分", "0"},
+    {"切换本地星标", "Ctrl+D"}, {"重命名", "F2"}, {"撤销", "Ctrl+Z"}, {"清除评分", "0"},
     {"1 星", "1"}, {"2 星", "2"}, {"3 星", "3"}, {"4 星", "4"}, {"5 星", "5"},
     {"返回", "Esc", true}, {"全屏", "F11", true}, {"上一页", "Left", true},
     {"下一页", "Right", true}, {"上一件", "PgUp", true}, {"下一件", "PgDown", true},
@@ -37,7 +37,10 @@ constexpr Binding defaults[] =
 
 QKeySequence key(const Binding &binding, const QJsonObject &bindings)
 {
-    auto sequence = QKeySequence::fromString(bindings.value(binding.name).toString(binding.shortcut));
+    // 保留旧版为本地标记自定义的按键。
+    const auto fallback = QString(binding.name) == "切换本地星标"
+        ? bindings.value("切换收藏").toString(binding.shortcut) : QString(binding.shortcut);
+    auto sequence = QKeySequence::fromString(bindings.value(binding.name).toString(fallback));
     if (sequence == QKeySequence(Qt::Key_Enter))
     {
         return QKeySequence(Qt::Key_Return);

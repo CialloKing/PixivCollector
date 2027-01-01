@@ -140,7 +140,7 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     }
     if (card.marks.favorite || card.marks.rating || card.marks.hidden)
     {
-        summary << (card.marks.favorite ? QString("♥ 收藏  ") : QString())
+        summary << (card.marks.favorite ? QString("本地星标  ") : QString())
             + QString("★ %1").arg(card.marks.rating) + (card.marks.hidden ? "  已隐藏" : "");
     }
     QStringList info;

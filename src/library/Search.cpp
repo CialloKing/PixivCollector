@@ -41,8 +41,8 @@ const QMap<QString, QString> &Search::fields()
         {"width","封面宽度"}, {"height","封面高度"}, {"bookmarks","站点收藏数"},
         {"likes","点赞数"}, {"views","浏览量"},
         {"date","投稿日期"}, {"type","作品类型"}, {"ai","AI"}, {"status","收录状态"},
-        {"category","分类"}, {"color","颜色"}, {"note","备注"}, {"favorite","本地收藏"},
-        {"account","来源账号 UID"}
+        {"category","分类"}, {"color","颜色"}, {"note","备注"}, {"favorite","本地星标"},
+        {"account","来源账号 UID"}, {"bookmark","收藏账号 UID"}
     };
     return names;
 }
@@ -224,11 +224,18 @@ Search::Predicate Search::term(const Rule &rule)
                 op == ">" ? actual > n : op == "<" ? actual < n : actual == n);
         };
     }
-    if (field == "account")
+    if (field == "account" || field == "bookmark")
     {
         if (!validPid(value))
         {
-            invalid(rule.offset, "请输入来源账号的数字 UID");
+            invalid(rule.offset, "请输入账号的数字 UID");
+        }
+        if (field == "bookmark")
+        {
+            return [value](const Card &card)
+            {
+                return card.bookmarked(value);
+            };
         }
         return [value](const Card &card)
         {
@@ -427,7 +434,7 @@ Gallery GalleryIndex::select(const QString &scope, const QString &text, int orde
     result.shared = catalog_.shared;
     const auto include = [&](const Card &card)
     {
-        if (card.marks.hidden == (scope == "hidden") && (scope != "heart" || card.marks.favorite)
+        if (card.marks.hidden == (scope == "hidden") && (scope != "heart" || card.bookmarked())
             && (scope != "pending" || card.pending) && search.matches(card))
         {
             result.cards.append(card);

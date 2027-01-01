@@ -46,7 +46,7 @@ QString summary(const Marks &marks)
     QStringList labels;
     if (marks.favorite)
     {
-        labels << "收藏";
+        labels << "本地星标";
     }
     if (marks.hidden)
     {
@@ -94,7 +94,7 @@ bool editMarks(QWidget *parent, QList<Change> &changes)
         form->addRow(title, box);
         return box;
     };
-    auto *favorite = choice("本地收藏", QStringList() << "未收藏" << "收藏", initial.favorite);
+    auto *favorite = choice("本地星标", QStringList() << "未标星" << "已标星", initial.favorite);
     auto *hidden = choice("可见性", QStringList() << "正常显示" << "隐藏", initial.hidden);
     auto *rating = choice("评分", QStringList() << "清除评分" << "1 星" << "2 星" << "3 星" << "4 星" << "5 星", initial.rating);
     const QStringList colors =
@@ -250,7 +250,11 @@ QPushButton *MainWindow::makeOrganize()
     };
     add(menu, "全选");
     add(menu, "编辑标记与分类");
-    add(menu, "切换收藏");
+    add(menu, "切换本地星标");
+    menu->addAction("查看本地星标", this, [this]()
+    {
+        chooseScope("all", "favorite:true");
+    });
     auto *stars = menu->addMenu("评分");
     for (int n = 1; n <= 5; ++n)
     {
@@ -339,7 +343,7 @@ void MainWindow::organize(const QString &action)
         item.label = card.name();
         item.references = card.files;
         item.original = item.updated = card.marks;
-        if (action == "切换收藏")
+        if (action == "切换本地星标")
         {
             item.updated.favorite = !card.marks.favorite;
         }

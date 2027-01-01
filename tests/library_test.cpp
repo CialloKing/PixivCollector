@@ -272,6 +272,10 @@ private slots:
         QVERIFY(Search("account:11 account:22 rating:5").matches(card) && !Search("account:1").matches(card));
         QVERIFY(card.origins.first().bookmarked == true && card.origins.first().following == false);
         QVERIFY(card.origins.last().bookmarked == false && card.origins.last().following == true);
+        GalleryIndex index(reopened);
+        QCOMPARE(index.select("heart", "bookmark:11 OR bookmark:22", 0).cards.size(), 1);
+        QVERIFY(index.select("heart", "bookmark:11 AND bookmark:22", 0).cards.isEmpty());
+        QVERIFY(index.select("all", "favorite:true", 0).cards.isEmpty());
     }
 
     void fileChanges()

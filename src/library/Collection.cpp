@@ -34,6 +34,15 @@ bool Card::incomplete() const
     return present < total();
 }
 
+bool Card::bookmarked(const QString &uid) const
+{
+    // 一个账号可能通过多个入口取得同一件作品，来源本身不代表已收藏。
+    return std::any_of(origins.cbegin(), origins.cend(), [&](const Origin &origin)
+    {
+        return origin.bookmarked == true && (uid.isEmpty() || origin.uid == uid);
+    });
+}
+
 QString Card::link() const
 {
     return pid.isEmpty() ? QString() : "https://www.pixiv.net/artworks/" + pid;

@@ -121,7 +121,7 @@ QWidget *ArchiveDialog::backupPage()
     layout->addWidget(Style::label("恢复和重建只创建新库。核对后在「图库目录 → 存储与缓存」选择新库并重启。", Style::Text::Note));
     layout->addSpacing(12);
     layout->addWidget(Style::label("个人整理与规则", Style::Text::Heading));
-    layout->addWidget(Style::label("包含收藏、分类、评分、标签、排除规则、筛选与画师订阅。已有整理记录跳过。", Style::Text::Muted));
+    layout->addWidget(Style::label("包含本地星标、分类、评分、标签、排除规则、筛选与画师订阅。已有整理记录跳过。", Style::Text::Muted));
     auto *personal = new QHBoxLayout;
     layout->addLayout(personal);
     Style::action(personal, "导出个人数据", [this]()
