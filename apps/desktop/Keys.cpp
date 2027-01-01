@@ -60,9 +60,13 @@ public:
             return false;
         }
         auto *widget = qobject_cast<QWidget *>(object);
-        auto *focus = QApplication::focusWidget();
-        if (!widget || widget->window() != owner_ || qobject_cast<QLineEdit *>(focus)
-            || qobject_cast<QPlainTextEdit *>(focus) || qobject_cast<QKeySequenceEdit *>(focus))
+        const auto editing = [](QWidget *target)
+        {
+            return qobject_cast<QLineEdit *>(target) || qobject_cast<QPlainTextEdit *>(target)
+                || qobject_cast<QKeySequenceEdit *>(target);
+        };
+        // 模态窗口刚关闭时焦点可能尚未恢复，按键接收者仍应优先处理输入。
+        if (!widget || widget->window() != owner_ || editing(widget) || editing(QApplication::focusWidget()))
         {
             return false;
         }

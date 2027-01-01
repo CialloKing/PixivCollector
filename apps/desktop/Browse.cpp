@@ -219,6 +219,8 @@ void MainWindow::editRules()
         }
         catch (const std::exception &e)
         {
+            // 解析失败时不能把上次载入的表格当成当前输入提交。
+            input->setModified(true);
             status->setText(QString::fromUtf8(e.what()));
             return false;
         }
@@ -257,6 +259,10 @@ void MainWindow::editRules()
                 rule.field = qobject_cast<QComboBox *>(table->cellWidget(i, 0))->currentData().toString();
                 rule.value = qobject_cast<QLineEdit *>(table->cellWidget(i, 1))->text();
                 rules << rule;
+            }
+            if (rules.size() == 1 && rules.first().field == "text" && rules.first().value.isEmpty())
+            {
+                rules.clear();
             }
             const auto expression = input->isModified() ? input->text() : Search::expression(rules);
             const Search check(expression);
