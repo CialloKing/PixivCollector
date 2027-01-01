@@ -270,9 +270,9 @@ void trackGallery(Database &db)
     // 仅当上次汇总区分「未核实」时，单独推进 seen 才会改变可用性。目录状态变化由 changed_root 处理。
     db.script(R"(
         DROP TRIGGER IF EXISTS location_update;
-        CREATE TRIGGER IF NOT EXISTS location_summary AFTER UPDATE OF title,artist,status,seen,root_id,content_id
+        CREATE TRIGGER IF NOT EXISTS location_summary AFTER UPDATE OF title,artist,status,seen,root_id,content_id,stamp
         ON file_location WHEN old.title<>new.title OR old.artist<>new.artist OR old.status<>new.status
-            OR old.root_id<>new.root_id OR old.content_id<>new.content_id
+            OR old.root_id<>new.root_id OR old.content_id<>new.content_id OR old.stamp<>new.stamp
             OR (old.seen<>new.seen AND EXISTS(
                 SELECT 1 FROM gallery_root WHERE root_id=new.root_id AND state NOT IN ('ready','new')))
         BEGIN

@@ -442,12 +442,26 @@ namespace
 {
 void refreshGroups(Database &db)
 {
+    // 旧图库可能已有完整的作品汇总，但尚未缓存硬链接和多重引用。
+    const bool hasShared = Query(db, "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='gallery_shared'").next();
     // 离线或暂停扫描会改变可读页和封面优先级，即使文件记录本身没有变化。
-    if (!Query(db, "SELECT 1 FROM gallery_dirty UNION ALL SELECT 1 FROM changed_root").next())
+    if (hasShared && !Query(db, "SELECT 1 FROM gallery_dirty UNION ALL SELECT 1 FROM changed_root").next())
     {
         return;
     }
     Transaction transaction(db);
+    if (!hasShared || Query(db, "SELECT 1 FROM gallery_dirty").next())
+    {
+        // 文件身份和引用随作品汇总一起提交。单纯切换离线状态不改变共享关系。
+        db.script(R"(
+            CREATE TABLE IF NOT EXISTS gallery_shared(stamp TEXT PRIMARY KEY) WITHOUT ROWID;
+            DELETE FROM gallery_shared;
+            INSERT OR IGNORE INTO gallery_shared
+                SELECT stamp FROM file_location GROUP BY stamp HAVING count(*)>1
+                UNION ALL SELECT f.stamp FROM file_location f WHERE f.id IN (
+                    SELECT file_id FROM file_ref WHERE active=1 GROUP BY file_id HAVING count(*)>1);
+        )");
+    }
     db.script(R"(
         INSERT OR IGNORE INTO gallery_dirty
         SELECT x.work_id FROM changed_root r
@@ -640,11 +654,10 @@ Gallery Library::gallery(bool pendingOnly)
     }
     // 只携带重复的文件身份。筛选后仍能计算实际文件数，独立副本按各自占用计入。
     Query shared(*db_, R"(
-        SELECT x.work_id,f.stamp,b.bytes FROM file_location f JOIN file_ref x ON x.file_id=f.id
-        JOIN blob_content b ON b.id=f.content_id WHERE x.active=1 AND f.stamp IN (
-            SELECT stamp FROM file_location GROUP BY stamp HAVING count(*)>1
-            UNION ALL SELECT f.stamp FROM file_location f WHERE f.id IN (
-                SELECT file_id FROM file_ref WHERE active=1 GROUP BY file_id HAVING count(*)>1)))");
+        SELECT x.work_id,f.stamp,b.bytes FROM gallery_shared s
+        CROSS JOIN file_location f ON f.stamp=s.stamp
+        CROSS JOIN file_ref x ON x.file_id=f.id AND x.active=1
+        JOIN blob_content b ON b.id=f.content_id)");
     while (shared.next())
     {
         result.shared.insert(shared.number(), qMakePair(shared.text(1), shared.number(2)));
