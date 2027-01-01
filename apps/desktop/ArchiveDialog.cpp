@@ -58,7 +58,7 @@ bool confirmImport(QWidget *parent, const QString &path, QString &rule, bool &ma
     auto *archive = new QCheckBox("设为默认归档位置");
     archive->setChecked(makeDefault);
     layout->addWidget(archive);
-    auto *info = Style::label("留空时使用 JSON、常见文件名、内嵌信息和已知摘要。", Style::Text::Note);
+    auto *info = Style::label("留空可自动识别常见文件名、内嵌信息和已知摘要。扫描会读取同目录的 JSON 资料和 TXT 简介。", Style::Text::Note);
     info->setWordWrap(true);
     layout->addWidget(info);
     auto *row = new QHBoxLayout;
