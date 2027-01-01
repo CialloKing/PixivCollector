@@ -13,6 +13,7 @@ find_package(unofficial-sqlite3 CONFIG REQUIRED)
 qt_standard_project_setup()
 add_library(collector_core STATIC
     src/core/Settings.cpp
+    src/image/Tile.cpp
     src/database/Database.cpp
     src/library/Library.cpp
     src/library/Collection.cpp
@@ -55,6 +56,7 @@ deploy_platform(PixivCollector QWindowsIntegrationPlugin)
 if(WIN32)
     find_package(libjpeg-turbo CONFIG REQUIRED)
     find_package(WebP CONFIG REQUIRED)
+    target_link_libraries(collector_core PRIVATE windowscodecs ole32 WebP::webp)
 endif()
 function(deploy_images target)
     if(WIN32)

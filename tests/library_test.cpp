@@ -3,6 +3,7 @@
 #include "library/Library.h"
 #include "library/Scan.h"
 #include "library/Search.h"
+#include "image/Tile.h"
 
 #include <QImageReader>
 #include <QTemporaryDir>
@@ -86,6 +87,8 @@ private slots:
             for (const auto &file : files)
             {
                 QVERIFY(file.available());
+                const auto part = decodeTile(file, QRect(9, 15, 70, 66), QSize(35, 33));
+                QVERIFY2(part.size() == QSize(35, 33), qPrintable(file.path()));
                 pages.insert(file.relative, file.page);
                 if (file.relative == "444_p0.png")
                 {
