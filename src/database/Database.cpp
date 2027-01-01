@@ -124,6 +124,7 @@ R"(
     CREATE TABLE reevaluation(
         origin INTEGER NOT NULL, pid TEXT NOT NULL, due INTEGER NOT NULL, reason TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'waiting', active INTEGER REFERENCES task_run,
+        nominal INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(origin,pid), FOREIGN KEY(origin,pid) REFERENCES discovery);
     CREATE INDEX due_review ON reevaluation(state,due);
     CREATE INDEX running_review ON reevaluation(active);
@@ -335,6 +336,11 @@ void Database::initialize()
     if (fresh || !scalar(*this, "SELECT clean_exit FROM library WHERE length(uuid)=36"))
     {
         verify(*this);
+    }
+    // 旧重评均为固定时间，基准为零时直接沿用原到期时间。
+    if (!fresh && !Query(*this, "SELECT 1 FROM pragma_table_info('reevaluation') WHERE name='nominal'").next())
+    {
+        script("ALTER TABLE reevaluation ADD COLUMN nominal INTEGER NOT NULL DEFAULT 0");
     }
     // 在已有账号关系旁保存分页核对标记，旧图库可直接补建，无需重写收藏或作品表。
     script(R"(

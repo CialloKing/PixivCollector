@@ -199,12 +199,19 @@ void reviews(QWidget *parent, Database &db, Tasks &tasks)
     dialog.resize(880, 440);
     auto *column = new QVBoxLayout(&dialog);
     column->addWidget(Style::label("按投稿时间计算，本机时间显示。达标后自动下载，过期时点合并一次。", Style::Text::Note));
+    auto *timing = new QHBoxLayout;
+    column->addLayout(timing);
+    timing->addWidget(Style::label("全库重评时间", Style::Text::Body));
+    WindowField window(TimeWindow::read(decode(tasks.setting("review.window"))));
+    window.mode.setItemText(2, "重评日起 24 小时内随机");
+    window.mode.setToolTip("自定义范围限制在重评时间前后各 24 小时以内。应用后调整未到期的重评。");
+    timing->addWidget(&window, 1);
     QTreeWidget list;
     list.setObjectName("reviews");
     Style::setupRows(list, QStringList() << "任务 / 账号" << "作品" << "下次重评" << "最近判断");
     list.setColumnWidth(0, 160);
     list.setColumnWidth(1, 110);
-    list.setColumnWidth(2, 170);
+    list.setColumnWidth(2, 190);
     column->addWidget(&list);
     const auto reload = [&]()
     {
@@ -226,6 +233,11 @@ void reviews(QWidget *parent, Database &db, Tasks &tasks)
     };
     auto *buttons = new QHBoxLayout;
     column->addLayout(buttons);
+    DownloadForms::action(timing, "应用时间", [&]()
+    {
+        tasks.setReviewWindow(window.value());
+        reload();
+    });
     DownloadForms::action(buttons, "刷新", reload);
     DownloadForms::action(buttons, "永久排除所选作品", [&]()
     {

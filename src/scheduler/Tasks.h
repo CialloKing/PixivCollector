@@ -88,6 +88,7 @@ public:
     bool canBookmark(const Request &request);
     void startup();
     bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
+    void setReviewWindow(const TimeWindow &window);
     void exclude(qint64 origin, const QString &pid);
 
 private:

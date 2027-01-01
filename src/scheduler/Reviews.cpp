@@ -2,6 +2,43 @@
 
 #include <QJsonArray>
 
+namespace
+{
+qint64 reviewTime(const TimeWindow &window, qint64 nominal, qint64 now)
+{
+    // 重评按投稿后整天编号。窗口不过相邻日的基准，避免跨过另一个重评日。
+    const auto first = window.whole ? nominal : qMax(now + 1, nominal - 86399);
+    return window.pick(nominal, first, nominal + 86399);
+}
+}
+
+void Tasks::setReviewWindow(const TimeWindow &window)
+{
+    if (TimeWindow::read(decode(setting("review.window"))) == window)
+    {
+        return;
+    }
+    Transaction tx(db_);
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    // 先取完再更新排序索引，避免同一行反复被取到。已到期和正在执行的重评不改期。
+    Query rows(db_, R"(
+        SELECT rowid,coalesce(nullif(nominal,0),due) FROM reevaluation
+        WHERE state='waiting' AND due>? AND (nominal=0 OR nominal>?)
+        AND (active IS NULL OR EXISTS(SELECT 1 FROM task_run WHERE id=active AND phase='done')))", now, now);
+    QList<QPair<qint64, qint64>> pending;
+    while (rows.next())
+    {
+        pending << qMakePair(rows.number(), rows.number(1));
+    }
+    for (const auto &[id, nominal] : std::as_const(pending))
+    {
+        Query(db_, "UPDATE reevaluation SET nominal=?,due=? WHERE rowid=?",
+            nominal, reviewTime(window, nominal, now), id).next();
+    }
+    save("review.window", encode(window.json()));
+    tx.commit();
+}
+
 QList<int> reviewDays(const QString &text)
 {
     QList<int> result;
@@ -32,7 +69,7 @@ void Tasks::recordReview(const Request &request, const QDateTime &published, con
     if (run.plan)
     {
         Query existing(db_, R"(
-            SELECT r.origin,r.state FROM reevaluation r JOIN plan_run h ON h.run=r.origin
+            SELECT r.origin,r.state,r.due FROM reevaluation r JOIN plan_run h ON h.run=r.origin
             WHERE h.plan=? AND r.pid=? ORDER BY r.origin DESC LIMIT 1)", run.plan, pid);
         if (existing.next())
         {
@@ -41,30 +78,38 @@ void Tasks::recordReview(const Request &request, const QDateTime &published, con
                 return;
             }
             origin = existing.number();
+            if (!passed && !reason.isEmpty() && !run.options.contains("reviewOrigin")
+                && existing.number(2) > QDateTime::currentSecsSinceEpoch())
+            {
+                // 普通订阅核对又遇到同一件作品时保留已排好的重评。
+                Query(db_, "UPDATE reevaluation SET reason=? WHERE origin=? AND pid=?", reason, origin, pid).next();
+                return;
+            }
         }
     }
-    qint64 due = 0;
+    qint64 nominal = 0;
+    const auto now = qMax(QDateTime::currentSecsSinceEpoch(), run.options.value("reviewAt").toInteger());
     if (!passed && !reason.isEmpty() && published.isValid())
     {
         // 登录、离线或暂停可能跨过多个时点，以本次实际判断为准。
-        const auto now = qMax(QDateTime::currentSecsSinceEpoch(), run.options.value("reviewAt").toInteger());
         const auto days = reviewDays(run.options.value("reviewDays").toString(defaultReview));
         for (int day : days)
         {
             const auto at = published.toSecsSinceEpoch() + qint64(day) * 86400;
             if (at > now)
             {
-                due = at;
+                nominal = at;
                 break;
             }
         }
     }
-    if (due)
+    if (nominal)
     {
+        const auto window = TimeWindow::read(decode(setting("review.window")));
         Query(db_, R"(
-            INSERT INTO reevaluation(origin,pid,due,reason) VALUES(?,?,?,?)
-            ON CONFLICT(origin,pid) DO UPDATE SET due=excluded.due,reason=excluded.reason
-            WHERE state='waiting')", origin, pid, due, reason).next();
+            INSERT INTO reevaluation(origin,pid,nominal,due,reason) VALUES(?,?,?,?,?)
+            ON CONFLICT(origin,pid) DO UPDATE SET nominal=excluded.nominal,due=excluded.due,reason=excluded.reason
+            WHERE state='waiting')", origin, pid, nominal, reviewTime(window, nominal, now), reason).next();
     }
     else
     {
@@ -95,9 +140,10 @@ bool Tasks::reviewDue(qint64 now)
     {
         Transaction tx(db_);
         Query row(db_, R"(
-            SELECT t.entry,t.uid,t.root_id,t.snapshot,h.plan FROM task_run t LEFT JOIN plan_run h ON h.run=t.id
+            SELECT t.entry,t.uid,t.root_id,t.snapshot,h.plan,r.nominal FROM task_run t
+            JOIN reevaluation r ON r.origin=t.id AND r.pid=? LEFT JOIN plan_run h ON h.run=t.id
             WHERE t.id=? AND NOT EXISTS(SELECT 1 FROM plan_run h2 JOIN task_run t2 ON t2.id=h2.run
-                WHERE h2.plan=h.plan AND t2.phase NOT IN ('done','cancelled')))", origin);
+                WHERE h2.plan=h.plan AND t2.phase NOT IN ('done','cancelled')))", pid, origin);
         if (!row.next())
         {
             continue;
@@ -107,7 +153,8 @@ bool Tasks::reviewDue(qint64 now)
         input.insert(pid, options.value("input").toObject().value(pid).toArray());
         options.insert("input", input);
         options.insert("reviewOrigin", origin);
-        options.insert("reviewAt", now);
+        // 提前重评也算完成这个重评日，否则未达标时会再次排到同一天。
+        options.insert("reviewAt", qMax(now, row.number(5)));
         options.insert("mode", "直接下载");
         options.insert("priority", 1);
         options.remove("file");

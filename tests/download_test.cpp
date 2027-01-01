@@ -344,10 +344,18 @@ private slots:
             library.database().script("UPDATE task_run SET phase='done' WHERE NOT EXISTS (SELECT 1 FROM task_page WHERE state='queued')");
         };
         evaluate(30);
-        QVERIFY(!tasks.tick(now + 86399));
-        QVERIFY(tasks.tick(now + 86400));
+        TimeWindow window;
+        window.early = 60;
+        tasks.setReviewWindow(window);
+        QVERIFY(Query(library.database(), "SELECT 1 FROM reevaluation WHERE nominal=? AND due BETWEEN nominal-60 AND nominal",
+            now + 86400).next());
+        library.database().script("UPDATE reevaluation SET due=nominal-60");
+        QVERIFY(!tasks.tick(now + 86339));
+        QVERIFY(tasks.tick(now + 86340));
         QVERIFY(!tasks.tick(now + 86400));
         evaluate(900);
+        tasks.setReviewWindow(TimeWindow());
+        QVERIFY(!tasks.tick(now + 3 * 86400 - 1));
         QVERIFY(tasks.tick(now + 3 * 86400));
         evaluate(1000);
         QVERIFY(!tasks.tick(now + 30 * 86400));
