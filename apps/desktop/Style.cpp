@@ -3,6 +3,8 @@
 #include <QApplication>
 #include <QFile>
 #include <QLabel>
+#include <QLayout>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QStyleHints>
@@ -55,6 +57,24 @@ QPixmap picture(const QString &resource, int width)
     const auto size = svg.defaultSize();
     return render(svg, size.scaled(width, width, Qt::KeepAspectRatio));
 }
+}
+
+QPushButton *Style::action(QLayout *row, const QString &name, const std::function<void()> &callback)
+{
+    auto *button = new QPushButton(name);
+    row->addWidget(button);
+    QObject::connect(button, &QPushButton::clicked, button, [button, callback]()
+    {
+        try
+        {
+            callback();
+        }
+        catch (const std::exception &e)
+        {
+            QMessageBox::warning(button->window(), "操作未完成", QString::fromUtf8(e.what()));
+        }
+    });
+    return button;
 }
 
 QLabel *Style::label(const QString &text, const QString &role)

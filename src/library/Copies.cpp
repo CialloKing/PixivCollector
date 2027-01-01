@@ -25,7 +25,9 @@ void unify(Database &db, const Copy &item, qint64 keep)
     Query(db, "UPDATE file_ref SET active=0 WHERE file_id=?", file).next();
 }
 
-QString operation(CopyAction action)
+}
+
+QString actionName(CopyAction action)
 {
     switch (action)
     {
@@ -39,7 +41,6 @@ QString operation(CopyAction action)
     case CopyAction::BlockArtist: return "画师黑名单";
     }
     throw std::invalid_argument("未知操作");
-}
 }
 
 CopyPlan planCopy(const QList<Copy> &group, CopyAction action, int index, int reference, int keep)
@@ -99,7 +100,7 @@ void applyCopy(Database &db, const CopyPlan &plan, bool confirmedLast, bool (*re
     const auto &ref = plan.ref();
     const auto action = plan.action;
     const bool pair = action == CopyAction::Link || action == CopyAction::Unify;
-    const auto label = operation(action) + QString(" · %1 / p%2").arg(ref.pid).arg(ref.page);
+    const auto label = actionName(action) + QString(" · %1 / p%2").arg(ref.pid).arg(ref.page);
     const auto target = pair ? plan.group.at(plan.keep).file.path() : QString();
     Query(db, "INSERT INTO file_operation(file_id,source,target,hash,state) VALUES(?,?,?,?,?)",
         file.id, file.path(), target, file.hash, label + " · 待处理").next();

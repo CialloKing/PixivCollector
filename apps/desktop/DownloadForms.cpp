@@ -16,24 +16,6 @@
 
 namespace DownloadForms
 {
-QPushButton *action(QLayout *row, const QString &name, const std::function<void()> &callback)
-{
-    auto *button = new QPushButton(name);
-    row->addWidget(button);
-    QObject::connect(button, &QPushButton::clicked, button, [button, callback]()
-    {
-        try
-        {
-            callback();
-        }
-        catch (const std::exception &e)
-        {
-            QMessageBox::warning(button->window(), "操作未完成", QString::fromUtf8(e.what()));
-        }
-    });
-    return button;
-}
-
 namespace
 {
 void append(QTreeWidgetItem *parent, const QJsonObject &node)

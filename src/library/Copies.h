@@ -28,6 +28,7 @@ struct CopyPlan
     }
 };
 
+QString actionName(CopyAction action);
 CopyPlan planCopy(const QList<Copy> &group, CopyAction action, int index, int reference, int keep = -1);
 void applyCopy(Database &db, const CopyPlan &plan, bool confirmedLast = false,
                bool (*recycle)(const Location &) = recycleFile);
