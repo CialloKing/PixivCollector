@@ -104,7 +104,7 @@ def stage(folder, build, ffmpeg):
     shutil.copyfile(ROOT / "docs/PORTABLE.md", folder / "PORTABLE.md")
     guide = (ROOT / "README.md").read_text(encoding="utf-8").split("## Windows x64 构建")[0]
     guide = re.sub(r"\[([^]]+)\]\(docs/[^)]+\)", r"\1", guide)
-    (folder / "README.md").write_text(guide + "\n切换版本与恢复图库请打开 PORTABLE.md。\n", encoding="utf-8")
+    (folder / "README.md").write_text(guide + "\n备份与恢复图库请打开 PORTABLE.md。\n", encoding="utf-8")
     return f"PixivCollector-v{version}-windows-x64.zip"
 
 
