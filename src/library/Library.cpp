@@ -192,6 +192,11 @@ Library::Library(const QString &path, const Settings *settings)
     accounts_ = std::make_unique<Accounts>(*db_);
     db_->script(R"(
         CREATE TEMP TABLE offline(root_id INTEGER PRIMARY KEY);
+        CREATE TEMP VIEW root_state AS
+            SELECT s.root_id,o.root_id IS NOT NULL AS offline,s.state,s.generation
+            FROM scan_run s LEFT JOIN offline o USING(root_id);
+        CREATE TEMP VIEW changed_root AS
+            SELECT * FROM root_state EXCEPT SELECT * FROM gallery_root;
         CREATE TEMP VIEW files AS
             SELECT f.id,r.path AS root,r.identity,f.path,f.stamp,
                 CASE WHEN o.root_id IS NOT NULL THEN 'offline'
@@ -402,6 +407,45 @@ void Gallery::recount()
     }
 }
 
+namespace
+{
+void refreshGroups(Database &db)
+{
+    // 离线或暂停扫描会改变可读页和封面优先级，即使文件记录本身没有变化。
+    if (!Query(db, "SELECT 1 FROM gallery_dirty UNION ALL SELECT 1 FROM changed_root").next())
+    {
+        return;
+    }
+    Transaction transaction(db);
+    db.script(R"(
+        INSERT OR IGNORE INTO gallery_dirty
+        SELECT x.work_id FROM changed_root r
+        CROSS JOIN file_location f ON f.root_id=r.root_id
+        CROSS JOIN file_ref x ON x.file_id=f.id AND x.active=1;
+        DELETE FROM gallery_root;
+        INSERT INTO gallery_root SELECT * FROM root_state;
+    )");
+    if (Query(db, "SELECT 1 FROM gallery_dirty").next())
+    {
+        // 使用稳定的文件和页编号，VACUUM 后也不依赖 file_ref 的隐式 rowid。
+        db.script(R"(
+            DELETE FROM gallery_group WHERE work_id IN (SELECT work_id FROM gallery_dirty);
+            INSERT INTO gallery_group
+            WITH summary AS (
+                SELECT work_id,count(*),count(DISTINCT nullif(page,-1)),max(page=-1),sum(bytes),max(page),
+                    count(DISTINCT CASE WHEN availability NOT IN ('missing','unreadable') THEN nullif(page,-1) END),
+                    max(title),max(artist)
+                FROM files WHERE work_id IN (SELECT work_id FROM gallery_dirty) GROUP BY work_id)
+            SELECT g.*,x.file_id,x.page FROM summary g JOIN file_ref x ON x.rowid=(
+                SELECT ref FROM files WHERE work_id=g.work_id
+                ORDER BY availability!='ok',page=-1,page,preferred DESC,id LIMIT 1);
+            DELETE FROM gallery_dirty;
+        )");
+    }
+    transaction.commit();
+}
+}
+
 Gallery Library::gallery(bool pendingOnly)
 {
     db_->script("DELETE FROM offline");
@@ -412,6 +456,7 @@ Gallery Library::gallery(bool pendingOnly)
             Query(*db_, "INSERT INTO offline VALUES(?)", root.id).next();
         }
     }
+    refreshGroups(*db_);
     const auto words = dictionary();
     const auto groups = aliasGroups(words);
     // 先聚合来源，避免同一作品被多个账号取得时放大文件数或产生重复卡片。
@@ -445,23 +490,21 @@ Gallery Library::gallery(bool pendingOnly)
         assets[media.work].append(media);
     }
     Query rows(*db_, R"(
-        WITH groups AS (
-            SELECT work_id, count(*) AS count_files, count(DISTINCT nullif(page,-1)) AS pages,
-                   max(page=-1) AS pending, sum(bytes) AS total, max(page) AS highest,
-                   count(DISTINCT CASE WHEN availability NOT IN ('missing','unreadable') THEN nullif(page,-1) END) AS present,
-                   max(title) AS title,max(artist) AS artist FROM files
-            GROUP BY work_id HAVING ?=0 OR max(page=-1))
-        SELECT f.id,f.root,f.identity,f.path,f.stamp,f.availability,f.sha256,f.width,f.height,f.bytes,f.page,
+        SELECT f.id,r.path,r.identity,f.path,f.stamp,
+               CASE WHEN o.root_id IS NOT NULL THEN 'offline'
+                    WHEN scan.state NOT IN ('ready','new') AND f.seen<>scan.generation THEN 'unchecked'
+                    ELSE f.status END,b.sha256,b.width,b.height,b.bytes,g.page,
                w.id,CASE WHEN w.site='pixiv' THEN w.external_id END,g.title,g.artist,
                g.pages,g.count_files,g.pending,g.total,w.added_at,g.highest,g.present,l.data,l.revision,s.data,s.past_tags
-        FROM work w LEFT JOIN groups g ON w.id=g.work_id
+        FROM work w LEFT JOIN gallery_group g ON w.id=g.work_id
         LEFT JOIN local_work l ON w.id=l.work_id LEFT JOIN source_info s ON w.id=s.work_id
-        LEFT JOIN files f ON f.ref=(SELECT ref FROM files WHERE work_id=w.id
-                              ORDER BY availability!='ok',page=-1,page,preferred DESC,id LIMIT 1)
-        WHERE g.work_id IS NOT NULL OR (?=0 AND s.work_id IS NOT NULL
-            AND EXISTS(SELECT 1 FROM work_origin o WHERE o.work_id=w.id) AND f.id IS NULL)
-            OR (?1=0 AND EXISTS(SELECT 1 FROM media WHERE work_id=w.id))
-        ORDER BY w.added_at DESC,w.id DESC)", pendingOnly, pendingOnly);
+        LEFT JOIN file_location f ON f.id=g.cover LEFT JOIN library_root r ON r.id=f.root_id
+        LEFT JOIN scan_run scan ON scan.root_id=r.id LEFT JOIN offline o ON o.root_id=r.id
+        LEFT JOIN blob_content b ON b.id=f.content_id
+        WHERE (?=0 OR g.pending) AND (g.work_id IS NOT NULL OR (s.work_id IS NOT NULL
+            AND EXISTS(SELECT 1 FROM work_origin origin WHERE origin.work_id=w.id))
+            OR EXISTS(SELECT 1 FROM media WHERE work_id=w.id))
+        ORDER BY w.added_at DESC,w.id DESC)", pendingOnly);
     Gallery result;
     while (rows.next())
     {
@@ -550,8 +593,9 @@ Gallery Library::gallery(bool pendingOnly)
     Query shared(*db_, R"(
         SELECT x.work_id,f.stamp,b.bytes FROM file_location f JOIN file_ref x ON x.file_id=f.id
         JOIN blob_content b ON b.id=f.content_id WHERE x.active=1 AND f.stamp IN (
-            SELECT stamp FROM file_location JOIN file_ref ON file_id=id WHERE active=1
-            GROUP BY stamp HAVING count(*)>1))");
+            SELECT stamp FROM file_location GROUP BY stamp HAVING count(*)>1
+            UNION ALL SELECT f.stamp FROM file_location f WHERE f.id IN (
+                SELECT file_id FROM file_ref WHERE active=1 GROUP BY file_id HAVING count(*)>1)))");
     while (shared.next())
     {
         result.shared.insert(shared.number(), qMakePair(shared.text(1), shared.number(2)));

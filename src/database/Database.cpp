@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 9;
+constexpr int schemaVersion = 10;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -226,6 +226,42 @@ constexpr auto maintenanceSchema = R"(
         state TEXT NOT NULL, UNIQUE(source,destination,moving));
 )";
 
+// 仅保存可从有效引用重建的汇总。写入可能来自独立扫描、下载连接，
+// 因此失效记录必须和业务变更一起提交或回滚。
+constexpr auto gallerySchema = R"(
+    CREATE TABLE gallery_dirty(work_id INTEGER PRIMARY KEY);
+    INSERT INTO gallery_dirty SELECT id FROM work;
+    CREATE TABLE gallery_root(root_id INTEGER PRIMARY KEY, offline INTEGER, state TEXT, generation INTEGER);
+    CREATE TABLE gallery_group(
+        work_id INTEGER PRIMARY KEY, count_files INTEGER, pages INTEGER, pending INTEGER,
+        total INTEGER, highest INTEGER, present INTEGER, title TEXT, artist TEXT,
+        cover INTEGER, page INTEGER);
+    CREATE INDEX location_stamp ON file_location(stamp);
+    CREATE TRIGGER ref_insert AFTER INSERT ON file_ref BEGIN
+        INSERT INTO gallery_dirty VALUES(new.work_id) ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER ref_delete AFTER DELETE ON file_ref BEGIN
+        INSERT INTO gallery_dirty VALUES(old.work_id) ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER ref_update AFTER UPDATE ON file_ref BEGIN
+        INSERT INTO gallery_dirty VALUES(old.work_id),(new.work_id) ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER location_update AFTER UPDATE OF title,artist,status,seen,root_id,content_id ON file_location
+    WHEN old.title<>new.title OR old.artist<>new.artist OR old.status<>new.status
+        OR old.seen<>new.seen OR old.root_id<>new.root_id OR old.content_id<>new.content_id BEGIN
+        INSERT INTO gallery_dirty SELECT work_id FROM file_ref WHERE file_id=new.id ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER original_insert AFTER INSERT ON original WHEN new.preferred BEGIN
+        INSERT INTO gallery_dirty VALUES(new.work_id) ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER original_delete AFTER DELETE ON original WHEN old.preferred BEGIN
+        INSERT INTO gallery_dirty VALUES(old.work_id) ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER original_update AFTER UPDATE ON original WHEN old.preferred OR new.preferred BEGIN
+        INSERT INTO gallery_dirty VALUES(old.work_id),(new.work_id) ON CONFLICT DO NOTHING;
+    END;
+)";
+
 qint64 scalar(Database &db, const char *sql)
 {
     Query query(db, sql);
@@ -364,6 +400,10 @@ void Database::initialize()
         else if (i == 9)
         {
             script(maintenanceSchema);
+        }
+        else if (i == 10)
+        {
+            script(gallerySchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
