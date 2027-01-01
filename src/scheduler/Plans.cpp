@@ -19,6 +19,42 @@ bool busy(Database &db, qint64 plan)
 
 qint64 Tasks::automate(Plan plan, qint64 now)
 {
+    Transaction tx(db_);
+    const auto id = addPlan(plan, now);
+    tx.commit();
+    return id;
+}
+
+int Tasks::subscribe(Plan plan, const QStringList &artists)
+{
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    auto &options = plan.source.options;
+    plan.source.entry = "画师";
+    if (!options.contains("history"))
+    {
+        options.insert("history", artists.size() == 1 ? "全部历史" : "仅未来");
+    }
+    options.insert("since", now);
+    Transaction tx(db_);
+    int added = 0;
+    for (const auto &artist : artists)
+    {
+        if (Query(db_, "SELECT 1 FROM task_plan WHERE uid=? AND artist=? AND cancelled=0",
+            plan.source.uid, artist).next())
+        {
+            continue;
+        }
+        plan.artist = artist;
+        options.insert("query", artist);
+        addPlan(plan, now);
+        ++added;
+    }
+    tx.commit();
+    return added;
+}
+
+qint64 Tasks::addPlan(Plan plan, qint64 now)
+{
     auto &run = plan.source;
     const auto &schedule = plan.schedule;
     if (run.plan || (!run.id && !validPid(plan.artist)))
@@ -38,7 +74,6 @@ qint64 Tasks::automate(Plan plan, qint64 now)
     {
         run.options.insert("previous", run.id);
     }
-    Transaction tx(db_);
     Query(db_, R"(
         INSERT INTO task_plan(uid,entry,root_id,snapshot,created,trigger,expression,zone,next_due,full_due,artist,folder,note)
         VALUES(?,?,nullif(?,0),?,?,?,?,?,?,?,?,?,?))",
@@ -54,7 +89,6 @@ qint64 Tasks::automate(Plan plan, qint64 now)
     {
         launch(id, now, true);
     }
-    tx.commit();
     return id;
 }
 
@@ -150,7 +184,92 @@ void Tasks::launch(qint64 plan, qint64 now, bool full)
         full = true;
         monthly = nextMonth(now, schedule);
     }
-    const auto run = insert(row.text(1), row.text(), row.number(2), decode(row.text(3)));
+    auto options = decode(row.text(3));
+    if (options.contains("history") && !Query(db_, "SELECT 1 FROM plan_run WHERE plan=?", plan).next())
+    {
+        options.insert("priority", 0);
+        options.insert("initial", true);
+    }
+    const auto run = insert(row.text(1), row.text(), row.number(2), options);
     Query(db_, "INSERT INTO plan_run VALUES(?,?,?)", run, plan, QString(full ? "完整核对" : "增量")).next();
     Query(db_, "UPDATE task_plan SET next_due=?,full_due=? WHERE id=?", due, monthly, plan).next();
+}
+
+bool Tasks::outsideHistory(const Request &request, const QDateTime &published)
+{
+    const auto &run = request.run;
+    const auto &options = run.options;
+    const auto scope = options.value("history").toString();
+    if (scope == "全部历史" || scope == "仅建档")
+    {
+        return false;
+    }
+    if (scope == "最新 N 件")
+    {
+        Query known(db_, R"(
+            SELECT d.state FROM plan_item i JOIN discovery d ON d.run=i.last_run AND d.pid=i.pid
+            WHERE i.plan=? AND i.pid=?)", run.plan, request.pid);
+        if (known.next())
+        {
+            return known.text() == "excluded";
+        }
+        if (options.value("initial").toBool())
+        {
+            return Query(db_, "SELECT 1 FROM discovery WHERE run=? AND pid=? AND position>?",
+                run.id, request.pid, options.value("latest").toInt()).next();
+        }
+    }
+    if (!published.isValid())
+    {
+        throw std::runtime_error("缺少有效投稿时间，无法确认订阅范围。");
+    }
+    if (published.toSecsSinceEpoch() >= options.value("since").toInteger())
+    {
+        return false;
+    }
+    const auto day = published.toLocalTime().date().toString(Qt::ISODate);
+    return scope != "日期范围" || day < options.value("begin").toString() || day > options.value("end").toString();
+}
+
+void Tasks::reconcile(const Run &run)
+{
+    if (!run.plan || run.kind == "热度重评")
+    {
+        return;
+    }
+    // 仅登记确实看见的关系。失败、分页不全、截断和可见性不明都不能据此取消收藏或订阅。
+    const bool following = run.entry == "关注";
+    if (following)
+    {
+        Query(db_, R"(
+            INSERT INTO plan_item(plan,pid,last_run) SELECT ?,uid,run FROM task_artist WHERE run=?
+            ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0)", run.plan, run.id).next();
+    }
+    else
+    {
+        Query(db_, R"(
+            INSERT INTO plan_item(plan,pid,last_run)
+            SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','excluded')
+            ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0)", run.plan, run.id).next();
+    }
+    if (run.complete != 1 || Query(db_, "SELECT 1 FROM discovery WHERE run=? AND state='failed'", run.id).next())
+    {
+        Query(db_, "UPDATE task_run SET message='未核对完，保留原记录 · '||message WHERE id=?", run.id).next();
+        return;
+    }
+    if (run.options.value("limit").toInt() || (run.entry != "画师" && run.entry != "收藏" && !following))
+    {
+        return;
+    }
+    Query(db_, R"(
+        UPDATE plan_item AS i SET missing=1 WHERE plan=? AND missing=0 AND last_run<?
+        AND NOT EXISTS(SELECT 1 FROM discovery d WHERE d.run=? AND d.pid=i.pid)
+        AND NOT EXISTS(SELECT 1 FROM discovery d WHERE d.run=i.last_run AND d.pid=i.pid AND d.state='excluded'))",
+        run.plan, run.id, run.id).next();
+    const auto missing = sqlite3_changes(db_.handle());
+    if (missing)
+    {
+        Query(db_, "UPDATE task_run SET message=? WHERE id=?",
+            QString("清单未见 %1 项，待核查。已保留原记录和文件。").arg(missing), run.id).next();
+    }
 }

@@ -63,12 +63,16 @@ public:
     bool limited();
     bool current(const Session &session, qint64 run, const QString &phase);
     qint64 automate(Plan plan, qint64 now = QDateTime::currentSecsSinceEpoch());
+    int subscribe(Plan plan, const QStringList &artists);
     void revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note);
     void manage(qint64 plan, const QString &action);
     void startup();
     bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
 
 private:
+    qint64 addPlan(Plan plan, qint64 now);
+    void reconcile(const Run &run);
+    bool outsideHistory(const Request &request, const QDateTime &published);
     qint64 insert(const QString &entry, const QString &uid, qint64 root, QJsonObject options);
     void launch(qint64 plan, qint64 now, bool full);
     void expand(const Request &request, const QJsonObject &data);

@@ -68,6 +68,37 @@ private slots:
         QVERIFY(tasks.list(true).isEmpty());
     }
 
+    void subscriptions()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("sub.db"));
+        library.accounts().verify(library.accounts().begin(), "42", "甲");
+        Tasks tasks(library);
+        Plan plan;
+        plan.source.uid = "42";
+        plan.source.options.insert("mode", "仅建档");
+        QCOMPARE(tasks.subscribe(plan, QStringList() << "9"), 1);
+        const auto next = [&]()
+        {
+            return tasks.next(tasks.list().first());
+        };
+        tasks.receive(next(), decode(R"({"body":{"illusts":{"11":null},"manga":[]}})"));
+        tasks.receive(next(), decode(R"({"body":{"id":"11","userId":"9","pageCount":2,"isFollowed":false}})"));
+        next();
+        QCOMPARE(library.gallery().cards.first().origins.first().entry, "订阅");
+        tasks.manage(1, "完整核对");
+        tasks.receive(next(), decode(R"({"body":{"illusts":[],"manga":[],"total":1}})"));
+        next();
+        QVERIFY(Query(library.database(), "SELECT 1 FROM plan_item WHERE missing=0").next());
+        tasks.manage(1, "完整核对");
+        tasks.receive(next(), decode(R"({"body":{"illusts":[],"manga":[]}})"));
+        next();
+        QVERIFY(Query(library.database(), "SELECT 1 FROM plan_item WHERE missing=1").next());
+        QCOMPARE(library.gallery().cards.size(), 1);
+        QCOMPARE(tasks.subscribe(plan, QStringList() << "9" << "10"), 1);
+        QCOMPARE(tasks.list(true).first().options.value("history").toString(), "仅未来");
+    }
+
     void transfer()
     {
         QTemporaryDir dir;

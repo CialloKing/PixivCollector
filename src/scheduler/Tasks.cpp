@@ -191,7 +191,10 @@ Request Tasks::next(const Run &run)
         const auto mode = run.options.value("mode").toString();
         const bool preview = Query(db_, "SELECT 1 FROM task_page WHERE run=? AND state='preview'", run.id).next();
         const auto phase = preview ? "preview" : mode == "仅建档" || run.entry == "关注" ? "done" : "queue";
+        Transaction tx(db_);
+        reconcile(run);
         Query(db_, "UPDATE task_run SET phase=? WHERE id=?", QString(phase), run.id).next();
+        tx.commit();
     }
     return request;
 }
@@ -208,8 +211,16 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
     const int limit = options.value("limit").toInt();
     for (const auto &pid : std::as_const(batch.ids))
     {
-        Query(db_, "INSERT OR IGNORE INTO discovery(run,pid,position) VALUES(?,?,?)",
-              run.id, pid, batch.ranks.value(pid, seen + 1)).next();
+        // 列表总是从头核对稳定 ID，旧作品今天被收藏也能进入队列。重查最近一批以捕捉增页和修订。
+        const bool known = run.kind == "增量" && seen >= 24 && run.entry != "排行" && Query(db_, R"(
+            SELECT 1 FROM plan_item i WHERE plan=? AND pid=? AND missing=0 AND NOT EXISTS(
+                SELECT 1 FROM task_page p WHERE p.run=i.last_run AND p.pid=i.pid AND state IN ('failed','repair','queued'))
+            )", run.plan, pid).next();
+        const bool beyond = options.value("initial").toBool() && options.value("history") == "最新 N 件"
+            && seen >= options.value("latest").toInt();
+        Query(db_, "INSERT OR IGNORE INTO discovery(run,pid,position,state,message) VALUES(?,?,?,?,?)",
+            run.id, pid, batch.ranks.value(pid, seen + 1), QString(known ? "known" : beyond ? "excluded" : "pending"),
+            QString(known ? "已记录，完整核对时刷新" : beyond ? "超出首次补历史范围" : "")).next();
         seen += sqlite3_changes(db_.handle());
         if (run.entry != "排行" && limit && seen >= limit)
         {
@@ -244,7 +255,7 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
         }
     }
     Observation source;
-    source.entry = run.entry;
+    source.entry = options.contains("history") ? "订阅" : run.entry;
     source.artist = uid;
     if (work.value("saved").isBool() || run.entry == "收藏")
     {
@@ -371,7 +382,7 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
             throw std::runtime_error(status == 403 ? "无权访问" : status == 404 ? "未找到，待核查" : "站点请求失败");
         }
         Transaction tx(db_);
-        Query(db_, "UPDATE task_run SET attempts=0,wake=0,message='' WHERE id=?", run.id).next();
+        Query(db_, "UPDATE task_run SET attempts=0,wake=0,message=CASE WHEN complete<0 THEN message ELSE '' END WHERE id=?", run.id).next();
         if (request.pid.isEmpty())
         {
             expand(request, data);
@@ -379,22 +390,23 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
         else if (request.work.isEmpty())
         {
             const auto work = Pixiv::detail(request.pid, data);
-            const auto date = QDateTime::fromString(work.value("publishedAt").toString(), Qt::ISODate)
-                .toLocalTime().date().toString(Qt::ISODate);
+            const auto published = QDateTime::fromString(work.value("publishedAt").toString(), Qt::ISODate);
+            const auto date = published.toLocalTime().date().toString(Qt::ISODate);
             const auto begin = run.options.value("begin").toString();
             const auto end = run.options.value("end").toString();
             if (date.isEmpty() && (!begin.isEmpty() || !end.isEmpty()))
             {
                 throw std::runtime_error("缺少有效的投稿日期，无法核对范围。");
             }
-            const bool outside = (!begin.isEmpty() && date < begin) || (!end.isEmpty() && date > end);
+            const bool outside = run.options.contains("history") ? outsideHistory(request, published)
+                : (!begin.isEmpty() && date < begin) || (!end.isEmpty() && date > end);
             const bool catalog = run.options.value("mode") == "仅建档";
             if (run.entry == "画师" && run.options.value("query") != work.value("artistId"))
             {
                 throw std::runtime_error("返回作品的画师与任务不符。");
             }
             Query(db_, "UPDATE discovery SET detail=?,state=?,message=? WHERE run=? AND pid=?",
-                encode(work), QString(outside ? "excluded" : "pending"), QString(outside ? "不在日期范围内" : ""),
+                encode(work), QString(outside ? "excluded" : "pending"), QString(outside ? "不在所选历史范围内" : ""),
                 run.id, request.pid).next();
             if (!outside && catalog)
             {

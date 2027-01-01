@@ -41,6 +41,7 @@ QString status(const QString &state)
         result.insert("pending", "待发现");
         result.insert("excluded", "范围外");
         result.insert("ready", "已核对");
+        result.insert("known", "已记录");
         return result;
     }();
     return labels.value(state, state);
