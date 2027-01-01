@@ -75,7 +75,7 @@ public:
     int subscribe(Plan plan, const QStringList &artists);
     bool restoreSubscription(Plan plan);
     void revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note,
-        const QJsonObject &bookmark);
+        const QJsonObject &bookmark, const QJsonObject &output = QJsonObject());
     void manage(qint64 plan, const QString &action);
     void configureRefresh(QJsonObject config);
     qint64 refreshInterval(double speed);

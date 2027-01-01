@@ -1,6 +1,7 @@
 #include "components/Feedback.h"
 #include "DownloadForms.h"
 #include "download/Input.h"
+#include "image/Convert.h"
 #include "Style.h"
 
 #include <QCheckBox>
@@ -203,8 +204,51 @@ void DownloadForms::WorkerField::apply(QJsonObject &options) const
     }
 }
 
+DownloadForms::AnimationFields::AnimationFields(const QJsonObject &options)
+    : embed("将帧时间表 animation.json 写入 ZIP")
+{
+    auto *column = new QVBoxLayout(this);
+    column->setContentsMargins(0, 0, 0, 0);
+    embed.setObjectName("embedTimeline");
+    embed.setChecked(options.value("embedTimeline").toBool(true));
+    embed.setToolTip("新下载的 ZIP 包含原帧、毫秒延时和作品信息。关闭后原样保存 ZIP。独立帧表始终保留。");
+    column->addWidget(&embed);
+    auto *row = new QHBoxLayout;
+    row->addWidget(Style::label("同时转换", Style::Text::Note));
+    const auto selected = options.value("ugoiraFormats").toArray();
+    for (const auto &type : Ugoira::conversionFormats())
+    {
+        const auto name = type == "gif" ? QString("GIF（最高画质）") : type == "webp" ? QString("WebP")
+            : type == "webm" ? QString("WebM") : type.toUpper();
+        auto *field = new QCheckBox(name);
+        field->setObjectName("ugoira_" + type);
+        field->setProperty("format", type);
+        field->setChecked(selected.contains(type));
+        field->setToolTip(type == "gif" ? "保留原分辨率，逐帧生成最多 256 色的调色板并使用 Sierra 抖动。"
+            : "可多选。成品与 ZIP 同名，保留原包，不覆盖同名文件。");
+        formats << field;
+        row->addWidget(field);
+    }
+    row->addStretch();
+    column->addLayout(row);
+}
+
+void DownloadForms::AnimationFields::apply(QJsonObject &options) const
+{
+    QJsonArray selected;
+    for (const auto *field : formats)
+    {
+        if (field->isChecked())
+        {
+            selected.append(field->property("format").toString());
+        }
+    }
+    options.insert("embedTimeline", embed.isChecked());
+    options.insert("ugoiraFormats", selected);
+}
+
 DownloadForms::OutputFields::OutputFields(QFormLayout *form, QComboBox &root, Tasks &tasks, const QJsonObject &last)
-    : json("元数据 JSON"), txt("简介 TXT")
+    : json("元数据 JSON"), txt("简介 TXT"), animation(last)
 {
     pattern.setObjectName("downloadPattern");
     pattern.setToolTip("支持 {user}、{user_id}、{id_num}、{title}、{p_num}、{id} 等。用 / 建立目录，自动补扩展名。");
@@ -246,6 +290,7 @@ DownloadForms::OutputFields::OutputFields(QFormLayout *form, QComboBox &root, Ta
     row->addWidget(Style::label("作品资料始终入库", Style::Text::Note));
     row->addStretch();
     form->addRow("另存文件", row);
+    form->addRow("动图下载", &animation);
 }
 
 void DownloadForms::OutputFields::enable(bool enabled)
@@ -253,6 +298,7 @@ void DownloadForms::OutputFields::enable(bool enabled)
     pattern.setEnabled(enabled);
     json.setEnabled(enabled);
     txt.setEnabled(enabled);
+    animation.setEnabled(enabled);
 }
 
 void DownloadForms::OutputFields::apply(QJsonObject &options) const
@@ -264,6 +310,7 @@ void DownloadForms::OutputFields::apply(QJsonObject &options) const
     options.insert("pattern", pattern.text().trimmed());
     options.insert("sidecar", json.isChecked());
     options.insert("description", txt.isChecked());
+    animation.apply(options);
 }
 
 qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Run previous)
@@ -271,10 +318,8 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     QDialog dialog(parent);
     dialog.setObjectName("newTask");
     dialog.setWindowTitle(previous.id ? "重新执行 · 新运行" : "新建 Pixiv 任务");
-    dialog.resize(680, 560);
     auto *column = new QVBoxLayout(&dialog);
-    auto *form = new QFormLayout;
-    column->addLayout(form);
+    auto *form = scrollForm(dialog, column, QSize(730, 680));
     QComboBox account, entry, root, mode, order, kind, visibility;
     for (const auto &item : library.accounts().list())
     {
@@ -514,7 +559,8 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
             {
                 const QStringList general =
                 {
-                    "mode","pattern","file","today","sidecar","description","priority","rate","previous","reviewDays"
+                    "mode","pattern","file","today","sidecar","description","priority","rate","previous","reviewDays",
+                    "embedTimeline","ugoiraFormats"
                 };
                 for (const auto &key : general)
                 {

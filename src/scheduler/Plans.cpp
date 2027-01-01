@@ -1,5 +1,6 @@
 #include "Tasks.h"
 #include "filter/Rules.h"
+#include "image/Convert.h"
 #include "library/Recognition.h"
 
 namespace
@@ -178,7 +179,7 @@ qint64 Tasks::addPlan(Plan plan, qint64 now, bool restoring)
 }
 
 void Tasks::revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note,
-    const QJsonObject &bookmark)
+    const QJsonObject &bookmark, const QJsonObject &output)
 {
     const auto now = QDateTime::currentSecsSinceEpoch();
     Transaction tx(db_);
@@ -190,6 +191,12 @@ void Tasks::revise(qint64 plan, const Schedule &schedule, bool monthly, const QS
         throw std::invalid_argument("计划不存在或已取消。");
     }
     auto options = decode(row.text(1));
+    if (options.value("mode") != "仅建档" && output.contains("ugoiraFormats"))
+    {
+        Ugoira::selectedFormats(output.value("ugoiraFormats"));
+        options.insert("ugoiraFormats", output.value("ugoiraFormats"));
+        options.insert("embedTimeline", output.value("embedTimeline").toBool(true));
+    }
     if (!row.text().isEmpty())
     {
         const auto old = options.value("autoBookmark");

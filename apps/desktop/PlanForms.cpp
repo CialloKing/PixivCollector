@@ -20,6 +20,21 @@
 
 namespace DownloadForms
 {
+QFormLayout *scrollForm(QDialog &dialog, QVBoxLayout *column, const QSize &size)
+{
+    // 大字号或小屏幕下让表单单独滚动，保留底部操作区。
+    dialog.resize(size.boundedTo(dialog.screen()->availableSize() - QSize(32, 72)));
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto *body = new QWidget;
+    auto *form = new QFormLayout(body);
+    form->setContentsMargins(0, 0, 8, 0);
+    scroll->setWidget(body);
+    column->addWidget(scroll, 1);
+    return form;
+}
+
 QLineEdit *reviewField(QFormLayout *form, const QJsonObject &options)
 {
     auto *days = new QLineEdit(options.value("reviewDays").toString(defaultReview));
@@ -128,10 +143,8 @@ void schedule(QWidget *parent, Library &library, Tasks &tasks, Plan plan, qint64
     QDialog dialog(parent);
     dialog.setObjectName("schedule");
     dialog.setWindowTitle(id ? "编辑计划" : "设为自动任务");
-    dialog.setMinimumWidth(480);
     auto *column = new QVBoxLayout(&dialog);
-    auto *form = new QFormLayout;
-    column->addLayout(form);
+    auto *form = scrollForm(dialog, column, QSize(660, plan.artist.isEmpty() ? 470 : 620));
     auto *summary = Style::label("", Style::Text::Heading);
     summary->setTextFormat(Qt::PlainText);
     summary->setText(QString("%1 · %2 · 账号 %3").arg(plan.source.entry,
@@ -149,15 +162,25 @@ void schedule(QWidget *parent, Library &library, Tasks &tasks, Plan plan, qint64
             form->addRow("新作处理", bookmark);
         }
     }
+    AnimationFields animation(plan.source.options);
+    const bool download = plan.source.options.value("mode") != "仅建档";
+    if (download)
+    {
+        form->addRow("动图下载", &animation);
+    }
     Timing timing(form, plan.schedule, plan.monthly);
     form->addRow(Style::label("沿用原范围与规则。错过多个时点只执行一次。", Style::Text::Note));
     action(footer(dialog, column), "保存计划", [&]()
     {
         timing.apply(plan);
+        if (download)
+        {
+            animation.apply(plan.source.options);
+        }
         if (id)
         {
             tasks.revise(id, plan.schedule, plan.monthly, folder.text().trimmed(), note.text().trimmed(),
-                bookmark ? bookmark->choice() : QJsonObject());
+                bookmark ? bookmark->choice() : QJsonObject(), plan.source.options);
         }
         else
         {
@@ -172,10 +195,8 @@ void monitor(QWidget *parent, Library &library, Tasks &tasks)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle("监控公开收藏");
-    dialog.setMinimumWidth(580);
     auto *column = new QVBoxLayout(&dialog);
-    auto *form = new QFormLayout;
-    column->addLayout(form);
+    auto *form = scrollForm(dialog, column, QSize(680, 680));
     QComboBox account, root;
     for (const auto &item : library.accounts().list())
     {
@@ -243,17 +264,8 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
     QDialog dialog(parent);
     dialog.setWindowTitle("订阅画师");
     dialog.setObjectName("subscribe");
-    dialog.resize(QSize(670, 720).boundedTo(dialog.screen()->availableSize() - QSize(32, 72)));
     auto *column = new QVBoxLayout(&dialog);
-    // 大字号或小屏幕下让表单单独滚动，保留底部操作区。
-    auto *scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto *body = new QWidget;
-    auto *form = new QFormLayout(body);
-    form->setContentsMargins(0, 0, 8, 0);
-    scroll->setWidget(body);
-    column->addWidget(scroll, 1);
+    auto *form = scrollForm(dialog, column, QSize(730, 780));
     QComboBox account, root, scope;
     for (const auto &item : library.accounts().list())
     {

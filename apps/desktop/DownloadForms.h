@@ -11,11 +11,13 @@ class QLayout;
 class QFormLayout;
 class QComboBox;
 class QDoubleSpinBox;
+class QVBoxLayout;
 
 namespace DownloadForms
 {
 using Style::action;
 bool confirmNaming(QWidget *parent, Library &library, Tasks &tasks, qint64 root, const QJsonObject &options);
+QFormLayout *scrollForm(QDialog &dialog, QVBoxLayout *column, const QSize &size);
 
 class WorkerField : public QToolButton
 {
@@ -25,6 +27,17 @@ public:
 
 private:
     QComboBox &primary_;
+};
+
+class AnimationFields final : public QWidget
+{
+public:
+    explicit AnimationFields(const QJsonObject &options);
+    void apply(QJsonObject &options) const;
+
+private:
+    QCheckBox embed;
+    QList<QCheckBox *> formats;
 };
 
 class OutputFields
@@ -37,6 +50,7 @@ public:
 private:
     QLineEdit pattern;
     QCheckBox json, txt;
+    AnimationFields animation;
 };
 QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial);
 void configureWorkSpeed(QDoubleSpinBox &field, double value);

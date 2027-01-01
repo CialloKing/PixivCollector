@@ -244,6 +244,12 @@ private slots:
             QVERIFY(!enabled->isChecked() && !account->isEnabled());
             QCOMPARE(account->currentIndex(), -1);
             QCOMPARE(visibility->currentText(), "非公开");
+            auto *embed = form->findChild<QCheckBox *>("embedTimeline");
+            auto *gif = form->findChild<QCheckBox *>("ugoira_gif");
+            QVERIFY(embed->isChecked() && !gif->isChecked());
+            embed->click();
+            gif->click();
+            form->findChild<QCheckBox *>("ugoira_mp4")->click();
             auto *mode = form->findChild<QComboBox *>("randomMode");
             QCOMPARE(mode->currentText(), "固定时间");
             mode->setCurrentText("自定义范围");
@@ -274,6 +280,10 @@ private slots:
             QCOMPARE(form->findChild<QSpinBox *>("randomLate")->value(), 7);
             QCOMPARE(form->findChild<QComboBox *>("bookmarkAccount")->currentData().toString(), "43");
             QCOMPARE(form->findChild<QComboBox *>("bookmarkVisibility")->currentText(), "公开");
+            QVERIFY(!form->findChild<QCheckBox *>("embedTimeline")->isChecked());
+            QVERIFY(form->findChild<QCheckBox *>("ugoira_gif")->isChecked());
+            QVERIFY(form->findChild<QCheckBox *>("ugoira_mp4")->isChecked());
+            form->findChild<QCheckBox *>("ugoira_gif")->click();
             enabled->click();
             for (auto *button : form->findChildren<QPushButton *>())
             {
@@ -285,6 +295,7 @@ private slots:
             }
         });
         DownloadForms::schedule(nullptr, library, tasks, plan, plan.source.plan);
+        QVERIFY(Query(library.database(), R"(SELECT 1 FROM task_plan WHERE json_extract(snapshot,'$.ugoiraFormats')='["mp4"]')").next());
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_plan WHERE json_extract(snapshot,'$.autoBookmark') IS NULL").next());
     }
 
@@ -305,6 +316,7 @@ private slots:
             QCOMPARE(dialog->objectName(), "newTask");
             dialog->findChild<QPlainTextEdit *>("taskInput")->setPlainText("123");
             dialog->findChild<QComboBox *>("taskMode")->setCurrentText("仅建档");
+            QVERIFY(!dialog->findChild<QCheckBox *>("embedTimeline")->isEnabled());
             QTimer::singleShot(0, &window, []()
             {
                 auto *manager = QApplication::activeModalWidget();
