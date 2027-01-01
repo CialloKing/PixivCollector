@@ -12,7 +12,7 @@ QString syncKey(const QString &uid)
     return "bookmarks/" + uid;
 }
 
-void recordBookmark(Library &library, const Request &request, const QJsonObject &item, const QString &cycle)
+bool recordBookmark(Library &library, const Request &request, const QJsonObject &item, const QString &cycle)
 {
     auto &db = library.database();
     const auto &uid = request.session.uid;
@@ -54,10 +54,7 @@ void recordBookmark(Library &library, const Request &request, const QJsonObject 
         INSERT INTO bookmark_item(uid,work_id,visibility,cycle) VALUES(?,?,?,?)
         ON CONFLICT(uid,work_id) DO UPDATE SET visibility=excluded.visibility,cycle=excluded.cycle
         WHERE bookmark_item.cycle<>excluded.cycle)", uid, work, request.run.options.value("visibility").toString(), cycle).next();
-    if (!sqlite3_changes(db.handle()))
-    {
-        throw std::invalid_argument("收藏分页重复，保留上次记录");
-    }
+    return sqlite3_changes(db.handle()) != 0;
 }
 }
 
@@ -154,7 +151,11 @@ void Tasks::receiveBookmarks(const Request &request, const QJsonObject &data, in
     }
     state.remove("ticket");
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    if (status == 401)
+    if (status == 429)
+    {
+        state.insert("message", "等待限流结束后续查");
+    }
+    else if (status == 401)
     {
         library_.accounts().expire(request.session);
         state.insert("message", "等待重新登录");
@@ -197,15 +198,34 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
     const auto total = body.value("total").toInt(-1);
     auto pass = state.value("pass").toObject();
     const auto scope = pass.value("visibility").toString();
+    const int previous = pass.value(scope).toObject().value("total").toInt();
+    const bool shifted = run.cursor && total != previous;
     if (scope != run.options.value("visibility") || run.cursor != pass.value("cursor").toInt()
-        || !batch.warning.isEmpty() || batch.next > total || batch.ids.size() > 48
-        || (run.cursor && total != pass.value(scope).toObject().value("total").toInt()))
+        || !batch.warning.isEmpty() || total < 0 || batch.ids.size() > 48
+        || (batch.next > total && !(shifted && batch.ids.isEmpty())))
     {
-        throw std::invalid_argument("收藏数量变化或分页不完整，稍后重新核对");
+        throw std::invalid_argument("收藏分页不完整，稍后重新核对");
+    }
+    if (shifted)
+    {
+        // 长清单核对时新增收藏会挤动后续页。继续收录，等清单稳定后再确认移除。
+        pass.insert("unstable", true);
+        auto head = pass.value(scope).toObject();
+        head.insert("total", total);
+        pass.insert(scope, head);
     }
     for (const auto &value : body.value("works").toArray())
     {
-        recordBookmark(library_, request, value.toObject(), pass.value("cycle").toString());
+        const auto item = value.toObject();
+        const auto hidden = item.value("bookmarkData").toObject().value("private");
+        if (hidden.isBool() && hidden.toBool() != (scope == "hide"))
+        {
+            throw std::invalid_argument("收藏可见性不符，稍后重新核对");
+        }
+        if (!recordBookmark(library_, request, item, pass.value("cycle").toString()) && !shifted)
+        {
+            throw std::invalid_argument("收藏分页重复，保留上次记录");
+        }
     }
     if (!run.cursor)
     {
@@ -223,7 +243,7 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
             pass.insert("audit", true);
         }
     }
-    pass.insert("cursor", batch.next);
+    pass.insert("cursor", shifted ? qMax(batch.next, total - (previous - run.cursor)) : batch.next);
     if (!batch.complete && pass.value("full").toBool())
     {
         state.insert("pass", pass);
@@ -244,6 +264,14 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
     }
 
     const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (pass.value("unstable").toBool())
+    {
+        state.remove("pass");
+        state.insert("audit", true);
+        state.insert("next", now + checkInterval);
+        state.insert("message", "收藏有变化，已保留原记录，稍后复核");
+        return;
+    }
     if (!pass.value("partial").toBool())
     {
         // 只有两份列表全部成功才能确认取消收藏。期间从详情新得到的记录留到下一轮复核。

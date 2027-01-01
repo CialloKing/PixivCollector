@@ -693,16 +693,19 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
     {
         // 即使用户刚暂停任务，已到达的站点限流信号仍对其他任务有效。
         throttle(delay);
+    }
+    if (run.id == -2)
+    {
+        receiveBookmarks(request, data, status);
+        return;
+    }
+    if (status == 429)
+    {
         return;
     }
     if (run.id == -1)
     {
         receiveRefresh(request, data, status);
-        return;
-    }
-    if (run.id == -2)
-    {
-        receiveBookmarks(request, data, status);
         return;
     }
     if (!current(request.session, run.id, "discover", request.pid))

@@ -429,6 +429,14 @@ private slots:
         QVERIFY(index.select("heart", "bookmark:42", 0).cards.isEmpty());
         QCOMPARE(index.select("heart", "bookmark:43", 0).cards.size(), 2);
         QCOMPARE(index.select("all", "", 0).cards.size(), 3);
+        tasks.setBookmarkSync("42", true, true);
+        tasks.receive(next(tasks), page);
+        tasks.receive(next(tasks), decode(R"({"body":{"works":[{"id":"11"}],"total":3}})"));
+        const auto shifted = next(tasks);
+        QCOMPARE(shifted.run.cursor, 2);
+        tasks.receive(shifted, decode(R"({"body":{"works":[{"id":"12"}],"total":3}})"));
+        tasks.receive(next(tasks), empty);
+        QVERIFY(tasks.bookmarkStatus("42").value("audit").toBool());
         tasks.setBookmarkSync("43", true, true);
         tasks.receive(next(tasks), page);
         tasks.receive(next(tasks), page);
