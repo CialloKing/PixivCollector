@@ -11,9 +11,12 @@ endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Concurrent)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 qt_standard_project_setup()
-add_library(collector_core STATIC src/core/Settings.cpp src/database/Database.cpp)
+add_library(collector_core STATIC
+    src/core/Settings.cpp
+    src/database/Database.cpp
+    src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
-target_link_libraries(collector_core PUBLIC Qt6::Core unofficial::sqlite3::sqlite3)
+target_link_libraries(collector_core PUBLIC Qt6::Gui unofficial::sqlite3::sqlite3)
 
 add_library(collector_desktop STATIC
     apps/desktop/MainWindow.cpp
@@ -40,6 +43,27 @@ function(deploy_platform target plugin)
     endif()
 endfunction()
 deploy_platform(PixivCollector QWindowsIntegrationPlugin)
+
+# 图像插件由 Qt 动态加载，主程序的导入表也不包含其编解码依赖。
+if(WIN32)
+    find_package(libjpeg-turbo CONFIG REQUIRED)
+    find_package(WebP CONFIG REQUIRED)
+endif()
+function(deploy_images target)
+    if(WIN32)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/imageformats"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:Qt6::QJpegPlugin>" "$<TARGET_FILE:Qt6::QGifPlugin>"
+                "$<TARGET_FILE:Qt6::QWebpPlugin>" "$<TARGET_FILE_DIR:${target}>/imageformats"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:libjpeg-turbo::jpeg>" "$<TARGET_FILE:WebP::webp>"
+                "$<TARGET_FILE:WebP::webpdemux>" "$<TARGET_FILE:WebP::libwebpmux>"
+                "$<TARGET_FILE:WebP::sharpyuv>" "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM)
+    endif()
+endfunction()
+deploy_images(PixivCollector)
 
 include(CTest)
 if(BUILD_TESTING)

@@ -1,0 +1,210 @@
+#include "Recognition.h"
+
+#include <QDir>
+#include <QImageReader>
+#include <QJsonArray>
+#include <stdexcept>
+
+bool validPid(const QString &id)
+{
+    static const QRegularExpression digits(R"(\A[1-9][0-9]{0,39}\z)");
+    return digits.match(id).hasMatch();
+}
+
+void Clues::add(const QString &source, const QString &id, int index)
+{
+    if (!validPid(id) || index < -1)
+    {
+        return;
+    }
+    const QString label = source + " · PID " + id + (index < 0 ? QString() : QString(" · p%1").arg(index));
+    if (!evidence.contains(label))
+    {
+        evidence << label;
+    }
+    if ((!pid.isEmpty() && id != pid) || (page >= 0 && index >= 0 && page != index))
+    {
+        conflict = true;
+        return;
+    }
+    pid = id;
+    if (index >= 0)
+    {
+        page = index;
+    }
+}
+
+namespace
+{
+int pageNumber(const QString &text)
+{
+    bool ok = false;
+    const int n = text.toInt(&ok);
+    return ok && n >= 0 ? n : -1;
+}
+
+void collect(Clues &clues, const QString &source, const QRegularExpressionMatch &match)
+{
+    if (match.hasMatch())
+    {
+        clues.add(source, match.captured(1), pageNumber(match.captured(2)));
+    }
+}
+}
+
+QRegularExpression compilePattern(const QString &pattern)
+{
+    if (pattern.isEmpty())
+    {
+        return QRegularExpression();
+    }
+    static const QRegularExpression token(R"(\{([a-z_]+)\})");
+    auto matches = token.globalMatch(pattern);
+    QString regex = R"(\A)";
+    QStringList fields;
+    qsizetype pos = 0;
+    while (matches.hasNext())
+    {
+        const auto match = matches.next();
+        const auto name = match.captured(1);
+        regex += QRegularExpression::escape(pattern.mid(pos, match.capturedStart() - pos));
+        if (name == "pid" || name == "page")
+        {
+            regex += "(?<" + name + ">[0-9]+)";
+        }
+        else
+        {
+            regex += "[^/]+?";
+        }
+        fields << name;
+        pos = match.capturedEnd();
+    }
+    regex += QRegularExpression::escape(pattern.mid(pos)) + R"(\z)";
+    QRegularExpression result(regex, QRegularExpression::CaseInsensitiveOption);
+    if (!fields.contains("pid") || !result.isValid() || fields.size() > 16 || pattern.size() > 512)
+    {
+        throw std::runtime_error("规则须包含一个 {pid}，{page} 可省略，字段不能重复捕获。");
+    }
+    return result;
+}
+
+bool readName(Clues &clues, const QString &relative, const QRegularExpression &pattern)
+{
+    const QString file = relative.section('/', -1);
+    bool hit = false;
+    if (!pattern.pattern().isEmpty())
+    {
+        const auto match = pattern.match(pattern.pattern().contains('/') ? relative : file);
+        if (match.hasMatch() && validPid(match.captured("pid")))
+        {
+            clues.add("自定义规则", match.captured("pid"), pageNumber(match.captured("page")));
+            hit = true;
+        }
+    }
+    const QString stem = file.left(file.lastIndexOf('.'));
+    static const QRegularExpression named(R"((?:^|[_ -])pid([0-9]+)(?:_.*)?_p([0-9]+)$)",
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression numbered(R"((?:^| - )([0-9]+)(?:_p([0-9]+))?$)",
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression bracket(R"(^\[([0-9]+)\](?:.*_p([0-9]+))?)",
+        QRegularExpression::CaseInsensitiveOption);
+    collect(clues, "文件名", named.match(stem));
+    collect(clues, "文件名", numbered.match(stem));
+    collect(clues, "文件名", bracket.match(stem));
+    return hit;
+}
+
+void Clues::embedded(QImageReader &reader)
+{
+    static const QRegularExpression origin(
+        R"((?:pixiv\.net/(?:[a-z]{2}/)?artworks/|illust_id=|\bpid[ :=_]*|pximg\.net/[^\s]*?/)([0-9]+)(?:_p([0-9]+))?)",
+        QRegularExpression::CaseInsensitiveOption);
+    for (const auto &key : reader.textKeys())
+    {
+        const auto field = key.toLower();
+        const auto value = reader.text(key).trimmed().left(2048);
+        if (field == "pid" || field == "illust_id")
+        {
+            add("内嵌信息", value, -1);
+        }
+        auto matches = origin.globalMatch(value);
+        while (matches.hasNext())
+        {
+            collect(*this, "内嵌信息", matches.next());
+        }
+        if (field == "title" && title.isEmpty())
+        {
+            title = value;
+        }
+        if ((field == "artist" || field == "author") && artist.isEmpty())
+        {
+            artist = value;
+        }
+        if (field == "source" || field == "creation time" || field == "date" || field == "url")
+        {
+            metadata << key + " · " + value;
+        }
+    }
+}
+
+void readSidecar(Sidecars &index, const QJsonObject &json, const QString &directory)
+{
+    const QString pid = json.value("id").toString();
+    const int count = json.value("pageCount").toInt(-1);
+    if (json.value("schemaVersion") != 1 || json.value("site") != "pixiv" || !validPid(pid)
+        || (json.contains("pageCount") && count < 1))
+    {
+        return;
+    }
+    for (const auto &page : json.value("pages").toArray())
+    {
+        const int n = page.toObject().value("index").toInt(-1);
+        if (n < 0 || (count > 0 && n >= count))
+        {
+            continue;
+        }
+        for (const auto &entry : page.toObject().value("versions").toArray())
+        {
+            const auto obj = entry.toObject();
+            QString path = QDir::fromNativeSeparators(obj.value("relativePath").toString());
+            if (path.isEmpty() || path.contains(':') || !QDir::isRelativePath(path)
+                || path.split('/').contains("..") || path != QDir::cleanPath(path))
+            {
+                continue;
+            }
+            if (!path.contains('/') && !directory.isEmpty())
+            {
+                path.prepend(directory + '/');
+            }
+            if (path.section('/', 0, -2) != directory && path.contains('/'))
+            {
+                continue;
+            }
+            Sidecar data;
+            data.pid = pid;
+            data.page = n;
+            data.title = json.value("title").toString();
+            data.artist = json.value("artist").toObject().value("name").toString();
+            data.hash = obj.value("sha256").toString().toLower();
+            data.bytes = obj.value("bytes").toInteger(-1);
+            index.insert(path.toCaseFolded(), data);
+        }
+    }
+}
+
+void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
+                 const QString &hash, qint64 bytes)
+{
+    for (const auto &entry : index.values(relative.toCaseFolded()))
+    {
+        if ((!entry.hash.isEmpty() && entry.hash != hash) || (entry.bytes >= 0 && entry.bytes != bytes))
+        {
+            clues.evidence << "JSON 与文件摘要或大小不符 · PID " + entry.pid;
+            clues.conflict = true;
+            continue;
+        }
+        clues.add("JSON", entry.pid, entry.page);
+        clues.title = entry.title;
+        clues.artist = entry.artist;
+    }
+}

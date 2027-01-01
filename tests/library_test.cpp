@@ -1,5 +1,7 @@
 #include "database/Database.h"
+#include "library/Recognition.h"
 
+#include <QImageReader>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -8,6 +10,27 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void recognition()
+    {
+        QVERIFY(QImageReader::supportedImageFormats().contains("jpeg"));
+        QVERIFY(QImageReader::supportedImageFormats().contains("webp"));
+        const QStringList names = QStringList() << "123_p4.png" << "标题_pid123_画师_p4.jpg" << "画师 - 123_p4.png";
+        for (const auto &file : names)
+        {
+            Clues clues;
+            readName(clues, file, QRegularExpression());
+            QCOMPARE(clues.pid, "123");
+            QCOMPARE(clues.page, 4);
+        }
+        Clues clues;
+        readName(clues, "[123] 标题.png", QRegularExpression());
+        QCOMPARE(clues.page, -1);
+        QVERIFY(readName(clues, "图/456-2.png", compilePattern("{artist}/{pid}-{page}.{ext}")));
+        QVERIFY(clues.conflict);
+        QCOMPARE(clues.pid, "123");
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, compilePattern("{page}.png"));
+    }
+
     void migration()
     {
         QTemporaryDir dir;
