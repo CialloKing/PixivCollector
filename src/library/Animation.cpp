@@ -1,4 +1,5 @@
 #include "Animation.h"
+#include "BatchDownloader.h"
 #include "Content.h"
 #include "Recognition.h"
 #include <QBuffer>
@@ -57,6 +58,37 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
         throw std::invalid_argument("需要有效的 PID。");
     }
     const auto animation = open(zip, timeline, stop);
+    QJsonObject metadata;
+    if (source == "local")
+    {
+        auto data = QJsonDocument::fromJson(timeline).object();
+        if (data.value("id").isDouble() && data.contains("frames"))
+        {
+            // ZIP 内嵌的 animation.json 与单独的作品元数据使用不同的字段名。
+            data.insert("idNum", data.value("id"));
+            data.insert("id", data.value("idNum").toVariant().toString());
+            data.insert("type", 2);
+            data.insert("original", data.value("originalSrc"));
+            data.insert("regular", data.value("regularSrc"));
+            data.insert("small", data.value("regularSrc"));
+            data.insert("originalThumbnail", data.value("thumbnail"));
+            data.insert("ugoiraInfo", data);
+        }
+        metadata = BatchDownloader::source(data);
+        if (data.contains("idNum") && (metadata.value("id") != pid || metadata.value("type") != "ugoira"))
+        {
+            throw std::invalid_argument("动图元数据与确认的作品 PID 或类型不符。");
+        }
+        metadata.insert("id", pid);
+        metadata.insert("type", "ugoira");
+        metadata.insert("pageCount", 1);
+        metadata.insert("fullWidth", animation.size.width());
+        metadata.insert("fullHeight", animation.size.height());
+        metadata.insert("ext", "zip");
+        auto info = metadata.value("ugoiraInfo").toObject();
+        info.insert("frames", frames(timeline));
+        metadata.insert("ugoiraInfo", info);
+    }
     Media media;
     media.kind = "ugoira";
     media.preferred = true;
@@ -115,6 +147,11 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
     }
     if (source == "local")
     {
+        // 本地导入不覆盖已核验的站点资料。
+        if (!Query(db, "SELECT 1 FROM source_info WHERE work_id=?", media.work).next())
+        {
+            saveSource(db, media.work, pid, metadata);
+        }
         updateManifest(db, media.work, root.id);
     }
     tx.commit();

@@ -23,6 +23,62 @@ namespace
 
 constexpr int maxZip = 256 << 20;
 constexpr int maxTable = 2 << 20;
+
+auto zipReader(const QByteArray &zip)
+{
+    std::unique_ptr<struct archive, decltype(&archive_read_free)> reader(archive_read_new(), archive_read_free);
+    auto *input = reader.get();
+    if (!input || zip.size() > maxZip || archive_read_support_format_zip_seekable(input) != ARCHIVE_OK
+        || archive_read_open_memory(input, zip.constData(), zip.size()) != ARCHIVE_OK)
+    {
+        invalid("无法读取 ZIP 中央目录。");
+    }
+    return reader;
+}
+
+QByteArray member(struct archive *input, archive_entry *entry, int limit)
+{
+    const auto length = archive_entry_size(entry);
+    if (archive_entry_filetype(entry) != AE_IFREG || archive_entry_is_encrypted(entry)
+        || archive_entry_hardlink(entry) || archive_entry_symlink(entry) || length < 1 || length > limit)
+    {
+        invalid("ZIP 成员类型或大小异常。");
+    }
+    QByteArray bytes(length, Qt::Uninitialized);
+    char extra;
+    if (archive_read_data(input, bytes.data(), length) != length || archive_read_data(input, &extra, 1) != 0)
+    {
+        invalid("ZIP 成员损坏或长度不符。");
+    }
+    return bytes;
+}
+}
+
+QByteArray embeddedTimeline(const QByteArray &zip)
+{
+    auto reader = zipReader(zip);
+    archive_entry *entry = nullptr;
+    int status;
+    while ((status = archive_read_next_header(reader.get(), &entry)) == ARCHIVE_OK)
+    {
+        if (QString::fromUtf8(archive_entry_pathname_utf8(entry)) == "animation.json")
+        {
+            return member(reader.get(), entry, maxTable);
+        }
+    }
+    if (status != ARCHIVE_EOF)
+    {
+        invalid("ZIP 成员读取失败。");
+    }
+    return QByteArray();
+}
+
+QJsonArray frames(const QByteArray &timeline)
+{
+    const auto doc = QJsonDocument::fromJson(timeline);
+    const auto object = doc.object();
+    const auto info = object.value("ugoiraInfo").toObject(object.value("body").toObject(object));
+    return doc.isArray() ? doc.array() : info.value("frames").toArray();
 }
 
 QByteArray read(const QString &path, bool timeline)
@@ -94,22 +150,17 @@ Animation open(const QByteArray &zip, const QByteArray &timeline, const std::ato
     {
         invalid("原包或时间表过大。");
     }
-    const auto doc = QJsonDocument::fromJson(timeline);
-    const auto object = doc.object();
-    auto result = schedule(doc.isArray() ? doc.array() : object.value("body").toObject(object).value("frames").toArray());
+    const auto table = frames(timeline);
+    auto result = schedule(table);
     QHash<QString, int> order;
     for (int i = 0; i < result.frames.size(); ++i)
     {
         order.insert(result.frames.at(i).name, i);
     }
     // 只在内存里读取时间表明确列出的普通成员，磁盘路径从不使用 ZIP 内部名称。
-    std::unique_ptr<struct archive, decltype(&archive_read_free)> reader(archive_read_new(), archive_read_free);
+    auto reader = zipReader(zip);
     auto *input = reader.get();
-    if (!input || archive_read_support_format_zip_seekable(input) != ARCHIVE_OK
-        || archive_read_open_memory(input, zip.constData(), zip.size()) != ARCHIVE_OK)
-    {
-        invalid("无法读取 ZIP 中央目录。");
-    }
+    bool embedded = false;
     archive_entry *entry = nullptr;
     qint64 total = 0;
     int status;
@@ -120,22 +171,24 @@ Animation open(const QByteArray &zip, const QByteArray &timeline, const std::ato
             invalid("已取消");
         }
         const auto name = QString::fromUtf8(archive_entry_pathname_utf8(entry));
+        // 下载器会在原帧旁附带一份 animation.json，不能让两份帧表指向不同的内容。
+        if (name == "animation.json" && !embedded)
+        {
+            if (frames(member(input, entry, maxTable)) != table)
+            {
+                invalid("内嵌帧表与所选时间表不一致。");
+            }
+            embedded = true;
+            continue;
+        }
         const auto index = order.value(name, -1);
-        const auto length = archive_entry_size(entry);
-        if (index < 0 || archive_entry_filetype(entry) != AE_IFREG || archive_entry_is_encrypted(entry)
-            || archive_entry_hardlink(entry) || archive_entry_symlink(entry)
-            || length < 1 || length > (32 << 20) || (total += length) > (512 << 20))
+        if (index < 0 || archive_entry_size(entry) > (512 << 20) - total)
         {
             invalid("ZIP 成员越界、重复、未登记或大小异常 · " + name.left(130));
         }
         order.remove(name);
-        auto &bytes = result.frames[index].data;
-        bytes.resize(length);
-        char extra;
-        if (archive_read_data(input, bytes.data(), length) != length || archive_read_data(input, &extra, 1) != 0)
-        {
-            invalid("ZIP 成员损坏或长度不符 · " + name);
-        }
+        result.frames[index].data = member(input, entry, 32 << 20);
+        total += result.frames.at(index).data.size();
         result.size = result.image(index).size();
     }
     if (status != ARCHIVE_EOF)

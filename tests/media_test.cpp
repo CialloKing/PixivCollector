@@ -16,17 +16,21 @@ namespace
 {
 const QByteArray timeline = R"([{"file":"b.png","delay":70},{"file":"a.png","delay":120},{"file":"c.png","delay":210}])";
 
-QByteArray bundle(const QByteArray &last = "c.png")
+QByteArray bundle(const QByteArray &last = "c.png", const QByteArray &meta = QByteArray())
 {
     QByteArray bytes(16384, '\0');
     size_t used = 0;
     auto *zip = archive_write_new();
     archive_write_set_format_zip(zip);
     archive_write_open_memory(zip, bytes.data(), bytes.size(), &used);
-    const QList<QByteArray> names =
+    QList<QByteArray> names =
     {
         "a.png", "b.png", last
     };
+    if (!meta.isEmpty())
+    {
+        names << "animation.json";
+    }
     int n = 0;
     for (const auto &name : names)
     {
@@ -34,7 +38,14 @@ QByteArray bundle(const QByteArray &last = "c.png")
         buffer.open(QIODevice::WriteOnly);
         QImage image(63, 49, QImage::Format_RGB32);
         image.fill(QColor::fromHsv(n++ * 120, 255, 255));
-        image.save(&buffer, "PNG");
+        if (name == "animation.json")
+        {
+            buffer.write(meta);
+        }
+        else
+        {
+            image.save(&buffer, "PNG");
+        }
         auto *entry = archive_entry_new();
         archive_entry_set_pathname(entry, name);
         archive_entry_set_filetype(entry, AE_IFREG);
@@ -140,6 +151,20 @@ private slots:
 
     void frames()
     {
+        const auto embedded = R"({"id":42,"frames":)" + timeline + "}";
+        const auto packed = bundle("c.png", embedded);
+        QCOMPARE(Ugoira::embeddedTimeline(packed), embedded);
+        QCOMPARE(Ugoira::open(packed, R"({"ugoiraInfo":)" + embedded + "}").duration, 400);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::open(packed, QByteArray(timeline).replace("70", "71")));
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        QVERIFY(QDir(dir.path()).mkdir("原件"));
+        library.addRoot(dir.filePath("原件"));
+        const auto root = library.roots().first();
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
+            Ugoira::save(library.database(), root, "43", QString(), packed, embedded, "local"));
+        Ugoira::save(library.database(), root, "42", QString(), packed, embedded, "local");
+        QCOMPARE(Ugoira::load(versions(library.database()).first()).duration, 400);
         const auto zip = bundle();
         const auto animation = Ugoira::open(zip, timeline);
         QCOMPARE(animation.duration, 400);

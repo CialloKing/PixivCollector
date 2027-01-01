@@ -10,6 +10,7 @@
 #include <QFutureWatcher>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -302,18 +303,41 @@ void MainWindow::animations(bool open)
     Style::action(row, "导入原包", [&]()
     {
         const auto root = writableRoot(library_);
-        const auto zip = QFileDialog::getOpenFileName(&dialog, "选择原帧 ZIP", QString(), "ZIP (*.zip)");
+        const auto zip = QFileDialog::getOpenFileName(&dialog, "选择原帧 ZIP", QString(), "原帧包 (*.zip *.ugoira)");
         if (zip.isEmpty())
         {
             return;
         }
-        const auto json = QFileDialog::getOpenFileName(&dialog, "选择帧时间表", zip + ".frames.json", "JSON (*.json)");
-        if (json.isEmpty())
+        QByteArray package, timeline;
+        background(&dialog, "正在检查内嵌帧表…", [&](const std::atomic_bool &stop)
         {
-            return;
+            package = Ugoira::read(zip);
+            timeline = Ugoira::embeddedTimeline(package);
+            if (stop)
+            {
+                throw std::runtime_error("已取消");
+            }
+        });
+        if (timeline.isEmpty())
+        {
+            const auto json = QFileDialog::getOpenFileName(&dialog, "选择帧时间表或作品元数据", zip + ".frames.json", "JSON (*.json)");
+            if (json.isEmpty())
+            {
+                return;
+            }
+            timeline = Ugoira::read(json, true);
         }
-        const auto pid = QInputDialog::getText(&dialog, "确认归属", "作品 PID", QLineEdit::Normal,
-            QFileInfo(zip).completeBaseName().section('_', 0, 0)).trimmed();
+        const auto info = QJsonDocument::fromJson(timeline).object();
+        auto suggestion = info.value("idNum").toVariant().toString();
+        if (suggestion.isEmpty())
+        {
+            suggestion = info.value("id").toVariant().toString();
+        }
+        if (suggestion.isEmpty())
+        {
+            suggestion = QFileInfo(zip).completeBaseName().section('_', 0, 0).section('-', 0, 0);
+        }
+        const auto pid = QInputDialog::getText(&dialog, "确认归属", "作品 PID", QLineEdit::Normal, suggestion).trimmed();
         if (pid.isEmpty())
         {
             return;
@@ -322,7 +346,7 @@ void MainWindow::animations(bool open)
         background(&dialog, "正在核对动图…", [&](const std::atomic_bool &stop)
         {
             Database db(database);
-            focus = Ugoira::save(db, root, pid, QString(), Ugoira::read(zip), Ugoira::read(json, true), "local", &stop);
+            focus = Ugoira::save(db, root, pid, QString(), package, timeline, "local", &stop);
         });
         reload();
     });
