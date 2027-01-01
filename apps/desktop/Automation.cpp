@@ -1,6 +1,7 @@
 #include "components/Feedback.h"
 #include "components/Views.h"
 #include "DownloadForms.h"
+#include "Timing.h"
 #include "Style.h"
 
 #include <QDialog>
@@ -80,7 +81,7 @@ void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
     auto &tasks = engine.tasks;
     const auto config = decode(tasks.setting("refresh.config"));
     auto *form = new QFormLayout(&dialog);
-    QCheckBox enabled("持续更新已识别的 Pixiv 作品");
+    QCheckBox enabled("启用全库资料更新");
     enabled.setChecked(config.value("enabled").toBool());
     form->addRow(&enabled);
     QComboBox account;
@@ -98,6 +99,8 @@ void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
     accounts->addWidget(&account, 1);
     accounts->addWidget(&workers);
     form->addRow("执行账号", accounts);
+    const auto schedule = Schedule::read(config.value("schedule").toObject());
+    DownloadForms::Timing timing(form, schedule, false, true);
     QDoubleSpinBox speed;
     speed.setObjectName("refreshSpeed");
     DownloadForms::configureWorkSpeed(speed, config.value("speed").toDouble(2));
@@ -141,7 +144,12 @@ void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
         {
             notes << "等待作品或账号验证";
         }
-        if (!state.isEmpty())
+        if (state.contains("roundDue"))
+        {
+            notes << "下轮预约 " + date(state.value("roundDue").toInteger(), QTimeZone(schedule.zone))
+                + " · " + QString::fromUtf8(schedule.zone);
+        }
+        if (state.contains("round"))
         {
             notes << QString("第 %1 轮 · 已处理 %2 / %3 件 · 异常 %4 件")
                 .arg(state.value("round").toInteger()).arg(state.value("processed").toInteger())
@@ -155,7 +163,7 @@ void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
     QObject::connect(&timer, &QTimer::timeout, &dialog, update);
     timer.start(2000);
     update();
-    auto *hint = Style::label("多页只计一件，新入库作品从下一轮开始更新。只更新数据库，不重下原图。\n估算计入全局请求间隔，登录、限流、休眠和其他任务会延长耗时。", Style::Text::Note);
+    auto *hint = Style::label("定时只控制每轮启动，上一轮未完成时先续跑。多页只计一件，新作品下轮加入。\n只更新数据库。估算计入全局请求间隔，登录、限流和休眠会延长耗时。", Style::Text::Note);
     hint->setWordWrap(true);
     form->addRow(hint);
     auto *buttons = new QHBoxLayout;
@@ -171,6 +179,11 @@ void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
         next.insert("enabled", enabled.isChecked());
         next.insert("speed", speed.value());
         next.insert("uid", account.currentData().toString());
+        const auto plan = timing.value();
+        if (plan.trigger != "持续")
+        {
+            next.insert("schedule", plan.json());
+        }
         workers.apply(next);
         tasks.configureRefresh(next);
         engine.schedule();

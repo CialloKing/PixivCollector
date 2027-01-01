@@ -98,6 +98,26 @@ Appointment TimeWindow::interval(qint64 after, qint64 seconds, qint64 previous) 
     return result;
 }
 
+Schedule Schedule::read(const QJsonObject &obj)
+{
+    Schedule result;
+    result.trigger = obj.value("trigger").toString("手动");
+    result.expression = obj.value("expression").toString();
+    result.zone = obj.value("zone").toString(QString::fromUtf8(result.zone)).toUtf8();
+    result.window = TimeWindow::read(obj.value("timeWindow"));
+    return result;
+}
+
+QJsonObject Schedule::json() const
+{
+    QJsonObject result;
+    result.insert("trigger", trigger);
+    result.insert("expression", expression);
+    result.insert("zone", QString::fromUtf8(zone));
+    result.insert("timeWindow", window.json());
+    return result;
+}
+
 qint64 Schedule::next(qint64 after, qint64 anchor) const
 {
     const QTimeZone timeZone(zone);

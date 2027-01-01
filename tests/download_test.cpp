@@ -672,6 +672,27 @@ private slots:
             "AND json_extract(data,'$.description')='新简介'").next());
         QVERIFY(tasks.list().isEmpty());
         QCOMPARE(decode(tasks.setting("refresh.progress")).value("round").toInt(), 2);
+        auto config = decode(tasks.setting("refresh.config"));
+        config.insert("schedule", decode(R"({"trigger":"间隔","expression":"1","timeWindow":{"late":10}})"));
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        tasks.configureRefresh(config);
+        const auto due = decode(tasks.setting("refresh.progress")).value("roundDue").toInteger();
+        QVERIFY(due >= now + 60 && due <= QDateTime::currentSecsSinceEpoch() + 70);
+        advance(tasks);
+        const auto last = tasks.nextRefresh();
+        QCOMPARE(last.pid, "12");
+        tasks.receive(last, QJsonObject(), 403);
+        advance(tasks);
+        QVERIFY(tasks.nextRefresh().url.isEmpty());
+        config.insert("speed", 1);
+        tasks.configureRefresh(config);
+        auto progress = decode(tasks.setting("refresh.progress"));
+        QCOMPARE(progress.value("roundDue").toInteger(), due);
+        progress.insert("roundDue", now - 1);
+        progress.insert("roundNominal", now - 1);
+        tasks.save("refresh.progress", encode(progress));
+        QCOMPARE(tasks.nextRefresh().pid, "11");
+        QCOMPARE(decode(tasks.setting("refresh.progress")).value("round").toInt(), 3);
     }
 
     void workers()

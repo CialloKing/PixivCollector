@@ -179,6 +179,13 @@ private slots:
                         QVERIFY(estimate->text().contains("一轮约 1 分钟"));
                         speed->setValue(1);
                         QVERIFY(estimate->text().contains("一轮约 2 分钟"));
+                        auto *trigger = dialog->findChild<QComboBox *>("trigger");
+                        QCOMPARE(trigger->currentText(), "持续");
+                        trigger->setCurrentText("每日");
+                        auto *mode = dialog->findChild<QComboBox *>("randomMode");
+                        QVERIFY(mode->isVisible());
+                        mode->setCurrentText("当天随机");
+                        QCOMPARE(mode->currentIndex(), 2);
                         dialog->close();
                     });
                     button->click();

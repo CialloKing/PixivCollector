@@ -4,6 +4,27 @@
 
 #include <cmath>
 
+namespace
+{
+void reserveRound(QJsonObject &state, const QJsonObject &schedule, qint64 now, qint64 previous = 0)
+{
+    if (schedule.isEmpty())
+    {
+        state.remove("roundDue");
+        state.remove("roundNominal");
+        return;
+    }
+    const auto slot = Schedule::read(schedule).reserve(now, previous);
+    if (!slot.due)
+    {
+        throw std::invalid_argument("请选择持续更新或定时启动每轮更新。");
+    }
+    // 预约与自动任务同用 UTC 秒，轮内限速和网络重试仍用毫秒。
+    state.insert("roundDue", slot.due);
+    state.insert("roundNominal", slot.nominal);
+}
+}
+
 void Tasks::configureRefresh(QJsonObject config)
 {
     const auto speed = config.value("speed").toDouble(2);
@@ -24,8 +45,17 @@ void Tasks::configureRefresh(QJsonObject config)
             }
         }
     }
+    Transaction tx(db_);
+    const auto schedule = config.value("schedule").toObject();
+    if (schedule != decode(setting("refresh.config")).value("schedule").toObject())
+    {
+        auto state = decode(setting("refresh.progress"));
+        reserveRound(state, schedule, QDateTime::currentSecsSinceEpoch());
+        save("refresh.progress", encode(state));
+    }
     config.insert("generation", QUuid::createUuid().toString(QUuid::Id128));
     save("refresh.config", encode(config));
+    tx.commit();
 }
 
 qint64 Tasks::refreshInterval(double speed)
@@ -55,6 +85,17 @@ Request Tasks::nextRefresh()
     if (cursor >= end || !Query(db_, "SELECT 1 FROM refresh_work WHERE id>? AND id<=? LIMIT 1",
         cursor, end).next())
     {
+        // 只在轮次之间等待。中途改时段、暂停或重启都继续未完成的作品。
+        const auto schedule = config.value("schedule").toObject();
+        if (!schedule.isEmpty() && !state.contains("roundDue"))
+        {
+            reserveRound(state, schedule, now / 1000);
+            save("refresh.progress", encode(state));
+        }
+        if (now / 1000 < state.value("roundDue").toInteger())
+        {
+            return request;
+        }
         Query bounds(db_, "SELECT max(id),count(*) FROM refresh_work");
         bounds.next();
         end = bounds.number();
@@ -69,6 +110,11 @@ Request Tasks::nextRefresh()
         state.insert("end", end);
         state.insert("processed", 0);
         state.insert("failed", 0);
+        if (!schedule.isEmpty())
+        {
+            reserveRound(state, schedule, now / 1000, state.value("roundNominal").toInteger());
+            save("refresh.progress", encode(state));
+        }
     }
     Query row(db_, "SELECT id,external_id FROM refresh_work WHERE id>? AND id<=? ORDER BY id LIMIT 1",
         cursor, end);

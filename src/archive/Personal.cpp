@@ -153,10 +153,7 @@ QString importPersonal(Library &library, const QString &source)
         plan.folder = item["folder"].toString();
         plan.note = item["note"].toString();
         plan.monthly = item["monthly"].toInt() != 0;
-        plan.schedule.trigger = item["trigger"].toString();
-        plan.schedule.expression = item["expression"].toString();
-        plan.schedule.zone = item["zone"].toString().toUtf8();
-        plan.schedule.window = TimeWindow::read(item["timeWindow"]);
+        plan.schedule = Schedule::read(item);
         subscriptions += tasks.restoreSubscription(plan);
     }
     tx.commit();
