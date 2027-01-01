@@ -152,7 +152,12 @@ void Accounts::observe(const Session &session, qint64 work, const Observation &s
     {
         throw std::invalid_argument("来源或画师 ID 无效。");
     }
-    Transaction tx(db_);
+    // 发现作品时，来源、元数据与进度由外层事务一起提交。
+    std::optional<Transaction> tx;
+    if (sqlite3_get_autocommit(db_.handle()))
+    {
+        tx.emplace(db_);
+    }
     Query row(db_, "SELECT artist_id FROM work WHERE id=? AND site='pixiv'", work);
     if (!row.next() || (!row.text().isEmpty() && !source.artist.isEmpty() && row.text() != source.artist))
     {
@@ -179,5 +184,8 @@ void Accounts::observe(const Session &session, qint64 work, const Observation &s
         INSERT INTO work_origin VALUES(?,?,?,?,?)
         ON CONFLICT(uid,work_id,kind) DO UPDATE SET last_seen=excluded.last_seen)",
         uid, work, source.entry, now, now).next();
-    tx.commit();
+    if (tx)
+    {
+        tx->commit();
+    }
 }

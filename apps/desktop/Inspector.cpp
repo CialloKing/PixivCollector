@@ -109,7 +109,7 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     files_ = files;
     pid_ = card.pid;
     form_->setVisible(!files.isEmpty());
-    if (files.isEmpty())
+    if (!card.id)
     {
         summary_->setText("尚未选择作品");
         return;
@@ -161,6 +161,10 @@ void Inspector::display(const Card &card, const QList<Location> &files)
         field("关注画师", !origin.following ? "未知" : *origin.following ? "已关注" : "未关注");
     }
     info_ = info.join('\n');
+    if (files.isEmpty())
+    {
+        summary << "仅建档" << info_;
+    }
     summary_->setText(summary.join('\n'));
     for (const auto &file : files)
     {

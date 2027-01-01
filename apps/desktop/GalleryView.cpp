@@ -287,13 +287,13 @@ void GalleryView::paintEvent(QPaintEvent *)
         }
         else
         {
-            if (!image)
+            if (!image && card.files)
             {
                 request(file);
             }
             painter.fillRect(picture, palette().midlight());
             painter.setPen(palette().text().color());
-            painter.drawText(picture, Qt::AlignCenter, image ? "暂无预览" : "加载中…");
+            painter.drawText(picture, Qt::AlignCenter, !card.files ? "仅建档" : image ? "暂无预览" : "加载中…");
         }
         painter.restore();
         if (selection_.contains(card.id))
@@ -327,7 +327,11 @@ void GalleryView::paintEvent(QPaintEvent *)
         {
             tags << "缺页";
         }
-        if (file.status != "ok")
+        if (!card.files)
+        {
+            tags << "仅建档";
+        }
+        else if (file.status != "ok")
         {
             tags << (file.status == "offline" ? "离线" : file.status == "missing" ? "缺失" : "未核实");
         }
@@ -347,7 +351,7 @@ void GalleryView::paintEvent(QPaintEvent *)
         {
             tags << card.artist;
         }
-        if (mode_ == List)
+        if (mode_ == List && card.files)
         {
             tags << QString("%1 × %2").arg(file.size.width()).arg(file.size.height())
                  << QLocale().formattedDataSize(card.bytes) << card.tags.join("、");

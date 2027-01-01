@@ -381,11 +381,13 @@ Gallery Library::gallery(bool pendingOnly)
         SELECT f.id,f.root,f.identity,f.path,f.stamp,f.availability,f.sha256,f.width,f.height,f.bytes,f.page,
                w.id,CASE WHEN w.site='pixiv' THEN w.external_id END,g.title,g.artist,
                g.pages,g.count_files,g.pending,g.total,w.added_at,g.highest,g.present,l.data,l.revision,s.data,s.past_tags
-        FROM groups g JOIN work w ON w.id=g.work_id
+        FROM work w LEFT JOIN groups g ON w.id=g.work_id
         LEFT JOIN local_work l ON w.id=l.work_id LEFT JOIN source_info s ON w.id=s.work_id
-        JOIN files f ON f.id=(SELECT id FROM files WHERE work_id=w.id
+        LEFT JOIN files f ON f.id=(SELECT id FROM files WHERE work_id=w.id
                               ORDER BY availability!='ok',page=-1,page,id LIMIT 1)
-        ORDER BY w.added_at DESC,w.id DESC)", pendingOnly);
+        WHERE g.work_id IS NOT NULL OR (?=0 AND s.work_id IS NOT NULL
+            AND EXISTS(SELECT 1 FROM work_origin o WHERE o.work_id=w.id) AND f.id IS NULL)
+        ORDER BY w.added_at DESC,w.id DESC)", pendingOnly, pendingOnly);
     Gallery result;
     while (rows.next())
     {
@@ -403,7 +405,12 @@ Gallery Library::gallery(bool pendingOnly)
         card.bytes = rows.number(18);
         result.bytes += card.bytes;
         card.added = rows.number(19);
-        card.highest = int(rows.number(20));
+        card.highest = card.files ? int(rows.number(20)) : -1;
+        if (!card.files)
+        {
+            card.cover.status = "metadata";
+            card.cover.size = QSize(1, 1);
+        }
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
         card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();

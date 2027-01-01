@@ -141,6 +141,10 @@ public:
     ~Library();
 
     QString databasePath() const;
+    Database &database()
+    {
+        return *db_;
+    }
     Accounts &accounts()
     {
         return *accounts_;

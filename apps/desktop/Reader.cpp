@@ -38,7 +38,7 @@ void MainWindow::openReader(bool preview)
 {
     const auto works = gallery_->cards();
     int index = gallery_->currentIndex();
-    if (index < 0)
+    if (index < 0 || !works.at(index).files)
     {
         return;
     }
