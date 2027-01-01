@@ -229,6 +229,12 @@ private slots:
         manager.close();
         QTRY_VERIFY(!manager.busy());
         QCOMPARE(library.roots().first().state, "ready");
+        manager.showInspections();
+        manager.findChild<QPushButton *>("verify")->click();
+        QVERIFY(manager.busy());
+        QTRY_VERIFY(!manager.busy());
+        QVERIFY(Query(library.database(), "SELECT 1 FROM inspection WHERE state='done'").next());
+        manager.close();
         auto cards = library.gallery().cards;
         std::sort(cards.begin(), cards.end(), [](const Card &a, const Card &b)
         {

@@ -10,6 +10,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QTabWidget>
 #include <QtConcurrentRun>
 
 namespace
@@ -136,22 +137,28 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
     : QDialog(parent), library_(library)
 {
     setWindowTitle("归档管理");
-    resize(680, 490);
+    resize(800, 540);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(22, 20, 22, 20);
     layout->setSpacing(12);
+    tabs_ = new QTabWidget;
+    layout->addWidget(tabs_, 1);
+    auto *page = new QWidget;
+    auto *folders = new QVBoxLayout(page);
+    tabs_->addTab(page, "图库目录");
+    tabs_->addTab(inspectionPage(), "完整性巡检");
     auto *header = new QHBoxLayout;
     header->addWidget(Style::label("图库目录", "heading"));
     header->addStretch();
     add_ = Style::button("添加已有目录", "add", "primary");
     header->addWidget(add_);
-    layout->addLayout(header);
+    folders->addLayout(header);
     list_ = new QListWidget;
     list_->setObjectName("roots");
     list_->setSpacing(3);
     list_->setWordWrap(true);
     list_->setResizeMode(QListView::Adjust);
-    layout->addWidget(list_, 1);
+    folders->addWidget(list_, 1);
     auto *actions = new QHBoxLayout;
     scan_ = new QPushButton("增量扫描");
     scan_->setObjectName("scan");
@@ -161,11 +168,11 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
     pause_ = new QPushButton("暂停");
     actions->addWidget(scan_);
     actions->addWidget(full_);
-    actions->addWidget(pause_);
+    layout->addWidget(pause_, 0, Qt::AlignRight);
     actions->addStretch();
     actions->addWidget(default_);
     actions->addWidget(locate_);
-    layout->addLayout(actions);
+    folders->addLayout(actions);
     message_ = Style::label("扫描不改写原图。关闭此面板后可继续浏览图库。", "note");
     message_->setWordWrap(true);
     message_->setTextFormat(Qt::PlainText);
@@ -192,18 +199,23 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
         changeRoot(true);
     });
     connect(pause_, &QPushButton::clicked, this, &ArchiveDialog::pause);
+    auto *schedule = new QTimer(this);
+    connect(schedule, &QTimer::timeout, this, &ArchiveDialog::scheduledCheck);
+    schedule->start(60000);
+    QTimer::singleShot(3000, this, &ArchiveDialog::scheduledCheck);
     connect(&timer_, &QTimer::timeout, this, [this]()
     {
-        report(QString("%1 · 处理 %2 张 · 跳过 %3 张").arg(control_.pause ? "正在暂停" : "扫描中")
+        report(QString("%1 · 已处理 %2 项 · 跳过 %3 项").arg(control_.pause ? "正在暂停" : operation_)
             .arg(control_.processed.load()).arg(control_.skipped.load()));
     });
-    connect(&watcher_, &QFutureWatcher<ScanResult>::finished, this, [this]()
+    connect(&watcher_, &QFutureWatcher<QString>::finished, this, [this]()
     {
         timer_.stop();
         const auto id = active_;
         active_ = 0;
+        library_.maintenance = nullptr;
         refresh(id);
-        report(watcher_.result().message);
+        report(watcher_.result());
         emit indexChanged();
     });
 }
@@ -212,11 +224,21 @@ ArchiveDialog::~ArchiveDialog()
 {
     control_.pause = true;
     watcher_.waitForFinished();
+    if (library_.maintenance == &control_)
+    {
+        library_.maintenance = nullptr;
+    }
 }
 
 bool ArchiveDialog::busy() const
 {
-    return active_ != 0;
+    return library_.maintenance != nullptr;
+}
+
+void ArchiveDialog::externalJob(bool running)
+{
+    refresh(active_);
+    report(running ? "正在执行命令行维护任务…" : "命令行维护任务已结束，请查看结果。");
 }
 
 void ArchiveDialog::manage()
@@ -236,6 +258,7 @@ void ArchiveDialog::refresh(qint64 select)
     list_->clear();
     try
     {
+        history();
         roots_ = library_.roots();
         int current = 0;
         for (const auto &root : std::as_const(roots_))
@@ -286,7 +309,8 @@ void ArchiveDialog::updateActions()
     default_->setEnabled(selected && roots_[row].online && !roots_[row].writable);
     locate_->setEnabled(selected);
     pause_->setVisible(busy());
-    pause_->setEnabled(!control_.pause);
+    pause_->setEnabled(busy() && !library_.maintenance->pause);
+    inspectionActions_->setEnabled(!busy());
 }
 
 void ArchiveDialog::add(bool makeDefault)
@@ -347,32 +371,47 @@ void ArchiveDialog::changeRoot(bool locate)
 
 void ArchiveDialog::run(qint64 id, bool full)
 {
+    start(id, "扫描", [path = library_.databasePath(), id, full](ScanControl &control)
+    {
+        return scanRoot(path, id, full, control).message;
+    });
+}
+
+void ArchiveDialog::start(qint64 id, const QString &name, std::function<QString(ScanControl &)> job)
+{
+    if (busy())
+    {
+        report("已有维护任务，请稍后再试。");
+        return;
+    }
     active_ = id;
+    operation_ = name;
     control_.processed = 0;
     control_.skipped = 0;
     control_.pause = false;
+    library_.maintenance = &control_;
     refresh(id);
-    report("正在扫描目录…");
-    timer_.start(180);
-    watcher_.setFuture(QtConcurrent::run([this, path = library_.databasePath(), id, full]()
+    report("正在" + name + "…");
+    timer_.start(250);
+    watcher_.setFuture(QtConcurrent::run([this, job = std::move(job)]()
     {
         try
         {
-            return scanRoot(path, id, full, control_);
+            return job(control_);
         }
         catch (const std::exception &e)
         {
-            ScanResult failure;
-            failure.state = "incomplete";
-            failure.message = "扫描中断 · " + QString::fromUtf8(e.what());
-            return failure;
+            return QString("操作中断 · ") + QString::fromUtf8(e.what());
         }
     }));
 }
 
 void ArchiveDialog::pause()
 {
-    control_.pause = true;
+    if (busy())
+    {
+        library_.maintenance->pause = true;
+    }
     pause_->setEnabled(false);
 }
 

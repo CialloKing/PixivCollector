@@ -84,9 +84,9 @@ void Commands::interrupt()
 {
     interrupted_ = true;
     server_.close();
-    if (active_)
+    if (library_.maintenance)
     {
-        active_->pause = true;
+        library_.maintenance->pause = true;
     }
 }
 
@@ -165,18 +165,18 @@ QJsonObject Commands::execute(const QJsonObject &request)
     }
     if (name == "archive pause")
     {
-        if (!active_)
+        if (!library_.maintenance)
         {
-            return reply(3, "没有命令行启动的扫描或巡检。");
+            return reply(3, "没有正在执行的维护任务。");
         }
-        active_->pause = true;
+        library_.maintenance->pause = true;
         return reply(0, "已请求暂停");
     }
     if (name != "library scan" && name != "archive verify")
     {
         return reply(2, "不支持的命令。");
     }
-    if (active_)
+    if (library_.maintenance)
     {
         return reply(3, "当前已有扫描或巡检。");
     }
@@ -210,7 +210,8 @@ QJsonObject Commands::execute(const QJsonObject &request)
     {
         emit progress(QString("已处理 %1 项").arg(control.processed + control.skipped));
     });
-    active_ = &control;
+    library_.maintenance = &control;
+    emit maintenanceChanged(true);
     timer.start(1000);
     watcher.setFuture(QtConcurrent::run([&, root, request, database]()
     {
@@ -250,7 +251,8 @@ QJsonObject Commands::execute(const QJsonObject &request)
     wait.exec();
     control.pause = true;
     watcher.waitForFinished();
-    active_ = nullptr;
+    library_.maintenance = nullptr;
+    emit maintenanceChanged(false);
     return watcher.result();
 }
 

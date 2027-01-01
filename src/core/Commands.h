@@ -16,6 +16,7 @@ public:
     bool listening() const;
 
 signals:
+    void maintenanceChanged(bool running);
     void updated();
     void progress(const QString &text);
 
@@ -25,6 +26,5 @@ private:
     Library &library_;
     Engine &engine_;
     QLocalServer server_;
-    ScanControl *active_ = nullptr;
     bool interrupted_ = false;
 };

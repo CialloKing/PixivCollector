@@ -61,6 +61,7 @@ add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp
     apps/desktop/Animations.cpp
     apps/desktop/ArchiveDialog.cpp
+    apps/desktop/Inspections.cpp
     apps/desktop/Automation.cpp
     apps/desktop/Availability.cpp
     apps/desktop/Backups.cpp

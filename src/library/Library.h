@@ -142,6 +142,8 @@ qint64 assignWork(Database &db, const QString &pid, int page, qint64 localId = 0
 void saveSource(Database &db, qint64 work, const QString &pid, const QJsonObject &source);
 void carryLocalMarks(Database &db, qint64 file, qint64 work);
 
+struct ScanControl;
+
 class Library
 {
 public:
@@ -159,6 +161,8 @@ public:
     }
     QString thumbnailPath() const;
     QString backupWarning;
+    // 仅由持锁实例的事件线程登记，桌面与命令行共用一个可暂停的维护任务。
+    ScanControl *maintenance = nullptr;
     const Settings *settings() const
     {
         return settings_;

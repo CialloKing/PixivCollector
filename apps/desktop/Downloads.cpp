@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "ArchiveDialog.h"
 #include "DownloadForms.h"
 #include "GalleryView.h"
 #include "PixivClient.h"
@@ -526,6 +527,7 @@ void MainWindow::setupDownloads()
 {
     auto *engine = new Engine(library_, this);
     auto *commands = new Commands(library_, *engine, this);
+    connect(commands, &Commands::maintenanceChanged, archive_, &ArchiveDialog::externalJob);
     connect(commands, &Commands::updated, engine, &Engine::changed);
     connect(commands, &Commands::progress, progress_, &QLabel::setText);
     if (!commands->listening())

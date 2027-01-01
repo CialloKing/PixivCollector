@@ -6,6 +6,13 @@
 #include <QDialog>
 #include <QFutureWatcher>
 #include <QTimer>
+#include <functional>
+
+class QComboBox;
+class QTreeWidget;
+class QSpinBox;
+class QTabWidget;
+struct Inspection;
 
 class QLabel;
 class QListWidget;
@@ -19,6 +26,8 @@ public:
     ArchiveDialog(Library &library, QWidget *parent);
     ~ArchiveDialog() override;
     void manage();
+    void externalJob(bool running);
+    void showInspections();
     void add(bool makeDefault);
     void pause();
     bool busy() const;
@@ -31,6 +40,12 @@ private:
     void refresh(qint64 select = 0);
     void updateActions();
     void run(qint64 id, bool full);
+    void start(qint64 id, const QString &name, std::function<QString(ScanControl &)> job);
+    void inspect(Inspection options);
+    void history();
+    void showFindings();
+    QWidget *inspectionPage();
+    void scheduledCheck();
     void report(const QString &message);
     void changeRoot(bool locate);
 
@@ -45,7 +60,13 @@ private:
     QPushButton *locate_;
     QPushButton *pause_;
     QTimer timer_;
-    QFutureWatcher<ScanResult> watcher_;
+    QFutureWatcher<QString> watcher_;
+    QTabWidget *tabs_;
+    QComboBox *runs_;
+    QTreeWidget *issues_;
+    QSpinBox *rate_;
+    QWidget *inspectionActions_;
+    QString operation_;
     ScanControl control_;
     qint64 active_ = 0;
 };
