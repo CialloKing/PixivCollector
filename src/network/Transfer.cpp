@@ -171,15 +171,27 @@ Result attempt(const QUrl &url, const QString &path, const QNetworkProxy &proxy,
             checkpoint(strong(tag) ? tag : QByteArray());
         }
         const auto rate = budget.bytesPerSecond.load();
-        available = rate ? qMin(double(rate), available + rate * elapsed.restart() / 1000.0) : 128 * 1024;
-        if (reply->bytesAvailable() && available >= 1)
+        // readyRead 可能在同一毫秒内触发多次。不限速期间不积攒额度，方便随时启用上限。
+        const auto seconds = elapsed.nsecsElapsed() / 1.0e9;
+        elapsed.restart();
+        available = rate ? qMin(double(rate), available + rate * seconds) : 0;
+        auto remaining = rate ? qMin(reply->bytesAvailable(), qint64(available)) : reply->bytesAvailable();
+        while (remaining > 0)
         {
-            const auto bytes = reply->read(qMin<qint64>(128 * 1024, qint64(available)));
+            const auto bytes = reply->read(qMin<qint64>(128 * 1024, remaining));
+            if (bytes.isEmpty())
+            {
+                break;
+            }
             if (file.write(bytes) != bytes.size())
             {
                 return error(Result::Storage, "空间不足或写入失败", 30);
             }
-            available -= bytes.size();
+            remaining -= bytes.size();
+            if (rate)
+            {
+                available -= bytes.size();
+            }
             budget.bytes += bytes.size();
             last.restart();
         }
@@ -201,7 +213,7 @@ Result attempt(const QUrl &url, const QString &path, const QNetworkProxy &proxy,
         }
         return Result();
     };
-    QObject::connect(&timer, &QTimer::timeout, &loop, [&]()
+    const auto drain = [&]()
     {
         try
         {
@@ -216,7 +228,11 @@ Result attempt(const QUrl &url, const QString &path, const QNetworkProxy &proxy,
             reply->abort();
             loop.quit();
         }
-    });
+    };
+    // 数据到达即可写盘，定时器只负责补充限速额度以及检查停止和超时。
+    QObject::connect(reply, &QNetworkReply::readyRead, &loop, drain, Qt::QueuedConnection);
+    QObject::connect(reply, &QNetworkReply::finished, &loop, drain, Qt::QueuedConnection);
+    QObject::connect(&timer, &QTimer::timeout, &loop, drain);
     timer.start(10);
     loop.exec();
     return result;

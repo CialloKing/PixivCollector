@@ -162,7 +162,7 @@ void Engine::report(const Run &run)
 
 void Engine::balance()
 {
-    const auto global = qint64(tasks.networkValue("rate", 512)) * 1024;
+    const auto global = qint64(tasks.networkValue("rate", 0)) * 1024;
     QHash<qint64, int> count;
     for (const auto &job : std::as_const(jobs_))
     {
@@ -250,6 +250,7 @@ void Engine::dispatch()
     {
         refreshLibrary();
     }
+    balance();
     if (runs.isEmpty() || tasks.limited())
     {
         return;
@@ -308,7 +309,6 @@ void Engine::dispatch()
     {
         refreshLibrary();
     }
-    balance();
 }
 
 bool Engine::start(const Run &run)

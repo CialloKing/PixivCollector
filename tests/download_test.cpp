@@ -257,6 +257,23 @@ private slots:
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), "abcdef");
         }
+        Network::Budget budget;
+        for (const int rate : {0, 1024 * 1024})
+        {
+            const QByteArray body(rate ? 256 * 1024 : 4 * 1024 * 1024, 'x');
+            responses << "200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body;
+            budget.bytesPerSecond = rate;
+            QFile file(dir.filePath("speed.part"));
+            QElapsedTimer clock;
+            clock.start();
+            const auto result = Network::fetch(url, file.fileName(), QNetworkProxy::NoProxy, budget, {}, [](const QByteArray &)
+            {
+            });
+            QCOMPARE(result.state, Network::Result::Success);
+            QVERIFY(!rate || clock.elapsed() >= 240);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), body);
+        }
     }
 
     void publicBookmarks()
@@ -299,9 +316,13 @@ private slots:
         QVERIFY(Query(library.database(), "SELECT 1 FROM account_work WHERE uid='42' AND bookmarked IS NULL").next());
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' AND pid='11'").next());
         Engine engine(library);
-        engine.transfer = [](const QUrl &, const QString &path, const QNetworkProxy &, Network::Budget &,
+        engine.transfer = [](const QUrl &, const QString &path, const QNetworkProxy &, Network::Budget &budget,
             const QByteArray &, const std::function<void(const QByteArray &)> &)
         {
+            if (budget.bytesPerSecond != 0)
+            {
+                throw std::runtime_error("默认传输应不限速");
+            }
             QImage image(8, 6, QImage::Format_RGB32);
             image.fill(Qt::blue);
             image.save(path, "PNG");

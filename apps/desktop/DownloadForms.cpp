@@ -275,11 +275,14 @@ void network(QWidget *parent, Engine &engine, const Run &run)
     auto &tasks = engine.tasks;
     auto *parallel = number("并行任务", tasks.networkValue("parallelTasks", 2), 1, 8);
     auto *files = number("并行原图", tasks.networkValue("parallelFiles", 1), 1, 12);
-    auto *global = number("总限速（KiB/s，0 不限）", tasks.networkValue("rate", 512), 0, 1000000);
+    auto *global = number("总带宽上限（KiB/s）", tasks.networkValue("rate", 0), 0, 1000000);
+    global->setObjectName("downloadBandwidth");
+    global->setSpecialValueText("不限速");
     auto *interval = number("资料请求间隔（秒）", tasks.networkValue("requestInterval", 3), 1, 3600);
     auto *fileInterval = number("原图启动间隔（秒）", tasks.networkValue("fileInterval", 5), 1, 3600);
-    form->addRow(Style::label("所有账号共用间隔和总限速。收到站点限流时统一等待。", Style::Text::Note));
-    auto *rate = number("所选任务限速（KiB/s）", run.rate, 0, 1000000);
+    form->addRow(Style::label("所有账号共用间隔和总带宽。带宽填 0 取消上限。收到站点限流时统一等待。", Style::Text::Note));
+    auto *rate = number("所选任务带宽上限（KiB/s）", run.rate, 0, 1000000);
+    rate->setSpecialValueText("跟随全局");
     auto *priority = number("所选优先级（0 低，2 高）", run.priority, 0, 2);
     rate->setEnabled(run.id != 0);
     priority->setEnabled(run.id != 0);
