@@ -15,7 +15,7 @@ E:\Pixiv\
   画师A (UID123456)\
     123456789_p0.png
     123456789_p1.jpg
-    123456789.json
+    123456789-meta.json
 ```
 
 | 模板变量 | 含义 |
@@ -67,38 +67,55 @@ v0.8.0 允许 1～10000 帧，每帧 1～60000 毫秒，帧名只含英文字母
 
 ## 每作品一份 JSON
 
-新归档默认开启，可按任务关闭。已有目录须另选导出才写入。使用 UTF-8、结构版本和相对路径，跨根目录使用稳定的根目录标识。在同目录写临时 JSON，解析验证后替换，避免中断损坏上一份档案。示例中的编号、根标识和摘要均为演示值。
+新归档默认开启，可按任务关闭。已有目录须另选导出才写入。作品档案使用 UTF-8，按 PixivBatchDownloader 的 `SaveWorkMeta.ts` 和 `StoreType.d.ts` 写入一个 Result 对象。另附 `schemaVersion`、`site`、`sourceUrl`、`pages` 和可选的 `media`，保留本地重建依据。写入时核对已有文件摘要，不覆盖未登记或用户已改动的同名文件。以前的 PixivCollector 作品 JSON 仍能读取，数据库格式限制不变。
+
+| 入口 | 文件及处理方式 |
+|---|---|
+| 添加目录、重建 | 读取同目录单件元数据及抓取结果数组，每份最多 8 MiB。优先使用带文件路径、摘要的档案。没有摘要时按 PID、文件名和命名规则关联，不能凭扩展元数据登记已验证原图。自定义的单独元数据目录需先把 JSON 复制到对应图片目录。 |
+| 新建作品任务 | 单个对象代表整件作品，数组按 `idNum` 和 `index` 合并去重。只用编号和页号创建任务，不直接访问清单内的 URL。文件最大 64 MiB。 |
+| 整理 → 导出 PixivBatchDownloader 抓取结果 | 生成扩展 `ImportResult.ts` 接受的数组。每件从第 0 页开始，使用作品页数展开，使用公开的 Pixiv 图片地址，不含本地路径、个人标记、账号收藏和私有标签。 |
+| 整理 → 导出 JSON 清单 | 每个文件一份 `图片名.扩展名.json`，有 PID 和页号的图像使用对应页的 Result 字段，另附本地路径、摘要与个人标记。 |
+| Ugoira 动图 → 导入原包 | 支持 ZIP 和 `.ugoira` 内的 `animation.json`，以及作品元数据的 `ugoiraInfo.frames`。验证帧表、ZIP 成员和作品编号。 |
+
+插画与漫画的 `type` 分别为 0 和 1，作品级元数据的 `id` 固定为 `PID_p0`。动图为 2，`id` 使用纯数字字符串，`original` 指向 ZIP。作品编号 `idNum` 使用 JavaScript 安全整数，画师编号 `userId` 使用字符串。下例省略部分字段，编号、路径及摘要为演示值。
 
 ```json
 {
   "schemaVersion": 1,
   "site": "pixiv",
-  "id": "123456789",
-  "type": "illustration",
+  "idNum": 123456789,
+  "id": "123456789_p0",
+  "index": 0,
+  "type": 0,
   "title": "示例插画",
-  "artist": {"id": "123456", "name": "画师A"},
+  "userId": "123456",
+  "user": "画师A",
+  "original": "https://i.pximg.net/img-original/img/2026/04/01/17/30/00/123456789_p0.png",
+  "ext": "png",
+  "fullWidth": 3840,
+  "fullHeight": 2160,
   "sourceUrl": "https://www.pixiv.net/artworks/123456789",
-  "publishedAt": "2026-04-01T08:30:00Z",
+  "date": "2026-04-01T08:30:00Z",
   "tags": ["风景"],
-  "ai": "unknown",
+  "aiType": 0,
   "pageCount": 1,
   "pages": [
     {
       "index": 0,
       "versions": [
         {
-          "id": "v1",
+          "version": "/img-original/img/2026/04/01/17/30/00/123456789_p0.png",
+          "current": true,
           "origin": "pixiv",
           "role": "original",
-          "rootId": "library-1",
+          "rootId": "1",
           "relativePath": "画师A (UID123456)/123456789_p0.png",
           "width": 3840,
           "height": 2160,
           "bytes": 6291456,
           "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         }
-      ],
-      "currentOriginal": "v1"
+      ]
     }
   ]
 }
