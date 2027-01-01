@@ -7,8 +7,14 @@
 // 每个发现任务独占一个短期网页控件。空闲、退出账号或切换会话代次即释放。
 class PixivClient final : public QObject
 {
+    Q_OBJECT
 public:
     PixivClient(Engine &engine, Accounts &accounts, QWidget *parent);
+    void inspect(const QString &uid, const QString &pid);
+    void stopInspection();
+
+signals:
+    void inspected(const Request &request, const QJsonObject &data, int status);
 
 private:
     void send(const Request &request);

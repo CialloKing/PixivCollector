@@ -1,5 +1,6 @@
 #include "PixivClient.h"
 #include "accounts/Profiles.h"
+#include "providers/Pixiv.h"
 
 PixivClient::PixivClient(Engine &engine, Accounts &accounts, QWidget *parent)
     : QObject(parent), engine_(engine), accounts_(accounts), host_(parent)
@@ -41,16 +42,51 @@ void PixivClient::finish(qint64 id, const QJsonObject &data, int status, int del
         channel.view->deleteLater();
         channels_.remove(id);
     }
-    if (pending)
+    if (pending && !id)
+    {
+        if (status == 429)
+        {
+            engine_.tasks.throttle(delay > 0 ? delay : 60);
+        }
+        emit inspected(request, data, accounts_.active(request.session) ? status : 401);
+    }
+    else if (pending)
     {
         engine_.receive(request, data, status, delay);
+    }
+}
+
+void PixivClient::inspect(const QString &uid, const QString &pid)
+{
+    // 运行编号从 1 开始。检查窗口借用独立的零号通道，不创建下载任务。
+    Request request;
+    request.session = accounts_.session(uid);
+    request.pid = pid;
+    QJsonObject options;
+    options.insert("query", pid);
+    request.url = Pixiv::request("作品", uid, options, 0);
+    if (!accounts_.active(request.session) || engine_.tasks.limited())
+    {
+        emit inspected(request, QJsonObject(), accounts_.active(request.session) ? 429 : 401);
+        return;
+    }
+    send(request);
+}
+
+void PixivClient::stopInspection()
+{
+    if (channels_.contains(0))
+    {
+        channels_[0].pending = false;
+        finish(0, QJsonObject(), 408);
     }
 }
 
 void PixivClient::send(const Request &request)
 {
     const auto id = request.run.id;
-    if (channels_.contains(id) && channels_[id].request.session.generation != request.session.generation)
+    if (channels_.contains(id) && (channels_[id].request.session.generation != request.session.generation
+        || channels_[id].request.session.uid != request.session.uid))
     {
         finish(id, QJsonObject(), 401);
     }

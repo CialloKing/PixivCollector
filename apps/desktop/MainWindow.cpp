@@ -72,7 +72,7 @@ QWidget *navigation()
     enabled("自动任务", "auto");
     rows->addWidget(label("整理与维护", "group"));
     enabled("重复图片", "copies");
-    item("失效作品", "alert");
+    enabled("失效作品", "alert");
     auto *manage = button("归档管理", "archive", "nav");
     manage->setObjectName("archive");
     rows->addWidget(manage);

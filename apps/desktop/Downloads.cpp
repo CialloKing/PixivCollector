@@ -2,6 +2,7 @@
 #include "DownloadForms.h"
 #include "GalleryView.h"
 #include "PixivClient.h"
+#include "Review.h"
 #include "Style.h"
 #include "providers/Pixiv.h"
 
@@ -523,7 +524,12 @@ private:
 void MainWindow::setupDownloads()
 {
     auto *engine = new Engine(library_, this);
-    new PixivClient(*engine, library_.accounts(), this);
+    auto *client = new PixivClient(*engine, library_.accounts(), this);
+    connect(findChild<QPushButton *>("alert"), &QPushButton::clicked, this, [this, client]()
+    {
+        Review::availability(this, library_, *client, gallery_->selected());
+        refreshGallery(gallery_->selected());
+    });
     const QStringList plans =
     {
         "follow", "auto"
