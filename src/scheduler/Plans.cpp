@@ -84,6 +84,11 @@ qint64 Tasks::addPlan(Plan plan, qint64 now)
     if (run.id)
     {
         Query(db_, "INSERT INTO plan_run VALUES(?,?,'原任务')", run.id, id).next();
+        if (run.phase == "done" || run.phase == "preview" || run.phase == "queue")
+        {
+            run.plan = id;
+            reconcile(run);
+        }
     }
     else
     {
@@ -243,14 +248,16 @@ void Tasks::reconcile(const Run &run)
     {
         Query(db_, R"(
             INSERT INTO plan_item(plan,pid,last_run) SELECT ?,uid,run FROM task_artist WHERE run=?
-            ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0)", run.plan, run.id).next();
+            ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0
+            WHERE last_run<=excluded.last_run)", run.plan, run.id).next();
     }
     else
     {
         Query(db_, R"(
             INSERT INTO plan_item(plan,pid,last_run)
             SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','excluded')
-            ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0)", run.plan, run.id).next();
+            ON CONFLICT(plan,pid) DO UPDATE SET last_run=excluded.last_run,missing=0
+            WHERE last_run<=excluded.last_run)", run.plan, run.id).next();
     }
     if (run.complete != 1 || Query(db_, "SELECT 1 FROM discovery WHERE run=? AND state='failed'", run.id).next())
     {

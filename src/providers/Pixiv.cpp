@@ -129,12 +129,6 @@ Batch list(const QString &entry, const QJsonObject &options, const QJsonObject &
         });
         result.next = data.value("nextOffset").toInt();
         result.complete = result.next == 0;
-        if (result.complete && data.value("total").toInt() > options.value("seen").toInt() + result.ids.size())
-        {
-            result.complete = false;
-            result.warning = "画师清单少于声明数量";
-            return result;
-        }
         if (!result.complete && result.next <= cursor)
         {
             result.warning = "画师列表位置未推进";

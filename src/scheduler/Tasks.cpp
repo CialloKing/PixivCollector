@@ -83,12 +83,17 @@ QList<Run> Tasks::list(bool activeOnly)
             Query stats(db_, R"(
                 SELECT count(*),sum(state='stored'),sum(state='reused'),sum(state='skipped'),
                        sum(state IN ('failed','repair'))+(SELECT count(*) FROM discovery WHERE run=? AND state='failed'),
-                       (SELECT count(*) FROM discovery WHERE run=?) FROM task_page WHERE run=?)",
-                run.id, run.id, run.id);
+                       (SELECT count(*) FROM discovery WHERE run=?),
+                       (SELECT count(*) FROM reevaluation WHERE origin=? AND state='waiting')
+                FROM task_page WHERE run=?)", run.id, run.id, run.id, run.id);
             stats.next();
             run.stats = QString("发现 %1 件 · %2 页 · 新增 %3 · 复用 %4 · 排除 %5 · 异常 %6")
                 .arg(stats.number(5)).arg(stats.number()).arg(stats.number(1)).arg(stats.number(2))
                 .arg(stats.number(3)).arg(stats.number(4));
+            if (stats.number(6))
+            {
+                run.stats += QString(" · 待重评 %1").arg(stats.number(6));
+            }
         }
         result << run;
     }
@@ -213,10 +218,11 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
     for (const auto &pid : std::as_const(batch.ids))
     {
         // 列表总是从头核对稳定 ID，旧作品今天被收藏也能进入队列。重查最近一批以捕捉增页和修订。
-        const bool known = run.kind == "增量" && seen >= 24 && run.entry != "排行" && Query(db_, R"(
-            SELECT 1 FROM plan_item i WHERE plan=? AND pid=? AND missing=0 AND NOT EXISTS(
+        const bool known = run.kind == "增量" && run.entry != "排行" && Query(db_, R"(
+            SELECT 1 FROM plan_item i JOIN discovery d ON i.last_run=d.run AND i.pid=d.pid
+            WHERE i.plan=? AND i.pid=? AND i.missing=0 AND (? >= 24 OR d.state='excluded') AND NOT EXISTS(
                 SELECT 1 FROM task_page p WHERE p.run=i.last_run AND p.pid=i.pid AND state IN ('failed','repair','queued'))
-            )", run.plan, pid).next();
+            )", run.plan, pid, seen).next();
         const bool beyond = options.value("initial").toBool() && options.value("history") == "最新 N 件"
             && seen >= options.value("latest").toInt();
         Query(db_, "INSERT OR IGNORE INTO discovery(run,pid,position,state,message) VALUES(?,?,?,?,?)",
@@ -233,6 +239,17 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
     {
         Query(db_, "INSERT OR IGNORE INTO task_artist VALUES(?,?,?)", run.id, it.key(), it.value()).next();
         Query(db_, "INSERT OR REPLACE INTO account_artist VALUES(?,?,1)", run.uid, it.key()).next();
+    }
+    if (run.plan && batch.complete && !limit && (run.entry == "收藏" || run.entry == "关注" || run.entry == "画师"))
+    {
+        const auto total = data.value("body").toObject().value("total").toInt(-1);
+        Query artists(db_, "SELECT count(*) FROM task_artist WHERE run=?", run.id);
+        artists.next();
+        if (total >= 0 && total != (run.entry == "关注" ? artists.number() : seen))
+        {
+            batch.complete = false;
+            batch.warning = "去重后清单与声明数量不符";
+        }
     }
     Query(db_, "UPDATE task_run SET cursor=?,complete=?,message=? WHERE id=?",
         batch.next, batch.complete ? 1 : batch.warning.isEmpty() ? 0 : -1, batch.warning, run.id).next();
@@ -423,6 +440,10 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
             Query(db_, "UPDATE discovery SET detail=?,state=?,message=? WHERE run=? AND pid=?",
                 encode(work), QString(outside ? "excluded" : "pending"), QString(outside ? "不在所选历史范围内" : ""),
                 run.id, request.pid).next();
+            if (outside && run.options.contains("reviewOrigin"))
+            {
+                Query(db_, "UPDATE reevaluation SET state='stopped',active=NULL WHERE active=?", run.id).next();
+            }
             if (!outside && catalog)
             {
                 auto item = request;
