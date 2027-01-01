@@ -127,6 +127,13 @@ private slots:
         library.accounts().verify(library.accounts().begin(), "42", "甲");
         Tasks tasks(library);
         auto options = decode(R"({"input":{"11":[]},"mode":"直接下载","pattern":"{pid}.{ext}"})");
+        const bool convert = embed && !QStandardPaths::findExecutable("ffmpeg.exe").isEmpty();
+        const auto gif = dir.filePath("原件/11.gif");
+        if (convert)
+        {
+            options.insert("ugoiraFormats", QJsonArray::fromStringList(QStringList() << "gif" << "webp" << "mp4"));
+            storeBytes(gif, "keep");
+        }
         if (!embed)
         {
             options.insert("embedTimeline", false);
@@ -159,6 +166,20 @@ private slots:
         };
         const auto result = archive(job, transfer);
         QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
+        if (convert)
+        {
+            QVERIFY(result.message.contains("GIF"));
+            QCOMPARE(Ugoira::read(gif), "keep");
+            QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='failed'").next());
+            QVERIFY(QFileInfo(dir.filePath("原件/11.webp")).size() > 0);
+            QVERIFY(QFileInfo(dir.filePath("原件/11.mp4")).size() > 0);
+            QVERIFY(QFile::remove(gif));
+            library.database().script("UPDATE task_page SET state='queued'");
+            const auto retry = archive(job, transfer);
+            QVERIFY2(retry.state == Network::Result::Success && retry.message.isEmpty(), qPrintable(retry.message));
+            QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='reused'").next());
+            QCOMPARE(QImageReader(gif).imageCount(), 3);
+        }
         const auto card = library.gallery().cards.first();
         QVERIFY(card.animated && !card.incomplete() && card.cover.available());
         const auto asset = versions(library.database()).first();
@@ -192,6 +213,8 @@ private slots:
         QCOMPARE(data.value("type").toInt(), 2);
         QCOMPARE(data.value("ugoiraInfo").toObject().value("frames").toArray(), QJsonDocument::fromJson(timeline).array());
         ScanControl control;
+        QCOMPARE(scanRoot(library.databasePath(), asset.root, true, control).failures, 0);
+        QVERIFY(!Query(library.database(), "SELECT 1 FROM file_location").next());
         const auto rebuilt = dir.filePath("rebuilt.db");
         rebuildLibrary(rebuilt, QStringList() << dir.filePath("原件"), control);
         Library restored(rebuilt);
@@ -200,7 +223,7 @@ private slots:
         QCOMPARE(Ugoira::load(recovered.first()).duration, 400);
         library.database().script("UPDATE task_page SET state='queued'");
         QCOMPARE(archive(job, transfer).state, Network::Result::Success);
-        QCOMPARE(versions(library.database()).size(), 1);
+        QCOMPARE(versions(library.database()).size(), convert ? 4 : 1);
         QVERIFY(QFile::remove(Ugoira::table(asset).path()));
         QVERIFY(library.gallery().cards.first().incomplete());
     }

@@ -4,6 +4,7 @@
 #include "download/Input.h"
 #include "library/Content.h"
 #include "image/Tile.h"
+#include "image/Convert.h"
 #include "providers/Pixiv.h"
 
 #include <QDir>
@@ -345,6 +346,26 @@ Result process(const Job &job, Transfer transfer, Database &db)
     }
     QString state = reuse ? "reused" : "stored";
     const auto &options = job.run.options;
+    QString conversionError;
+    if (animated && !options.value("ugoiraFormats").toArray().isEmpty())
+    {
+        // 编码可能耗时几分钟，原包已提交，不能占用其他作品的归档锁。
+        lock.unlock();
+        try
+        {
+            Ugoira::convertDownload(db, work, root, relative, options.value("ugoiraFormats"), job.budget->stop, job.scratch);
+        }
+        catch (const std::exception &e)
+        {
+            if (job.budget->stop)
+            {
+                result.state = Result::Stopped;
+                return result;
+            }
+            conversionError = QString::fromUtf8(e.what());
+        }
+        lock.relock();
+    }
     const bool json = options.value("sidecar").toBool(true);
     const bool txt = options.value("description").toBool();
     QString stem;
@@ -396,6 +417,12 @@ Result process(const Job &job, Transfer transfer, Database &db)
             state = "failed";
             result.message += "简介写入失败 · " + QString::fromUtf8(e.what());
         }
+    }
+    if (!conversionError.isEmpty())
+    {
+        state = "failed";
+        result.message = "动图 ZIP 已保存，转换失败 · " + conversionError
+            + (result.message.isEmpty() ? QString() : " · " + result.message);
     }
     Query(db, "UPDATE task_page SET state=?,message=? WHERE id=?", state, result.message, job.id).next();
     return result;

@@ -116,7 +116,7 @@ void writeManifest(Database &db, const Root &root, qint64 work, const QString &t
         {
             details.insert("timeline", Ugoira::table(item).relative);
         }
-        details.insert("relativePath", item.parent ? QFileInfo(item.file.relative).fileName() : item.file.relative);
+        details.insert("relativePath", item.root ? item.file.relative : QFileInfo(item.file.relative).fileName());
         assets.append(details);
     }
     if (!assets.isEmpty())

@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include "download/Input.h"
+#include "image/Convert.h"
 
 #include <QDir>
 #include <QFile>
@@ -183,6 +184,8 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
     options.insert("priority", 2);
     options.insert("sidecar", true);
     options.insert("description", false);
+    options.insert("embedTimeline", true);
+    options.insert("ugoiraFormats", QJsonArray());
     options.insert("pattern", defaultPattern);
     options.insert("mode", "预览");
     QJsonObject from;
@@ -190,7 +193,8 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
     {
         static const QStringList keys =
         {
-            "rate", "priority", "mode", "pattern", "sidecar", "description", "filter", "reviewDays"
+            "rate", "priority", "mode", "pattern", "sidecar", "description", "filter", "reviewDays",
+            "embedTimeline", "ugoiraFormats"
         };
         QJsonObject allowed;
         for (auto it = layer.begin(); it != layer.end(); ++it)
@@ -214,11 +218,13 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
     };
     if (!modes.contains(options.value("mode").toString()) || !options.value("sidecar").isBool()
         || !options.value("description").isBool() || !options.value("pattern").isString()
+        || !options.value("embedTimeline").isBool()
         || options.value("rate").toInt(-1) < 0 || options.value("priority").toInt(-1) < 0
         || (options.contains("filter") && !options.value("filter").isObject()))
     {
         throw std::invalid_argument("下载配置类型或范围错误。");
     }
+    Ugoira::selectedFormats(options.value("ugoiraFormats"));
     options.insert("optionSources", from);
     return options;
 }

@@ -393,6 +393,13 @@ bool Engine::start(const Run &run)
         }
         job.run = run;
         job.database = library_.databasePath();
+        if (const auto *settings = library_.settings())
+        {
+            if (!settings->values().value("cache").toObject().value("temporary").toString().trimmed().isEmpty())
+            {
+                job.scratch = settings->path("cache", "temporary", QString());
+            }
+        }
         job.global = globalProxy;
         job.source = pixivProxy;
         sessions_.insert(job.id, session);

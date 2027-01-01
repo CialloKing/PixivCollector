@@ -65,18 +65,8 @@ void webp(const Animation &animation, const QString &dest, const std::atomic_boo
     }
 }
 
-QStringList encode(const Animation &animation, const QDir &temp, const QString &format, const std::atomic_bool &stop,
-    const QString &staged)
+bool prepare(const Animation &animation, const QDir &temp, const std::atomic_bool &stop)
 {
-    auto exe = QDir(QCoreApplication::applicationDirPath()).filePath("ffmpeg.exe");
-    if (!QFileInfo::exists(exe))
-    {
-        exe = QStandardPaths::findExecutable("ffmpeg.exe");
-    }
-    if (exe.isEmpty())
-    {
-        throw std::runtime_error("找不到 ffmpeg.exe，请检查程序目录或 PATH。");
-    }
     // 仅向 FFmpeg 提供程序生成的相对路径和已解码的 PNG，避免信任包内路径或指令。
     QFile list(temp.filePath("frames.txt"));
     if (!list.open(QIODevice::WriteOnly | QIODevice::NewOnly))
@@ -101,7 +91,46 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
     {
         throw std::runtime_error("无法写入转换清单。");
     }
-    list.close();
+    return alpha;
+}
+
+struct Conversion
+{
+    Database &db;
+    const Media &asset;
+    const std::atomic_bool &stop;
+    const QString &scratch;
+    Animation animation;
+    std::unique_ptr<QTemporaryDir> frames;
+    bool alpha = false;
+
+    QStringList encode(const QString &format, const QString &staged, const QString &directory);
+    void write(const QStringList &paths, const QString &format, const Root &root = Root());
+};
+
+QStringList Conversion::encode(const QString &format, const QString &staged, const QString &directory)
+{
+    auto exe = QDir(QCoreApplication::applicationDirPath()).filePath("ffmpeg.exe");
+    if (!QFileInfo::exists(exe))
+    {
+        exe = QStandardPaths::findExecutable("ffmpeg.exe");
+    }
+    if (exe.isEmpty())
+    {
+        throw std::runtime_error("找不到 ffmpeg.exe，请检查程序目录或 PATH。");
+    }
+    // 同时生成多种格式只暂存一次 PNG，最终成品仍各自在目标卷提交。
+    if (!frames)
+    {
+        const QDir base(scratch.isEmpty() ? directory : scratch);
+        auto temp = std::make_unique<QTemporaryDir>(base.filePath(".pixivcollector-export-XXXXXX"));
+        if (!temp->isValid())
+        {
+            throw std::runtime_error("无法创建临时帧目录。");
+        }
+        alpha = prepare(animation, QDir(temp->path()), stop);
+        frames = std::move(temp);
+    }
     QStringList args;
     args << "-nostdin" << "-v" << "error" << "-n" << "-f" << "concat" << "-safe" << "0"
         << "-i" << "frames.txt" << "-fps_mode" << "passthrough" << "-enc_time_base" << "1/1000";
@@ -136,7 +165,7 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
     }
     args << staged;
     QProcess process;
-    process.setWorkingDirectory(temp.absolutePath());
+    process.setWorkingDirectory(frames->path());
     process.start(exe, args);
     if (!process.waitForStarted())
     {
@@ -160,9 +189,34 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
 }
 }
 
+QStringList conversionFormats()
+{
+    return QStringList() << "webp" << "gif" << "apng" << "webm" << "mp4";
+}
+
 QStringList formats()
 {
-    return QStringList() << "webp" << "gif" << "apng" << "webm" << "mp4" << "zip";
+    return conversionFormats() << "zip";
+}
+
+QStringList selectedFormats(const QJsonValue &value)
+{
+    if (!value.isUndefined() && !value.isArray())
+    {
+        throw std::invalid_argument("动图转换格式应为数组。");
+    }
+    const auto allowed = conversionFormats();
+    QStringList result;
+    for (const auto &item : value.toArray())
+    {
+        const auto format = item.toString();
+        if (!allowed.contains(format) || result.contains(format))
+        {
+            throw std::invalid_argument("动图转换格式无效或重复。");
+        }
+        result << format;
+    }
+    return result;
 }
 
 QStringList targets(const Media &asset, const QString &directory, const QString &format)
@@ -181,11 +235,10 @@ QStringList targets(const Media &asset, const QString &directory, const QString 
     return files;
 }
 
-void convert(Database &db, const Media &asset, const QString &directory, const QString &format,
-    const std::atomic_bool &stop, const QString &scratch)
+void Conversion::write(const QStringList &paths, const QString &format, const Root &root)
 {
     check(stop);
-    const auto paths = targets(asset, directory, format);
+    const auto directory = QFileInfo(paths.first()).absolutePath();
     const auto identity = directoryIdentity(directory);
     if (identity.isEmpty() || std::any_of(paths.cbegin(), paths.cend(), [](const QString &path)
         {
@@ -194,7 +247,10 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
     {
         throw std::runtime_error("目标冲突或目录离线。");
     }
-    const auto animation = load(asset, &stop);
+    if (animation.frames.isEmpty())
+    {
+        animation = load(asset, &stop);
+    }
     QTemporaryDir temp(QDir(directory).filePath(".pixivcollector-export-XXXXXX"));
     if (!temp.isValid())
     {
@@ -226,13 +282,7 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
     }
     else
     {
-        // 帧序列可放在其他卷，最终文件仍在目标卷内原子提交。
-        QTemporaryDir frames(QDir(scratch.isEmpty() ? temp.path() : scratch).filePath(".pixivcollector-export-XXXXXX"));
-        if (!frames.isValid())
-        {
-            throw std::runtime_error("无法创建临时帧目录。");
-        }
-        const auto args = encode(animation, QDir(frames.path()), format, stop, staged);
+        const auto args = encode(format, staged, directory);
         output.details.insert("args", QJsonArray::fromStringList(args));
         if (format == "webm" || format == "mp4")
         {
@@ -241,9 +291,11 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
         }
     }
     output.file.hash = fileDigest(staged);
-    output.file.relative = paths.first();
+    output.file.root = root.path;
+    output.file.relative = root.id ? QDir(root.path).relativeFilePath(paths.first()) : paths.first();
     check(stop);
-    if (!QFileInfo(staged).size() || identity != directoryIdentity(directory))
+    if (!QFileInfo(staged).size() || identity != directoryIdentity(directory)
+        || (root.id && checkedPath(root, output.file.relative) != paths.first()))
     {
         throw std::runtime_error("输出为空或目录已变化。");
     }
@@ -261,8 +313,18 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
             throw std::runtime_error("时间表目标冲突。");
         }
         output.file.stamp = stamp;
-        recordMedia(db, output, 0);
-        updateManifest(db, asset.work);
+        if (root.id)
+        {
+            // 文件被移走后允许补做，不能留下同一原包的失效记录。
+            Query(db, "DELETE FROM media WHERE kind='export' AND parent=? AND root_id=? AND path=?",
+                asset.id, root.id, output.file.relative).next();
+        }
+        recordMedia(db, output, root.id);
+        if (!root.id)
+        {
+            // 下载任务在所有格式处理后统一写一次可选的作品档案。
+            updateManifest(db, asset.work);
+        }
         tx.commit();
     }
     catch (...)
@@ -277,6 +339,55 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
             QFile::remove(paths.last());
         }
         throw;
+    }
+}
+
+void convert(Database &db, const Media &asset, const QString &directory, const QString &format,
+    const std::atomic_bool &stop, const QString &scratch)
+{
+    Conversion conversion(db, asset, stop, scratch);
+    conversion.write(targets(asset, directory, format), format);
+}
+
+void convertDownload(Database &db, qint64 work, const Root &root, const QString &relative,
+    const QJsonValue &formats, const std::atomic_bool &stop, const QString &scratch)
+{
+    const auto existing = versions(db, work);
+    const auto current = std::find_if(existing.cbegin(), existing.cend(), [](const Media &item)
+    {
+        return item.kind == "ugoira" && item.preferred;
+    });
+    if (current == existing.cend())
+    {
+        throw std::runtime_error("找不到已归档的动图。");
+    }
+    Conversion conversion(db, *current, stop, scratch);
+    QStringList failures;
+    for (const auto &format : selectedFormats(formats))
+    {
+        check(stop);
+        const auto target = relative.left(relative.lastIndexOf('.') + 1) + format;
+        if (std::any_of(existing.cbegin(), existing.cend(), [&](const Media &item)
+            {
+                return item.parent == current->id && item.root == root.id && item.file.relative == target
+                    && item.details.value("format") == format && verified(item.file);
+            }))
+        {
+            continue;
+        }
+        try
+        {
+            conversion.write(QStringList() << checkedPath(root, target), format, root);
+        }
+        catch (const std::exception &e)
+        {
+            check(stop);
+            failures << format.toUpper() + " · " + QString::fromUtf8(e.what());
+        }
+    }
+    if (!failures.isEmpty())
+    {
+        throw std::runtime_error(failures.join(" / ").toStdString());
     }
 }
 }

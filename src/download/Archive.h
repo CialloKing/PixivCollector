@@ -6,6 +6,7 @@
 struct Job
 {
     QString database;
+    QString scratch;
     qint64 id = 0;
     Run run;
     QString pid;

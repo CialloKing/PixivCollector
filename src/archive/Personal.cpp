@@ -26,7 +26,8 @@ QJsonObject subscription(const QJsonObject &snapshot)
     // 不携带运行编号、原目录、导入文件、代理或账号会话。
     const QStringList fields =
     {
-        "mode", "pattern", "filter", "reviewDays", "sidecar", "description", "rate", "history", "since", "days", "limit", "scope"
+        "mode", "pattern", "filter", "reviewDays", "sidecar", "description", "rate", "history", "since", "days", "limit", "scope",
+        "embedTimeline", "ugoiraFormats"
     };
     QJsonObject allowed;
     for (const auto &field : fields)
