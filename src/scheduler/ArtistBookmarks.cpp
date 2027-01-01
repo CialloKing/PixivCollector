@@ -99,7 +99,7 @@ void Tasks::receiveArtistBookmark(const Request &request, const QJsonObject &dat
         accounts.expire(request.session);
         return;
     }
-    if (!request.addBookmark && !canBookmark(request))
+    if ((!request.addBookmark || !status) && !canBookmark(request))
     {
         return;
     }

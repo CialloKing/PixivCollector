@@ -442,6 +442,23 @@ void LoginView::read(const QUrl &url, const QString &uid)
     evaluate(script);
 }
 
+void LoginView::bookmark(const QString &uid, const QString &pid, bool hidden)
+{
+    if (browser_->mode != Restore || browser_->ready || !browser_->web || !validPid(uid) || !validPid(pid))
+    {
+        emit response(QJsonObject(), 401, 0);
+        return;
+    }
+    // 入口不接受 URL、请求头或脚本。凭据与防伪令牌始终留在对应账号的网页中。
+    static const auto script = QString::fromUtf8(QResource(":/scripts/pixiv-bookmark.js").uncompressedData());
+    QJsonArray args;
+    args.append(uid);
+    args.append(pid);
+    args.append(hidden);
+    evaluate(script + "(" + viewerScript(false) + ","
+        + QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)) + ")");
+}
+
 void LoginView::evaluate(const QString &script)
 {
     const auto page = source(browser_->web.Get());

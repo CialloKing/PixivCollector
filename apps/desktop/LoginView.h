@@ -21,6 +21,7 @@ public:
     void checkIdentity();
     void discard();
     void read(const QUrl &url, const QString &uid);
+    void bookmark(const QString &uid, const QString &pid, bool hidden);
 
 signals:
     void status(const QString &message);

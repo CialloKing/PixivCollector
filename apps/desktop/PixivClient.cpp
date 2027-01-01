@@ -100,6 +100,30 @@ void PixivClient::stopInspection()
     }
 }
 
+void PixivClient::execute(const QString &id)
+{
+    const auto &channel = channels_[id];
+    const auto &request = channel.request;
+    if (!request.addBookmark)
+    {
+        channel.view->read(request.url, request.session.uid);
+        return;
+    }
+    try
+    {
+        if (engine_.tasks.canBookmark(request))
+        {
+            channel.view->bookmark(request.session.uid, request.pid, request.run.options.value("private").toBool(true));
+            return;
+        }
+    }
+    catch (const std::exception &e)
+    {
+        emit engine_.problem(QString::fromUtf8(e.what()));
+    }
+    finish(id, QJsonObject(), 0);
+}
+
 void PixivClient::send(const Request &request)
 {
     const auto id = request.run.id ? QString::number(request.run.id) + "/" + request.session.uid : QString("inspect");
@@ -114,7 +138,7 @@ void PixivClient::send(const Request &request)
     if (channel.view)
     {
         channel.timer->start(35000);
-        channel.view->read(request.url, request.session.uid);
+        execute(id);
         return;
     }
     auto *view = new LoginView(host_);
@@ -130,14 +154,14 @@ void PixivClient::send(const Request &request)
     {
         finish(id, QJsonObject(), message.contains("过期") ? 401 : 408);
     });
-    connect(view, &LoginView::identity, this, [this, id, request, view](const QString &uid)
+    connect(view, &LoginView::identity, this, [this, id, request](const QString &uid)
     {
         if (uid != request.session.uid || !accounts_.active(request.session))
         {
             finish(id, QJsonObject(), 401);
             return;
         }
-        view->read(request.url, uid);
+        execute(id);
     });
     connect(view, &LoginView::response, this, [this, id](const QJsonObject &data, int status, int delay)
     {

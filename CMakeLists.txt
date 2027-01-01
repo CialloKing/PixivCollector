@@ -114,7 +114,7 @@ target_link_libraries(collector_desktop PUBLIC collector_core collector_widgets
 qt_add_resources(collector_desktop desktop_resources
     PREFIX "/" BASE resources
     FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg
-        resources/scripts/pixiv-viewer.js)
+        resources/scripts/pixiv-viewer.js resources/scripts/pixiv-bookmark.js)
 
 # 发行程序只在这里链接一次内部静态库，测试和预览工具仍可独立选用各模块。
 add_library(PixivCollectorRuntime SHARED

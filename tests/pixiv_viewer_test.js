@@ -43,11 +43,40 @@ async function checkSelf(userData, expected) {
     assert.deepEqual(calls, ["/ajax/user/self"]);
 }
 
+async function checkBookmark() {
+    const bookmark = fs.readFileSync(__dirname + "/../resources/scripts/pixiv-bookmark.js", "utf8");
+    const calls = [];
+    const window = {};
+    const context = {window, document, location: {origin:"https://www.pixiv.net"}, AbortSignal,
+        async fetch(url, init) {
+            calls.push({url, init});
+            return {status:200, headers:new Map(), json:async () => ({error:false, token:"unused"})};
+        }
+    };
+    const submit = uid => vm.runInNewContext(bookmark + "(" + source + '(false),["' + uid + '","12",true])', context);
+    assert.equal(submit("555").status, 401);
+    assert.equal(submit("123").status, 412);
+    assert.equal(calls.length, 0);
+    userData.token = "a".repeat(32);
+    assert.equal(submit("123").waiting, true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    const {url, init} = calls[0];
+    assert.equal(url, "/ajax/illusts/bookmarks/add");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["x-csrf-token"], userData.token);
+    assert.deepEqual(JSON.parse(init.body), {illust_id:"12", restrict:1, comment:"", tags:[]});
+    assert.deepEqual(JSON.parse(JSON.stringify(window.__pixivCollectorResult)), {status:200, data:{error:false}});
+}
+
 (async () => {
     await checkSelf(null, {guest: true});
     await checkSelf({id: "555", name: "其他人"}, null);
     delete pageProps.gaUserData;
     await checkSelf({id: 123, name: "本人"}, {id: "123", name: "本人"});
     delete pageProps.isLoggedIn;
+    userData.self = {id:"123"};
+    await checkBookmark();
+    userData.self = null;
     await checkSelf({id: "123", name: "本人"}, {id: "123", name: "本人"});
 })();
