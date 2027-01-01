@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 #include <QUuid>
+#include <cstring>
 
 namespace
 {
@@ -393,6 +394,39 @@ void Database::initialize()
            "UPDATE inspection SET state='paused' WHERE state='running';"
            "UPDATE relocation SET state='paused' WHERE state='running';");
     transaction.commit();
+}
+
+void Database::enableStatementCache()
+{
+    // 只为长批次连接预留少量槽位，涵盖扫描、识别、写入用到的固定语句。
+    idle_.reserve(32);
+}
+
+Database::Statement Database::prepare(const char *sql)
+{
+    for (auto &item : idle_)
+    {
+        if (std::strcmp(sqlite3_sql(item.get()), sql) == 0)
+        {
+            auto statement = std::move(item);
+            item = std::move(idle_.back());
+            idle_.pop_back();
+            return statement;
+        }
+    }
+    sqlite3_stmt *statement = nullptr;
+    check(sqlite3_prepare_v2(handle(), sql, -1, &statement, nullptr));
+    return Statement(statement, sqlite3_finalize);
+}
+
+Query::~Query()
+{
+    // 只有已释放读锁、清空参数的语句才可复用。嵌套查询始终有独立游标。
+    if (db_.idle_.size() < db_.idle_.capacity() && sqlite3_reset(stmt_.get()) == SQLITE_OK
+        && sqlite3_clear_bindings(stmt_.get()) == SQLITE_OK)
+    {
+        db_.idle_.push_back(std::move(stmt_));
+    }
 }
 
 void Query::bind(qint64 value)

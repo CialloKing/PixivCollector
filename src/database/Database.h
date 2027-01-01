@@ -3,6 +3,7 @@
 #include <QString>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 #include <sqlite3.h>
 
 class Database
@@ -23,9 +24,14 @@ public:
         return db_.get();
     }
     void check(int result) const;
+    void enableStatementCache();
 
 private:
+    friend class Query;
+    using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
+    Statement prepare(const char *sql);
     std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> db_;
+    std::vector<Statement> idle_;
 };
 
 class Query
@@ -33,17 +39,15 @@ class Query
 public:
     template<class... Args>
     Query(Database &db, const char *sql, const Args &...args)
-        : db_(db), stmt_(nullptr, sqlite3_finalize)
+        : db_(db), stmt_(db.prepare(sql))
     {
-        sqlite3_stmt *stmt = nullptr;
-        db.check(sqlite3_prepare_v2(db.handle(), sql, -1, &stmt, nullptr));
-        stmt_.reset(stmt);
         (bind(args), ...);
-        if (bound_ != sqlite3_bind_parameter_count(stmt))
+        if (bound_ != sqlite3_bind_parameter_count(stmt_.get()))
         {
             throw std::logic_error("SQL 参数数量不符");
         }
     }
+    ~Query();
 
     bool next();
     qint64 number(int column = 0) const;
@@ -53,7 +57,7 @@ private:
     void bind(qint64 value);
     void bind(const QString &value);
     Database &db_;
-    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt_;
+    Database::Statement stmt_;
     int bound_ = 0;
 };
 

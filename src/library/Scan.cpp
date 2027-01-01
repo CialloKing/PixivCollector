@@ -597,6 +597,7 @@ QString findOrphans(Database &db, qint64 root, const QString &path, qint64 run, 
 ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &control)
 {
     Database db(database);
+    db.enableStatementCache();
     Root root;
     qint64 generation;
     qint64 resume = -1;
