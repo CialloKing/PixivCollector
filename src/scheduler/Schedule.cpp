@@ -91,10 +91,16 @@ qint64 TimeWindow::pick(qint64 nominal, qint64 first, qint64 last) const
 Appointment TimeWindow::interval(qint64 after, qint64 seconds, qint64 previous) const
 {
     // 提前执行也要跨过本次基准。休眠错过多轮时直接定位到当前周期。
-    const auto start = previous ? previous + qMax<qint64>(0, after - previous) / seconds * seconds : after;
+    auto start = previous ? previous + qMax<qint64>(0, after - previous) / seconds * seconds : after;
+    if (whole && after + 1 >= start + seconds)
+    {
+        start += seconds;
+    }
     Appointment result;
     result.nominal = start + seconds;
-    result.due = pick(result.nominal, qMax(after, start) + 1, whole ? result.nominal : result.nominal + seconds - 1);
+    // 整段随机采用左闭右开区间，边界那一秒只属于下一轮。
+    result.due = whole ? pick(result.nominal, qMax(after + 1, start), result.nominal - 1)
+        : pick(result.nominal, qMax(after, start) + 1, result.nominal + seconds - 1);
     return result;
 }
 
@@ -197,15 +203,14 @@ Appointment Schedule::reserve(qint64 after, qint64 previous) const
         // 全天随机忽略钟点，用正午查找计划日期，避免夏令时跳过原定钟点。
         Schedule calendar = *this;
         calendar.expression = "0 12 " + expression.simplified().section(' ', 2);
-        auto from = after;
-        if (!previous && tz.isValid())
+        if (!tz.isValid())
         {
-            const auto today = QDateTime::fromSecsSinceEpoch(after, tz).date();
-            if (after < today.endOfDay(tz).toSecsSinceEpoch())
-            {
-                from = today.startOfDay(tz).toSecsSinceEpoch() - 1;
-            }
+            throw std::invalid_argument("计划时区无效。");
         }
+        const auto today = QDateTime::fromSecsSinceEpoch(after, tz).date();
+        const auto end = today.endOfDay(tz).toSecsSinceEpoch();
+        // 首次设置可用当天剩余时间。跨日补跑已经占用今天，不再安排第二次。
+        const auto from = !previous && after < end ? today.startOfDay(tz).toSecsSinceEpoch() - 1 : end;
         return onDate(window, QDateTime::fromSecsSinceEpoch(calendar.next(qMax(from, previous)), tz), after);
     }
     if (trigger == "间隔" && tz.isValid())
@@ -225,7 +230,8 @@ Appointment Schedule::reserve(qint64 after, qint64 previous) const
 
 Appointment Schedule::monthly(qint64 after, qint64 previous) const
 {
-    auto date = QDateTime::fromSecsSinceEpoch(previous ? previous : after, QTimeZone(zone)).addMonths(1);
+    const bool anchored = previous && window != TimeWindow();
+    auto date = QDateTime::fromSecsSinceEpoch(anchored ? previous : after, QTimeZone(zone)).addMonths(1);
     while (date.isValid() && date.toSecsSinceEpoch() <= after)
     {
         date = date.addMonths(1);

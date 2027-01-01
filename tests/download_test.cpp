@@ -138,6 +138,21 @@ private slots:
         QCOMPARE(tasks.list().size(), 2);
         tasks.control(2, "取消");
         QVERIFY(tasks.tick(now + 7200));
+        tasks.control(3, "取消");
+        schedule.trigger = "启动";
+        schedule.expression.clear();
+        schedule.window.whole = false;
+        schedule.window.late = 120;
+        tasks.revise(1, schedule, false, "", "", QJsonObject());
+        tasks.startup();
+        Query startup(library.database(), "SELECT next_due FROM task_plan");
+        QVERIFY(startup.next());
+        due = startup.number();
+        QVERIFY(due >= now && due <= QDateTime::currentSecsSinceEpoch() + 120);
+        tasks.startup();
+        QVERIFY(!tasks.tick(due - 1));
+        QVERIFY(tasks.tick(due));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_plan WHERE next_due=0").next());
         tasks.manage(1, "取消");
         QVERIFY(tasks.list(true).isEmpty());
     }
@@ -154,7 +169,7 @@ private slots:
         for (int i = 1; i <= 60; ++i)
         {
             QCOMPARE(slot.nominal, start + i * 60);
-            QVERIFY(slot.due > slot.nominal - 60 && slot.due <= slot.nominal);
+            QVERIFY(slot.due >= slot.nominal - 60 && slot.due < slot.nominal);
             slot = clock.reserve(slot.due, slot.nominal);
         }
         clock.trigger = "每日";
@@ -163,6 +178,18 @@ private slots:
         QVERIFY(slot.due > start + 54000 && slot.due < start + 86400);
         slot = clock.reserve(slot.due, slot.nominal);
         QVERIFY(slot.due >= start + 86400 && slot.due < start + 172800);
+        slot = clock.reserve(start + 172810, slot.nominal);
+        QVERIFY(slot.due >= start + 3 * 86400 && slot.due < start + 4 * 86400);
+        clock.zone = "America/New_York";
+        clock.expression = "30 2 * * *";
+        const QTimeZone zone(clock.zone);
+        if (zone.isValid())
+        {
+            const QDate spring(2027, 3, 14);
+            slot = clock.reserve(spring.startOfDay(zone).toSecsSinceEpoch());
+            QCOMPARE(QDateTime::fromSecsSinceEpoch(slot.due, zone).date(), spring);
+        }
+        clock.zone = "UTC";
         clock.trigger = "Cron";
         clock.expression = "0 0 * * *";
         clock.window = TimeWindow::read(decode(R"({"early":75,"late":10})"));
