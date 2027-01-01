@@ -109,7 +109,7 @@ ctest --preset windows-x64
 python tools/package.py out/windows-x64 out/packages --ffmpeg (Get-Command ffmpeg.exe).Source
 ```
 
-构建与验证见 [v0.9.0 命令行、维护与统计](docs/VALIDATION-v0.9.0.md)、[v0.8.0 可用性、备份与动图](docs/VALIDATION-v0.8.0.md)、[v0.7.0 副本管理与相似审核](docs/VALIDATION-v0.7.0.md)、[v0.6.0 订阅与调度](docs/VALIDATION-v0.6.0.md)、[v0.5.0 下载与归档](docs/VALIDATION-v0.5.0.md)、[v0.4.0 登录与账号](docs/VALIDATION-v0.4.0.md)、[v0.3.0 阅读与整理](docs/VALIDATION-v0.3.0.md)、[v0.2.0 图库验收](docs/VALIDATION-v0.2.0.md)和 [v0.1.0 桌面验收](docs/VALIDATION-v0.1.0.md)。
+构建与验证见 [v1.0.0 候选验收](docs/VALIDATION-v1.0.0.md)、[性能数据](docs/performance/README.md)、[v0.9.0 命令行、维护与统计](docs/VALIDATION-v0.9.0.md)、[v0.8.0 可用性、备份与动图](docs/VALIDATION-v0.8.0.md)、[v0.7.0 副本管理与相似审核](docs/VALIDATION-v0.7.0.md)、[v0.6.0 订阅与调度](docs/VALIDATION-v0.6.0.md)、[v0.5.0 下载与归档](docs/VALIDATION-v0.5.0.md)、[v0.4.0 登录与账号](docs/VALIDATION-v0.4.0.md)、[v0.3.0 阅读与整理](docs/VALIDATION-v0.3.0.md)、[v0.2.0 图库验收](docs/VALIDATION-v0.2.0.md)和 [v0.1.0 桌面验收](docs/VALIDATION-v0.1.0.md)。
 
 ## 开发范围
 
