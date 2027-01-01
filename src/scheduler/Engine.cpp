@@ -149,7 +149,7 @@ void Engine::report(const Run &run)
 
 void Engine::balance()
 {
-    const auto global = tasks.setting("rate").toLongLong() * 1024;
+    const auto global = qint64(tasks.networkValue("rate", 512)) * 1024;
     QHash<qint64, int> count;
     for (const auto &job : std::as_const(jobs_))
     {
@@ -220,8 +220,8 @@ void Engine::dispatch()
     {
         return;
     }
-    const auto taskLimit = qBound(1, tasks.setting("parallelTasks").isEmpty() ? 2 : tasks.setting("parallelTasks").toInt(), 8);
-    const auto fileLimit = qBound(1, tasks.setting("parallelFiles").isEmpty() ? 3 : tasks.setting("parallelFiles").toInt(), 12);
+    const auto taskLimit = qBound(1, tasks.networkValue("parallelTasks", 2), 8);
+    const auto fileLimit = qBound(1, tasks.networkValue("parallelFiles", 1), 12);
     pool_.setMaxThreadCount(fileLimit);
     // 同级任务轮流领取一个文件，避免先枚举的大画师占满所有空位。
     const auto last = std::find_if(runs.begin(), runs.end(), [&](const Run &run)
@@ -253,6 +253,10 @@ void Engine::dispatch()
                 const auto request = tasks.next(run);
                 if (!request.url.isEmpty())
                 {
+                    if (!tasks.reserve(false))
+                    {
+                        continue;
+                    }
                     requests_.insert(run.id, request);
                     busy.insert(run.id);
                     last_ = run.id;
@@ -303,6 +307,10 @@ bool Engine::start(const Run &run)
             Query(db, "UPDATE task_run SET phase='preview',message='请确认归档目录和命名模板' WHERE id=?", run.id).next();
             tx.commit();
             emit changed();
+            return false;
+        }
+        if (!tasks.reserve(true))
+        {
             return false;
         }
         job.run = run;

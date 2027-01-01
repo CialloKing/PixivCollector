@@ -320,6 +320,9 @@ private slots:
             requests << request;
         });
         engine.schedule();
+        QCOMPARE(requests.size(), 1);
+        tasks.save("pixiv.lastRequest", "0");
+        engine.schedule();
         QCOMPARE(requests.size(), 2);
         for (const auto &request : std::as_const(requests))
         {
@@ -327,6 +330,10 @@ private slots:
                 R"({"body":{"works":[{"id":"11"}],"illustManga":{"data":[{"id":"11"}],"total":1},"total":1}})").object(), 200, 0);
         }
         requests.clear();
+        tasks.save("pixiv.lastRequest", "0");
+        engine.schedule();
+        QCOMPARE(requests.size(), 1);
+        tasks.save("pixiv.lastRequest", "0");
         engine.schedule();
         QCOMPARE(requests.size(), 2);
         for (const auto &request : std::as_const(requests))
@@ -341,10 +348,13 @@ private slots:
         QCOMPARE(gallery.files, 0);
         tasks.control(paused, "继续");
         requests.clear();
+        tasks.save("pixiv.lastRequest", "0");
         engine.schedule();
         QCOMPARE(requests.size(), 1);
         engine.receive(requests.first(), QJsonObject(), 429, 60);
         QVERIFY(tasks.limited());
+        QVERIFY(!tasks.reserve(true));
+        QVERIFY(!tasks.reserve(false));
         tasks.control(paused, "取消");
         QVERIFY(tasks.list(true).isEmpty());
     }

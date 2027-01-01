@@ -62,6 +62,8 @@ public:
     void save(const QString &key, const QString &value);
     QString namingKey(qint64 root, const QString &pattern);
     bool needsConfirmation(const Run &run);
+    int networkValue(const QString &key, int fallback);
+    bool reserve(bool file);
     void throttle(int seconds);
     bool limited();
     bool current(const Session &session, qint64 run, const QString &phase);

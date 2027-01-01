@@ -51,10 +51,39 @@ bool Tasks::needsConfirmation(const Run &run)
     return run.root && setting(namingKey(run.root, pattern)) != "1";
 }
 
+int Tasks::networkValue(const QString &key, int fallback)
+{
+    bool ok = false;
+    const auto value = setting(key).toInt(&ok);
+    return ok && value >= 0 ? value : fallback;
+}
+
+bool Tasks::reserve(bool file)
+{
+    // 各账号、计划与命令行共享出发时间。只记录实际启动，不补发休眠期间积攒的请求。
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    const auto interval = file ? networkValue("fileInterval", 5) : networkValue("requestInterval", 3);
+    const QString key = file ? "pixiv.lastFile" : "pixiv.lastRequest";
+    const auto cutoff = now - qint64(qBound(1, interval, 3600)) * 1000;
+    if (setting(key).toLongLong() > cutoff)
+    {
+        return false;
+    }
+    Query(db_, R"(
+        INSERT INTO download_setting(key,value)
+        SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM download_setting WHERE key='pixiv.wait' AND CAST(value AS INTEGER)>?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER)<=?)",
+        key, QString::number(now), now / 1000, cutoff).next();
+    return sqlite3_changes(db_.handle()) > 0;
+}
+
 void Tasks::throttle(int seconds)
 {
-    const auto wake = QDateTime::currentSecsSinceEpoch() + qMax(1, seconds);
-    save("pixiv.wait", QString::number(qMax(wake, setting("pixiv.wait").toLongLong())));
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    const auto previous = setting("pixiv.wait").toLongLong();
+    const int backoff = previous + 600 > now ? 2 * qBound(30, setting("pixiv.backoff").toInt(), 1800) : 60;
+    save("pixiv.backoff", QString::number(backoff));
+    save("pixiv.wait", QString::number(qMax(previous, now + qMax(backoff, seconds))));
 }
 
 bool Tasks::limited()
@@ -501,6 +530,12 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
 void Tasks::receive(const Request &request, const QJsonObject &data, int status, int delay)
 {
     const auto &run = request.run;
+    if (status == 429)
+    {
+        // 即使用户刚暂停任务，已到达的站点限流信号仍对其他任务有效。
+        throttle(delay);
+        return;
+    }
     if (!current(request.session, run.id, "discover"))
     {
         return;
@@ -508,11 +543,6 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
     if (status == 401)
     {
         library_.accounts().expire(request.session);
-        return;
-    }
-    if (status == 429)
-    {
-        throttle(delay ? delay : 60);
         return;
     }
     if (status == 0 || ((status >= 500 || status == 408) && run.attempts < 3))
