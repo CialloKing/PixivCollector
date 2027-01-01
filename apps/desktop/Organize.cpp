@@ -433,8 +433,7 @@ void MainWindow::review(const QString &action, const QList<Change> &plans)
     {
         cancel->setText("关闭");
     });
-    dialog.show();
-    dialog.setModal(true);
+    note->setText(QString("正在执行 %1 项，跳过 %2 项。").arg(count - skipped).arg(skipped));
     job.setFuture(QtConcurrent::run([&]()
     {
         for (; index < count && !stop; ++index)
@@ -480,5 +479,6 @@ void MainWindow::review(const QString &action, const QList<Change> &plans)
         undo_ = undo;
     }
     refreshGallery(gallery_->selected());
-    progress_->setText(QString("成功 %1 · 跳过 %2 · 失败 %3 · 未执行 %4").arg(done).arg(skipped).arg(failed).arg(count - index));
+    progress_->setText(QString("成功 %1 · 跳过 %2 · 失败 %3 · 未执行 %4")
+        .arg(done).arg(skipped).arg(failed).arg(count - skipped - done - failed));
 }
