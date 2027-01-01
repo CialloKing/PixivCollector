@@ -124,6 +124,34 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     }
     summary << (pid_.isEmpty() ? "待识别作品" : "PID " + pid_);
     summary << QString("已知 %1 页 · %2 个文件").arg(card.pages).arg(files.size());
+    if (card.incomplete())
+    {
+        summary << QString("缺页 · 已收录 %1 / %2").arg(card.present).arg(card.total());
+    }
+    if (card.marks.favorite || card.marks.rating || card.marks.hidden)
+    {
+        summary << (card.marks.favorite ? QString("♥ 收藏  ") : QString())
+            + QString("★ %1").arg(card.marks.rating) + (card.marks.hidden ? "  已隐藏" : "");
+    }
+    QStringList info;
+    const auto field = [&info](const QString &name, const QString &value)
+    {
+        if (!value.isEmpty())
+        {
+            info << name + " · " + value;
+        }
+    };
+    field("原始标签", card.tags.join("、"));
+    field("历史标签", card.pastTags.join("、"));
+    field("翻译", card.translations.join("、"));
+    field("别名", card.aliases.join("、"));
+    field("自定义标签", card.marks.tags.join("、"));
+    field("分类", card.marks.categories.join("、"));
+    field("备注", card.marks.note);
+    field("颜色", card.marks.color);
+    field("简介", card.source.value("description").toString());
+    field("来源", card.link());
+    info_ = info.join('\n');
     summary_->setText(summary.join('\n'));
     for (const auto &file : files)
     {
@@ -153,6 +181,10 @@ void Inspector::select(int row)
     if (!file.metadata.isEmpty())
     {
         lines << file.metadata;
+    }
+    if (!info_.isEmpty())
+    {
+        lines << "" << info_;
     }
     lines << "" << "SHA-256" << file.hash;
     details_->setPlainText(lines.join('\n'));

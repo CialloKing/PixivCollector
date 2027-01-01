@@ -26,6 +26,7 @@ target_link_libraries(collector_core PUBLIC Qt6::Gui unofficial::sqlite3::sqlite
 
 add_library(collector_desktop STATIC
     apps/desktop/ArchiveDialog.cpp
+    apps/desktop/Browse.cpp
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp
     apps/desktop/Keys.cpp

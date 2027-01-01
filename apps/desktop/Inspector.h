@@ -27,6 +27,7 @@ private:
 
     QList<Location> files_;
     QString pid_;
+    QString info_;
     QLabel *summary_;
     QWidget *form_;
     QComboBox *pages_;

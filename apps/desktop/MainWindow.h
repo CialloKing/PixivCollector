@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Settings.h"
+#include "library/Library.h"
 
 #include <QMainWindow>
 
@@ -11,7 +12,9 @@ class QLabel;
 class GalleryView;
 class ArchiveDialog;
 class Inspector;
-class Library;
+class QLineEdit;
+class QMenu;
+class QHBoxLayout;
 
 class MainWindow final : public QMainWindow
 {
@@ -30,6 +33,12 @@ private:
     void openSettings();
     void openReader(bool preview);
     void command(const QString &action);
+    void chooseScope(const QString &scope, const QString &expression = QString());
+    void buildTools(QHBoxLayout *row);
+    void editRules();
+    void showCollections();
+    void showTags();
+    void browseCategory();
     void applyAppearance(const Appearance &value);
     void arrange();
     void fitToScreen();
@@ -47,7 +56,11 @@ private:
     QLabel *count_;
     QLabel *stats_;
     QLabel *progress_;
-    bool pendingOnly_ = false;
+    QLabel *hint_;
+    QLineEdit *query_;
+    QString scope_ = "all";
+    int mode_ = 0;
+    int order_ = 0;
     Appearance appearance_;
     QSplitter *panes_;
     QPushButton *leftToggle_;

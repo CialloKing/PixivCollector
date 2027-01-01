@@ -50,6 +50,14 @@ private slots:
         QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
         const auto selected = view->selected();
         QVERIFY(selected);
+        auto *search = window.findChild<QLineEdit *>("search");
+        window.resize(1150, 700);
+        search->setFocus();
+        QTest::keyClicks(search, "123");
+        QCOMPARE(search->text(), "123");
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(view->cards().size(), 1);
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
         const Qt::Key keysToTest[] =
         {
             Qt::Key_Space, Qt::Key_Return

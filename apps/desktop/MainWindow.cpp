@@ -44,13 +44,21 @@ QWidget *navigation()
     selected->setChecked(true);
     selected->setAutoExclusive(true);
     rows->addWidget(selected);
-    item("我的收藏", "heart");
-    item("最近添加", "clock");
-    item("画师", "artist");
-    item("标签", "tag");
-    item("分类", "folder");
-    item("智能分类", "smart");
-    item("隐藏作品", "hidden");
+    const auto enabled = [rows](const QString &text, const QString &icon, bool scope = false)
+    {
+        auto *action = button(text, icon, "nav");
+        action->setObjectName(icon);
+        action->setCheckable(scope);
+        action->setAutoExclusive(scope);
+        rows->addWidget(action);
+    };
+    enabled("我的收藏", "heart", true);
+    enabled("最近添加", "clock");
+    enabled("画师", "artist");
+    enabled("标签", "tag");
+    enabled("分类", "folder");
+    enabled("智能分类", "smart");
+    enabled("隐藏作品", "hidden", true);
     auto *pending = button("待识别", "unknown", "nav");
     pending->setObjectName("pending");
     pending->setCheckable(true);
@@ -128,11 +136,31 @@ QWidget *MainWindow::makeHeader()
     search_ = new QWidget;
     auto *actions = new QHBoxLayout(search_);
     actions->setContentsMargins(0, 0, 0, 0);
-    auto *search = new QLineEdit;
-    search->setPlaceholderText("搜索作品、标签、画师或 PID");
-    search->setToolTip("搜索暂不可用");
-    search->setEnabled(false);
-    actions->addWidget(search, 1);
+    query_ = new QLineEdit;
+    query_->setObjectName("search");
+    query_->setClearButtonEnabled(true);
+    query_->setPlaceholderText("搜索作品、标签、画师或 PID");
+    query_->setToolTip("例如 tag:猫 rating:>=4，按 Enter 搜索");
+    actions->addWidget(query_, 1);
+    auto *delay = new QTimer(this);
+    delay->setSingleShot(true);
+    connect(query_, &QLineEdit::textEdited, delay, [delay]()
+    {
+        delay->start(240);
+    });
+    connect(delay, &QTimer::timeout, this, [this]()
+    {
+        refreshGallery();
+    });
+    connect(query_, &QLineEdit::returnPressed, this, [this, delay]()
+    {
+        delay->stop();
+        refreshGallery();
+        if (!hint_->isVisible())
+        {
+            gallery_->setFocus();
+        }
+    });
     actions->addWidget(button("新建任务", "add", "flat", false));
     actions->addWidget(button("账号", "account", "flat", false));
     row->addWidget(search_, 5);
@@ -168,17 +196,16 @@ QWidget *MainWindow::makeCanvas()
     row->addWidget(title_);
     row->addWidget(count_, 0, Qt::AlignVCenter);
     row->addStretch();
-    tools_ = new QWidget;
-    auto *tools = new QHBoxLayout(tools_);
-    tools->setContentsMargins(0, 0, 0, 0);
-    tools->addWidget(button("排序", "sort", "flat", false));
-    tools->addWidget(button("筛选", "filter", "flat", false));
-    tools->addWidget(button("切换视图", "grid", "icon", false));
-    row->addWidget(tools_);
+    buildTools(row);
     auto *manage = button("图库目录", "folder", "icon");
     row->addWidget(manage);
     connect(manage, &QPushButton::clicked, archive_, &ArchiveDialog::manage);
     column->addLayout(row);
+    hint_ = label("", "muted");
+    hint_->setTextFormat(Qt::PlainText);
+    hint_->setWordWrap(true);
+    hint_->hide();
+    column->addWidget(hint_);
     stack_ = new QStackedWidget;
     column->addWidget(stack_, 1);
 
@@ -208,9 +235,18 @@ QWidget *MainWindow::makeCanvas()
     scroll->setWidget(welcome);
     stack_->addWidget(scroll);
     stack_->addWidget(gallery_);
-    auto *done = label("没有待识别的作品", "muted");
-    done->setAlignment(Qt::AlignCenter);
-    stack_->addWidget(done);
+    auto *none = new QWidget;
+    auto *message = new QVBoxLayout(none);
+    message->addStretch();
+    message->addWidget(label("没有符合条件的作品", "heading"), 0, Qt::AlignCenter);
+    auto *clear = new QPushButton("返回全部作品");
+    message->addWidget(clear, 0, Qt::AlignCenter);
+    message->addStretch();
+    stack_->addWidget(none);
+    connect(clear, &QPushButton::clicked, this, [this]()
+    {
+        chooseScope("all");
+    });
     connect(add, &QPushButton::clicked, this, [this]()
     {
         archive_->add(false);
@@ -220,26 +256,6 @@ QWidget *MainWindow::makeCanvas()
         archive_->add(true);
     });
     return canvas;
-}
-
-void MainWindow::refreshGallery(qint64 select)
-{
-    try
-    {
-        auto result = library_.gallery(pendingOnly_);
-        const auto count = result.cards.size();
-        title_->setText(pendingOnly_ ? "待识别" : "全部作品");
-        count_->setText(QString::number(count));
-        stats_->setText(QString("%1 件作品    ·    %2 个文件    ·    %3")
-            .arg(count).arg(result.files).arg(QLocale().formattedDataSize(result.bytes)));
-        inspector_->display(Card(), QList<Location>());
-        stack_->setCurrentIndex(count ? 1 : pendingOnly_ ? 2 : 0);
-        gallery_->setCards(std::move(result.cards), select);
-    }
-    catch (const std::exception &e)
-    {
-        QMessageBox::warning(this, "无法读取图库", QString::fromUtf8(e.what()));
-    }
 }
 
 MainWindow::MainWindow(Settings &settings, Library &library)
@@ -268,10 +284,39 @@ MainWindow::MainWindow(Settings &settings, Library &library)
     setCentralWidget(body);
 
     connect(findChild<QPushButton *>("archive"), &QPushButton::clicked, archive_, &ArchiveDialog::manage);
-    connect(findChild<QPushButton *>("pending"), &QPushButton::toggled, this, [this](bool pending)
+    const QStringList scopes =
     {
-        pendingOnly_ = pending;
-        refreshGallery();
+        "all", "heart", "hidden", "pending"
+    };
+    for (const auto &scope : scopes)
+    {
+        connect(findChild<QPushButton *>(scope), &QPushButton::clicked, this, [this, scope]()
+        {
+            chooseScope(scope);
+        });
+    }
+    connect(findChild<QPushButton *>("artist"), &QPushButton::clicked, this, [this]()
+    {
+        mode_ = GalleryView::Artist;
+        refreshGallery(gallery_->selected());
+    });
+    connect(findChild<QPushButton *>("clock"), &QPushButton::clicked, this, [this]()
+    {
+        order_ = 0;
+        mode_ = GalleryView::Timeline;
+        chooseScope("all");
+    });
+    connect(findChild<QPushButton *>("smart"), &QPushButton::clicked, this, &MainWindow::showCollections);
+    connect(findChild<QPushButton *>("tag"), &QPushButton::clicked, this, &MainWindow::showTags);
+    connect(findChild<QPushButton *>("folder"), &QPushButton::clicked, this, &MainWindow::browseCategory);
+    connect(gallery_, &GalleryView::selectionChanged, this, [this](int count)
+    {
+        if (!count)
+        {
+            inspector_->display(Card(), QList<Location>());
+        }
+        count_->setText(count > 1 ? QString("%1 / %2").arg(count).arg(gallery_->cards().size())
+                                  : QString::number(gallery_->cards().size()));
     });
     connect(archive_, &ArchiveDialog::indexChanged, this, [this]()
     {
@@ -310,6 +355,8 @@ MainWindow::MainWindow(Settings &settings, Library &library)
 
     const auto state = settings.window();
     reading_ = state.value("reading").toObject();
+    mode_ = qBound(0, state.value("view").toInt(), 5);
+    order_ = qBound(0, state.value("order").toInt(), 3);
     bindings_ = state.value("keys").toObject();
     Keys::install(this, bindings_, false, [this](const QString &action)
     {
@@ -369,6 +416,22 @@ void MainWindow::command(const QString &action)
     if (action == "打开作品" || action == "快速预览")
     {
         openReader(action == "快速预览");
+    }
+    else if (action == "搜索")
+    {
+        if (query_->isVisible())
+        {
+            query_->setFocus();
+            query_->selectAll();
+        }
+        else
+        {
+            editRules();
+        }
+    }
+    else if (action == "全选")
+    {
+        gallery_->selectAll();
     }
     else if (action == "刷新")
     {
@@ -456,6 +519,8 @@ QJsonObject MainWindow::layoutState() const
     auto state = settings_.window();
     state.insert("keys", bindings_);
     state.insert("reading", reading_);
+    state.insert("view", mode_);
+    state.insert("order", order_);
     state.insert("geometry", QString::fromLatin1(saveGeometry().toBase64()));
     state.insert("leftWidth", leftWidth_);
     state.insert("rightWidth", rightWidth_);
