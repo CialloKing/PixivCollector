@@ -1,6 +1,7 @@
 #include "GalleryView.h"
 
 #include <QDir>
+#include <QDateTime>
 #include <QFutureWatcher>
 #include <QImageReader>
 #include <QKeyEvent>
@@ -65,8 +66,22 @@ GalleryView::GalleryView(const QString &cache)
     verticalScrollBar()->setSingleStep(64);
 }
 
-void GalleryView::setCards(QList<Card> cards, qint64 selected)
+void GalleryView::setCards(QList<Card> cards, qint64 selected, int mode)
 {
+    mode_ = mode;
+    selection_.clear();
+    if (mode_ == Artist || mode_ == Timeline)
+    {
+        // 保持组内原始排序，组间只按画师或收录日期排列。
+        std::stable_sort(cards.begin(), cards.end(), [mode](const Card &a, const Card &b)
+        {
+            if (mode == Artist)
+            {
+                return a.artist < b.artist;
+            }
+            return QDateTime::fromMSecsSinceEpoch(a.added).date() > QDateTime::fromMSecsSinceEpoch(b.added).date();
+        });
+    }
     cards_ = std::move(cards);
     for (const auto &hash : std::as_const(unavailable_))
     {
@@ -79,9 +94,12 @@ void GalleryView::setCards(QList<Card> cards, qint64 selected)
         if (cards_[i].id == selected)
         {
             selected_ = i;
+            selection_.insert(selected);
             break;
         }
     }
+    anchor_ = selected_;
+    emit selectionChanged(int(selection_.size()));
     layoutCards();
     if (selected_ < 0)
     {
@@ -130,16 +148,54 @@ void GalleryView::layoutCards()
     QList<int> heights(columns, gap / 2);
     rects_.clear();
     bottoms_.clear();
-    int bottom = 0;
-    for (const auto &card : cards_)
+    headings_.clear();
+    int bottom = gap / 2;
+    int x = gap / 2;
+    int y = bottom;
+    QString previous;
+    const int rowHeight = width_ * scale_ / 125;
+    for (const auto &card : std::as_const(cards_))
     {
         const auto size = card.cover.size;
-        const int height = qMax(1, qRound(double(width) * size.height() / size.width()));
-        const auto shortest = std::min_element(heights.begin(), heights.end());
-        const int column = int(shortest - heights.begin());
-        rects_.append(QRect(gap / 2 + column * (width + gap), *shortest, width, height + caption_));
-        *shortest += rects_.last().height() + gap;
-        bottom = qMax(bottom, *shortest);
+        if (mode_ == Artist || mode_ == Timeline)
+        {
+            const auto group = mode_ == Artist ? (card.artist.isEmpty() ? QString("未知画师") : card.artist)
+                : QDateTime::fromMSecsSinceEpoch(card.added).date().toString("yyyy-MM-dd");
+            if (group != previous)
+            {
+                headings_.insert(bottom, group);
+                bottom += fontMetrics().height() + gap;
+                heights.fill(bottom);
+                previous = group;
+            }
+        }
+        if (mode_ == List)
+        {
+            const int h = caption_ + gap * 3;
+            rects_.append(QRect(x, bottom, available - gap, h));
+            bottom += h + gap;
+        }
+        else if (mode_ == Rows)
+        {
+            const int w = qBound(1, qRound(double(rowHeight) * size.width() / size.height()), qMax(1, available - gap));
+            if (x + w > available)
+            {
+                x = gap / 2;
+                y = bottom;
+            }
+            rects_.append(QRect(x, y, w, rowHeight + caption_));
+            x += w + gap;
+            bottom = y + rowHeight + caption_ + gap;
+        }
+        else
+        {
+            const int h = mode_ == Squares ? width : qMax(1, qRound(double(width) * size.height() / size.width()));
+            const auto shortest = std::min_element(heights.begin(), heights.end());
+            const int column = int(shortest - heights.begin());
+            rects_.append(QRect(gap / 2 + column * (width + gap), *shortest, width, h + caption_));
+            *shortest += rects_.last().height() + gap;
+            bottom = qMax(bottom, *shortest);
+        }
         // 前缀最大底边单调递增，超长图也不会在滚动时被错误跳过。
         bottoms_.append(bottom);
     }
@@ -185,6 +241,12 @@ void GalleryView::paintEvent(QPaintEvent *)
     painter.fillRect(viewport()->rect(), palette().window());
     const int offset = verticalScrollBar()->value();
     const auto metrics = fontMetrics();
+    painter.setPen(palette().text().color());
+    for (auto it = headings_.lowerBound(offset - metrics.height()); it != headings_.end()
+        && it.key() < offset + viewport()->height(); ++it)
+    {
+        painter.drawText(8, it.key() - offset + metrics.ascent(), it.value());
+    }
     for (int i = firstVisible(); i < rects_.size(); ++i)
     {
         const auto bounds = rects_[i].translated(0, -offset);
@@ -198,7 +260,11 @@ void GalleryView::paintEvent(QPaintEvent *)
         }
         const auto &card = cards_[i];
         const auto &file = card.cover;
-        const auto picture = bounds.adjusted(0, 0, 0, -caption_);
+        auto picture = bounds.adjusted(0, 0, 0, -caption_);
+        if (mode_ == List)
+        {
+            picture = QRect(bounds.topLeft(), QSize(bounds.height(), bounds.height()));
+        }
         QPainterPath clip;
         clip.addRoundedRect(bounds, 8, 8);
         painter.fillPath(clip, palette().base());
@@ -207,7 +273,17 @@ void GalleryView::paintEvent(QPaintEvent *)
         const auto *image = images_.object(file.hash);
         if (image && !image->isNull())
         {
-            painter.drawImage(picture, *image);
+            if (mode_ == Squares)
+            {
+                const int edge = qMin(image->width(), image->height());
+                painter.drawImage(picture, *image, QRect((image->width() - edge) / 2, (image->height() - edge) / 2, edge, edge));
+            }
+            else
+            {
+                QRect scaled(QPoint(), image->size().scaled(picture.size(), Qt::KeepAspectRatio));
+                scaled.moveCenter(picture.center());
+                painter.drawImage(scaled, *image);
+            }
         }
         else
         {
@@ -220,20 +296,37 @@ void GalleryView::paintEvent(QPaintEvent *)
             painter.drawText(picture, Qt::AlignCenter, image ? "暂无预览" : "加载中…");
         }
         painter.restore();
-        if (selected_ == i)
+        if (selection_.contains(card.id))
         {
             painter.setPen(QPen(palette().highlight(), 3));
             painter.drawPath(clip);
         }
         auto line = QRect(bounds.left() + 10, picture.bottom() + 5, bounds.width() - 20, metrics.height());
-        QString title = card.title;
-        if (title.isEmpty())
+        if (mode_ == List)
         {
-            title = card.pid.isEmpty() ? file.relative.section('/', -1) : "PID " + card.pid;
+            line = QRect(picture.right() + 14, bounds.center().y() - metrics.height(),
+                bounds.width() - picture.width() - 24, metrics.height());
+        }
+        const auto title = card.name();
+        if (QColor::isValidColorName(card.marks.color))
+        {
+            painter.fillRect(bounds.right() - 14, bounds.top() + 7, 8, 16, QColor(card.marks.color));
         }
         painter.setPen(palette().text().color());
         painter.drawText(line, Qt::AlignVCenter, metrics.elidedText(title, Qt::ElideRight, line.width()));
         QStringList tags;
+        if (card.marks.favorite)
+        {
+            tags << "♥";
+        }
+        if (card.marks.rating)
+        {
+            tags << QString("★%1").arg(card.marks.rating);
+        }
+        if (card.incomplete())
+        {
+            tags << "缺页";
+        }
         if (file.status != "ok")
         {
             tags << (file.status == "offline" ? "离线" : file.status == "missing" ? "缺失" : "未核实");
@@ -254,20 +347,92 @@ void GalleryView::paintEvent(QPaintEvent *)
         {
             tags << card.artist;
         }
+        if (mode_ == List)
+        {
+            tags << QString("%1 × %2").arg(file.size.width()).arg(file.size.height())
+                 << QLocale().formattedDataSize(card.bytes) << card.tags.join("、");
+        }
         painter.setPen(palette().placeholderText().color());
         painter.drawText(line.translated(0, metrics.height()), Qt::AlignVCenter,
             metrics.elidedText(tags.join(" · "), Qt::ElideRight, line.width()));
     }
 }
 
-void GalleryView::select(int index)
+QList<Card> GalleryView::selection() const
 {
-    if (index >= 0 && index < cards_.size())
+    QList<Card> result;
+    for (const auto &card : cards_)
     {
-        selected_ = index;
-        viewport()->update();
-        emit chosen(cards_[index]);
+        if (selection_.contains(card.id))
+        {
+            result << card;
+        }
     }
+    return result;
+}
+
+void GalleryView::selectAll()
+{
+    if (cards_.isEmpty())
+    {
+        return;
+    }
+    if (selected_ < 0)
+    {
+        select(0);
+    }
+    for (const auto &card : std::as_const(cards_))
+    {
+        selection_.insert(card.id);
+    }
+    emit selectionChanged(int(selection_.size()));
+    viewport()->update();
+}
+
+void GalleryView::select(int index, Qt::KeyboardModifiers modifiers)
+{
+    if (index < 0 || index >= cards_.size())
+    {
+        return;
+    }
+    if (!(modifiers & Qt::ControlModifier))
+    {
+        selection_.clear();
+    }
+    if ((modifiers & Qt::ShiftModifier) && anchor_ >= 0)
+    {
+        for (int i = qMin(anchor_, index); i <= qMax(anchor_, index); ++i)
+        {
+            selection_.insert(cards_[i].id);
+        }
+    }
+    else
+    {
+        anchor_ = index;
+        if (!selection_.remove(cards_[index].id))
+        {
+            selection_.insert(cards_[index].id);
+        }
+    }
+    selected_ = index;
+    if (!selection_.contains(cards_[index].id))
+    {
+        selected_ = -1;
+        for (int i = 0; i < cards_.size(); ++i)
+        {
+            if (selection_.contains(cards_[i].id))
+            {
+                selected_ = i;
+                break;
+            }
+        }
+    }
+    viewport()->update();
+    if (selected_ >= 0)
+    {
+        emit chosen(cards_[selected_]);
+    }
+    emit selectionChanged(int(selection_.size()));
 }
 
 void GalleryView::mousePressEvent(QMouseEvent *event)
@@ -277,7 +442,7 @@ void GalleryView::mousePressEvent(QMouseEvent *event)
     {
         if (rects_[i].contains(point))
         {
-            select(i);
+            select(i, event->modifiers());
             return;
         }
     }

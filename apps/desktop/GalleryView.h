@@ -12,8 +12,14 @@ class GalleryView final : public QAbstractScrollArea
     Q_OBJECT
 
 public:
+    enum Layout
+    {
+        Waterfall, Rows, Squares, List, Timeline, Artist
+    };
     explicit GalleryView(const QString &cache);
-    void setCards(QList<Card> cards, qint64 selected);
+    void setCards(QList<Card> cards, qint64 selected, int mode = Waterfall);
+    void selectAll();
+    QList<Card> selection() const;
     void setScale(int percent);
     qint64 selected() const;
     int currentIndex() const;
@@ -22,6 +28,7 @@ public:
 signals:
     void chosen(const Card &card);
     void activated();
+    void selectionChanged(int count);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -33,7 +40,7 @@ protected:
 
 private:
     void layoutCards();
-    void select(int index);
+    void select(int index, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
     void request(const Location &file);
     int firstVisible() const;
 
@@ -41,6 +48,10 @@ private:
     QList<Card> cards_;
     QList<QRect> rects_;
     QList<int> bottoms_;
+    QMap<int, QString> headings_;
+    QSet<qint64> selection_;
+    int anchor_ = -1;
+    int mode_ = Waterfall;
     QCache<QString, QImage> images_;
     QSet<QString> loading_;
     QSet<QString> unavailable_;

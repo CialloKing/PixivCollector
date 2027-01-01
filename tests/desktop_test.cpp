@@ -117,6 +117,14 @@ private slots:
         QCOMPARE(view.selected(), cards.last().id);
         bar->setValue(0);
         QTRY_COMPARE(color(), QColor(Qt::red));
+        for (int mode = GalleryView::Waterfall; mode <= GalleryView::Artist; ++mode)
+        {
+            view.setCards(cards, cards.first().id, mode);
+            view.selectAll();
+            QCOMPARE(view.selection().size(), cards.size());
+            QCOMPARE(view.selected(), cards.first().id);
+            QVERIFY(!view.viewport()->grab().isNull());
+        }
         PageCanvas pages(nullptr);
         pages.resize(360, 360);
         auto a = cards.first().cover;
