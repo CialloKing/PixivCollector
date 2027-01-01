@@ -15,6 +15,7 @@
 #include <QSet>
 #include <QtConcurrentRun>
 #include <memory>
+#include <optional>
 #include <qt_windows.h>
 
 namespace
@@ -114,23 +115,62 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
     }
 }
 
-QByteArray readCompanion(const QDir &root, const QString &relative, int limit, ScanResult &result)
+std::optional<QByteArray> readCompanion(const QString &path, int limit)
 {
-    QFile file(root.filePath(relative));
+    QFile file(path);
     if (file.open(QIODevice::ReadOnly))
     {
-        if (file.size() > limit)
+        const auto size = file.size();
+        if (size > limit)
         {
             return QByteArray();
         }
-        const auto bytes = file.read(limit + 1);
-        if (file.error() == QFile::NoError && bytes.size() <= limit)
+        const auto bytes = file.read(size + 1);
+        if (file.error() == QFile::NoError && bytes.size() == size)
         {
             return bytes;
         }
     }
-    failed(result, relative);
-    return QByteArray();
+    return std::nullopt;
+}
+
+template<class Parse, class Visit>
+void readCompanions(QThreadPool &readers, const QDir &root, const QStringList &files, int limit,
+                    ScanResult &result, ScanControl &control, Parse parse, Visit visit)
+{
+    using Parsed = std::optional<decltype(parse(QByteArray()))>;
+    QList<QFuture<Parsed>> pending;
+    qsizetype cursor = 0;
+    for (const auto &relative : files)
+    {
+        if (control.pause)
+        {
+            break;
+        }
+        // 按文件名顺序合并，避免并行完成顺序改变多份 JSON 的优先级。限制大清单的同时驻留数量。
+        while (cursor < files.size() && pending.size() < 8)
+        {
+            const auto path = root.filePath(files.at(cursor++));
+            pending.append(QtConcurrent::run(&readers, [path, limit, parse]() -> Parsed
+            {
+                const auto bytes = readCompanion(path, limit);
+                if (!bytes)
+                {
+                    return std::nullopt;
+                }
+                return parse(*bytes);
+            }));
+        }
+        const auto value = pending.takeFirst().takeResult();
+        if (value)
+        {
+            visit(relative, *value);
+        }
+        else
+        {
+            failed(result, relative);
+        }
+    }
 }
 
 class Descriptions
@@ -161,45 +201,25 @@ public:
         }
     }
 
-    QString read(const QDir &root, const QString &key, const QString &stem, const QString &pid,
-                 ScanResult &result)
+    QString match(const QString &key, const QString &stem, const QString &pid) const
     {
-        const auto path = byName.value(key, byName.value(stem, byPid.value(pid)));
-        if (path.isEmpty())
-        {
-            return QString();
-        }
-        if (!cache.contains(path))
-        {
-            // 只打开匹配到的文件，多页共用的简介只读一次。
-            constexpr int limit = 1024 * 1024;
-            const auto bytes = readCompanion(root, path, limit, result);
-            QString text;
-            if (bytes.isValidUtf8() && !bytes.contains('\0'))
-            {
-                text = QString::fromUtf8(bytes).replace("\r\n", "\n").trimmed();
-            }
-            cache.insert(path, text);
-        }
-        return cache.value(path);
+        return byName.value(key, byName.value(stem, byPid.value(pid)));
     }
 
 private:
-    QHash<QString, QString> byName, byPid, cache;
+    QHash<QString, QString> byName, byPid;
 };
 
-Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpression &pattern,
-                      ScanResult &result, ScanControl &control)
+Sidecars loadSidecars(QThreadPool &readers, const QDir &root, const Folder &folder,
+                      const QRegularExpression &pattern, ScanResult &result, ScanControl &control)
 {
     Sidecars index;
     QHash<QString, QJsonObject> byPid, byName, results;
-    for (const auto &relative : folder.json)
+    readCompanions(readers, root, folder.json, 8 * 1024 * 1024, result, control, [](const QByteArray &bytes)
     {
-        if (control.pause)
-        {
-            break;
-        }
-        const auto doc = QJsonDocument::fromJson(readCompanion(root, relative, 8 * 1024 * 1024, result));
+        return QJsonDocument::fromJson(bytes);
+    }, [&](const QString &relative, const QJsonDocument &doc)
+    {
         if (doc.isArray())
         {
             for (const auto &item : doc.array())
@@ -212,14 +232,14 @@ Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpr
                     results.insert(pid, BatchDownloader::source(row));
                 }
             }
-            continue;
+            return;
         }
         const auto json = doc.object();
         if (json.contains("schemaVersion"))
         {
             // 有版本清单时始终按路径和摘要核对，不能用同名匹配绕过校验。
             readSidecar(index, json, folder.relative);
-            continue;
+            return;
         }
         const auto work = BatchDownloader::source(json);
         if (!work.isEmpty())
@@ -228,16 +248,18 @@ Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpr
             {
                 // 逐文件清单只能匹配同名原件，不能把单页摘要套用到整部作品。
                 index.insert(relative.chopped(5).toCaseFolded(), Sidecar(work, json.value("index").toInt(), json));
-                continue;
+                return;
             }
             byPid.insert(work.value("id").toString(), work);
             const auto suffix = relative.endsWith("-meta.json", Qt::CaseInsensitive) ? 10 : 5;
             byName.insert(relative.chopped(suffix).toCaseFolded(), work);
         }
-    }
+    });
     if (!byPid.isEmpty() || !results.isEmpty() || !folder.text.isEmpty())
     {
         Descriptions descriptions(folder.text, byName);
+        QHash<QString, QStringList> matches;
+        QStringList paths;
         // 元数据只有一条，不能把所有文件都归到元数据的第 0 页。
         for (const auto &relative : folder.images)
         {
@@ -260,22 +282,41 @@ Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpr
                 }
             }
             const auto entry = index.constFind(key);
-            const auto text = descriptions.read(root, key, stem, entry == index.cend() ? name.pid : entry->pid, result);
-            if (text.isEmpty())
+            const auto path = descriptions.match(key, stem, entry == index.cend() ? name.pid : entry->pid);
+            if (!path.isEmpty())
             {
-                continue;
-            }
-            // 简介不能作为 PID、页码或文件摘要的证据。
-            if (entry == index.cend())
-            {
-                index.insert(key, Sidecar(QJsonObject(), -1));
-            }
-            for (auto it = index.find(key); it != index.end() && it.key() == key; ++it)
-            {
-                // 保持作品 JSON 和简介在多页间共享，避免为每一页复制整份资料。
-                it->description = text;
+                // 只读取匹配到的简介，多页作品共享一次读取和一份文本。
+                auto &keys = matches[path];
+                if (keys.isEmpty())
+                {
+                    paths.append(path);
+                }
+                keys.append(key);
             }
         }
+        readCompanions(readers, root, paths, 1024 * 1024, result, control, [](const QByteArray &bytes)
+        {
+            return bytes.isValidUtf8() && !bytes.contains('\0')
+                ? QString::fromUtf8(bytes).replace("\r\n", "\n").trimmed() : QString();
+        }, [&](const QString &path, const QString &text)
+        {
+            if (text.isEmpty())
+            {
+                return;
+            }
+            for (const auto &key : matches.value(path))
+            {
+                // 简介不能作为 PID、页码或文件摘要的证据。
+                if (!index.contains(key))
+                {
+                    index.insert(key, Sidecar(QJsonObject(), -1));
+                }
+                for (auto it = index.find(key); it != index.end() && it.key() == key; ++it)
+                {
+                    it->description = text;
+                }
+            }
+        });
     }
     return index;
 }
@@ -673,7 +714,7 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
         {
             folder.json.sort();
             const int errors = result.failures;
-            const auto index = loadSidecars(base, folder, pattern, result, control);
+            const auto index = loadSidecars(readers, base, folder, pattern, result, control);
             if (!online())
             {
                 failed(result, base.filePath(folder.relative));
