@@ -100,6 +100,7 @@ QWidget *MainWindow::makeFooter()
     progress_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     progress_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto *pause = new QPushButton("暂停");
+    pause->setObjectName("scanPause");
     pause->hide();
     layout->addWidget(stats_);
     layout->addWidget(progress_, 1);

@@ -2,6 +2,7 @@
 
 #include "download/Archive.h"
 #include <QThreadPool>
+#include <QElapsedTimer>
 #include <QTimer>
 
 class Engine final : public QObject
@@ -22,6 +23,7 @@ public:
 signals:
     void requestReady(const Request &request);
     void changed();
+    void activity(const QString &message);
     void problem(const QString &message);
 
 private:
@@ -37,4 +39,8 @@ private:
     QHash<qint64, Job> jobs_;
     QHash<qint64, Session> sessions_;
     qint64 last_ = 0;
+    QElapsedTimer sample_;
+    qint64 finishedBytes_ = 0;
+    qint64 sampledBytes_ = 0;
+    bool working_ = false;
 };

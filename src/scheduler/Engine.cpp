@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QFutureWatcher>
+#include <QLocale>
 #include <QSet>
 #include <QtConcurrentRun>
 
@@ -32,6 +33,7 @@ Engine::Engine(Library &library, QObject *parent)
     pixivProxy = loadProxy(tasks.setting("pixivProxy"));
     connect(&timer_, &QTimer::timeout, this, &Engine::schedule);
     timer_.start(500);
+    sample_.start();
 }
 
 Engine::~Engine()
@@ -122,6 +124,19 @@ void Engine::dispatch()
             }
         }
     }
+    if (sample_.elapsed() >= 500 && (working_ || !runs.isEmpty()))
+    {
+        qint64 bytes = finishedBytes_;
+        for (const auto &job : std::as_const(jobs_))
+        {
+            bytes += job.budget->bytes.load();
+        }
+        const auto speed = (bytes - sampledBytes_) * 1000 / sample_.restart();
+        sampledBytes_ = bytes;
+        working_ = !runs.isEmpty();
+        emit activity(working_ ? QString("任务 %1 · 传输 %2 · %3/s%4").arg(runs.size()).arg(jobs_.size())
+            .arg(QLocale().formattedDataSize(speed), tasks.limited() ? " · 站点限流" : "") : "队列空闲");
+    }
     if (runs.isEmpty() || tasks.limited())
     {
         return;
@@ -211,6 +226,7 @@ bool Engine::start(const Run &run)
         connect(watcher, &QFutureWatcher<Network::Result>::finished, this, [this, watcher, job]()
         {
             watcher->deleteLater();
+            finishedBytes_ += job.budget->bytes.load();
             jobs_.remove(job.id);
             sessions_.remove(job.id);
             try

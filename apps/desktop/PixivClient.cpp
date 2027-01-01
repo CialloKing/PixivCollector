@@ -94,7 +94,13 @@ void PixivClient::send(const Request &request)
     {
         if (account.uid == request.session.uid)
         {
-            view->start(Profiles().folder(account.profile), LoginView::Restore);
+            const auto folder = Profiles().folder(account.profile);
+            if (folder.isEmpty())
+            {
+                finish(id, QJsonObject(), 401);
+                return;
+            }
+            view->start(folder, LoginView::Restore);
             return;
         }
     }

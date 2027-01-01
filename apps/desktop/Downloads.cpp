@@ -61,6 +61,9 @@ public:
         auto *top = new QHBoxLayout;
         top->addWidget(Style::label("下载管理", "heading"));
         top->addStretch();
+        auto *activity = Style::label("", "note");
+        top->addWidget(activity);
+        connect(&engine_, &Engine::activity, activity, &QLabel::setText);
         action(top, "网络与并发", [this]()
         {
             DownloadForms::network(this, engine_, selected());
@@ -328,6 +331,10 @@ private:
                 {
                     reason.prepend(rows.text(11) + " · ");
                 }
+                if (rows.number(14))
+                {
+                    reason += QString(" · 已重试 %1 次").arg(rows.number(14));
+                }
                 if (rows.number(13) > QDateTime::currentSecsSinceEpoch())
                 {
                     reason += " · 等待至 " + QDateTime::fromSecsSinceEpoch(rows.number(13)).toString("HH:mm:ss");
@@ -357,7 +364,7 @@ private:
     void preview(QTreeWidgetItem *item)
     {
         ++generation_;
-        if (reply_)
+        if (reply_ && reply_->isRunning())
         {
             reply_->abort();
         }
@@ -365,6 +372,11 @@ private:
         note_.setText(item ? item->text(0) + "  " + item->text(3) + "\n" + item->text(4)
                            : "选择页面查看目标与判断依据。关闭窗口后任务继续。");
         if (!item || !item->parent() || selected().phase != "preview" || tasks_.limited())
+        {
+            return;
+        }
+        const auto uid = selected().uid;
+        if (!library_.accounts().active(library_.accounts().session(uid)))
         {
             return;
         }
@@ -377,6 +389,8 @@ private:
         QNetworkRequest request(url);
         request.setRawHeader("Referer", "https://www.pixiv.net/");
         request.setTransferTimeout(12000);
+        request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         auto *reply = manager_.get(request);
         reply_ = reply;
@@ -390,6 +404,18 @@ private:
         connect(reply, &QNetworkReply::finished, this, [this, reply, generation = generation_]()
         {
             reply->deleteLater();
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 429)
+            {
+                const int delay = reply->rawHeader("Retry-After").toInt();
+                try
+                {
+                    tasks_.throttle(delay > 0 ? delay : 60);
+                }
+                catch (const std::exception &e)
+                {
+                    note_.setText(QString::fromUtf8(e.what()));
+                }
+            }
             if (generation == generation_ && reply->error() == QNetworkReply::NoError)
             {
                 const auto image = QImage::fromData(reply->readAll());
@@ -435,6 +461,14 @@ void MainWindow::setupDownloads()
         refreshGallery(gallery_->selected());
     });
     connect(engine, &Engine::problem, progress_, &QLabel::setText);
+    connect(engine, &Engine::activity, this, [this](const QString &message)
+    {
+        if (!findChild<QPushButton *>("scanPause")->isVisible())
+        {
+            progress_->setText(message);
+            progress_->setToolTip(message);
+        }
+    });
     const auto open = [this, engine](bool create)
     {
         Manager dialog(this, library_, *engine);
