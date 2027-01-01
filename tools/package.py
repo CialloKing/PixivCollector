@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = """
 PixivCollector.exe PixivCollectorCLI.exe WebView2Loader.dll
-Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Svg.dll Qt6Network.dll
+Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Svg.dll Qt6Network.dll Qt6Concurrent.dll
 archive.dll sqlite3.dll brotlicommon.dll brotlidec.dll bz2.dll double-conversion.dll
 freetype.dll harfbuzz.dll jpeg62.dll libpng16.dll libsharpyuv.dll libwebp.dll
 libwebpdemux.dll libwebpmux.dll libz.dll md4c.dll pcre2-16.dll

@@ -12,6 +12,8 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QSet>
+#include <QThreadPool>
+#include <QtConcurrentMap>
 #include <filesystem>
 #include <qt_windows.h>
 
@@ -287,8 +289,23 @@ QString sidecarKey(const Sidecars &index, const QString &relative)
     return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex());
 }
 
+struct Previous
+{
+    qint64 id = 0;
+    qint64 localId = 0;
+    qint64 manualWork = 0;
+    int page = -1;
+    QString hash;
+    bool hadSidecar = false;
+    bool reuse = false;
+};
+
 struct Image
 {
+    Previous old;
+    QString path;
+    QString sidecar;
+    bool valid = false;
     QString relative;
     QString stamp;
     QString hash;
@@ -298,10 +315,10 @@ struct Image
     Clues clues;
 };
 
-bool inspect(Image &image, const QString &path, const Sidecars &index,
+bool inspect(Image &image, const Sidecars &index,
              const QRegularExpression &pattern, ScanControl &control)
 {
-    QFile file(path);
+    QFile file(image.path);
     if (!file.open(QIODevice::ReadOnly))
     {
         return false;
@@ -315,53 +332,44 @@ bool inspect(Image &image, const QString &path, const Sidecars &index,
         return false;
     }
     image.bytes = file.size();
-    QCryptographicHash digest(QCryptographicHash::Sha256);
-    QFile source(path);
-    if (!source.open(QIODevice::ReadOnly))
+    if (image.hash.isEmpty())
     {
-        return false;
-    }
-    while (!source.atEnd() && !control.pause)
-    {
-        const auto block = source.read(512 * 1024);
-        if (block.isEmpty())
+        QCryptographicHash digest(QCryptographicHash::Sha256);
+        QFile source(image.path);
+        if (!source.open(QIODevice::ReadOnly))
         {
             return false;
         }
-        digest.addData(block);
+        while (!source.atEnd() && !control.pause)
+        {
+            const auto block = source.read(512 * 1024);
+            if (block.isEmpty())
+            {
+                return false;
+            }
+            digest.addData(block);
+        }
+        if (control.pause || source.error() != QFile::NoError || source.pos() != image.bytes)
+        {
+            return false;
+        }
+        image.hash = QString::fromLatin1(digest.result().toHex());
     }
-    if (control.pause || source.error() != QFile::NoError || source.pos() != image.bytes)
-    {
-        return false;
-    }
-    image.hash = QString::fromLatin1(digest.result().toHex());
     auto &clues = image.clues;
     readMatches(clues, index, image.relative, image.hash, image.bytes);
     readName(clues, image.relative, pattern);
     clues.embedded(reader);
-    return fileStamp(path) == image.stamp;
+    return fileStamp(image.path) == image.stamp;
 }
 
-struct Previous
-{
-    qint64 id = 0;
-    qint64 localId = 0;
-    qint64 manualWork = 0;
-    int page = -1;
-    QString hash;
-    bool hadSidecar = false;
-    bool reuse = false;
-};
-
-Previous lookup(Database &db, qint64 root, const Image &image, const QString &sidecar,
-                bool full, qint64 resume)
+void lookup(Database &db, qint64 root, Image &image, bool full, qint64 resume)
 {
     Query row(db, R"(
         SELECT f.id,w.site,f.work_id,f.manual,coalesce(f.page_no,-1),b.sha256,
                f.stamp,f.sidecar,f.seen,f.status
         FROM file_location f JOIN work w ON f.work_id=w.id JOIN blob_content b ON f.content_id=b.id
         WHERE root_id=? AND path_key=?)", root, image.relative.toCaseFolded());
-    Previous old;
+    auto &old = image.old;
     if (row.next())
     {
         old.id = row.number();
@@ -369,11 +377,17 @@ Previous lookup(Database &db, qint64 root, const Image &image, const QString &si
         old.manualWork = row.number(3) ? row.number(2) : 0;
         old.page = int(row.number(4));
         old.hash = row.text(5);
-        old.hadSidecar = !row.text(7).isEmpty();
-        old.reuse = !image.stamp.isEmpty() && image.stamp == row.text(6) && sidecar == row.text(7)
-            && row.text(9) == "ok" && ((!full && (old.page >= 0 || old.manualWork)) || row.number(8) == resume);
+        const auto sidecar = row.text(7);
+        old.hadSidecar = !sidecar.isEmpty();
+        const bool unchanged = !image.stamp.isEmpty() && image.stamp == row.text(6) && row.text(9) == "ok";
+        old.reuse = unchanged && image.sidecar == sidecar
+            && ((!full && (old.page >= 0 || old.manualWork)) || row.number(8) == resume);
+        if (unchanged && !full)
+        {
+            // 只改了简介、元数据或识别规则时仍要重读内嵌线索，但不用再哈希整张原图。
+            image.hash = old.hash;
+        }
     }
-    return old;
 }
 
 void saveCompanion(Database &db, qint64 work, const Clues &clues, bool manual)
@@ -401,15 +415,14 @@ void saveCompanion(Database &db, qint64 work, const Clues &clues, bool manual)
         work, clues.source.value("description").toString()).next();
 }
 
-void store(Database &db, qint64 root, qint64 generation, const Image &image,
-           const Previous &old, const QString &sidecar)
+void store(Database &db, qint64 root, qint64 generation, const Image &image)
 {
+    const auto &old = image.old;
     const auto &clues = image.clues;
     const bool manual = old.manualWork && old.hash == image.hash;
     const auto pid = clues.conflict ? QString() : clues.pid;
     const int page = manual ? old.page : pid.isEmpty() ? -1 : clues.page;
     const QString evidence = (clues.conflict ? "线索冲突\n" : QString()) + clues.evidence.join('\n');
-    Transaction tx(db);
     const auto work = manual ? old.manualWork : assignWork(db, pid, page, old.localId);
     if (old.localId && old.localId != work)
     {
@@ -429,7 +442,7 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
             sidecar=excluded.sidecar,seen=excluded.seen,work_id=excluded.work_id,page_no=excluded.page_no,
             manual=excluded.manual,evidence=excluded.evidence,title=excluded.title,artist=excluded.artist,
             metadata=excluded.metadata,content_id=excluded.content_id,status='ok')",
-        root, image.relative, image.relative.toCaseFolded(), image.stamp, sidecar, generation, work,
+        root, image.relative, image.relative.toCaseFolded(), image.stamp, image.sidecar, generation, work,
         page, manual, evidence, clues.title, clues.artist, clues.metadata.join('\n'), image.hash, image.bytes).next();
     const auto file = old.id ? old.id : sqlite3_last_insert_rowid(db.handle());
     Query(db, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
@@ -437,7 +450,36 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
     {
         Query(db, "INSERT INTO hash_candidate VALUES(?,?,?)", file, pid, evidence).next();
     }
+}
+
+void writeBatch(Database &db, qint64 root, qint64 generation, const QList<Image> &batch,
+                ScanResult &result, ScanControl &control)
+{
+    Transaction tx(db);
+    int processed = 0, skipped = 0;
+    for (const auto &image : batch)
+    {
+        if (image.old.reuse)
+        {
+            Query(db, "UPDATE file_location SET seen=?,path=? WHERE id=?",
+                generation, image.relative, image.old.id).next();
+            ++skipped;
+        }
+        else if (image.valid)
+        {
+            store(db, root, generation, image);
+            ++processed;
+        }
+        else
+        {
+            failed(result, image.relative);
+            Query(db, "UPDATE file_location SET status='unreadable',seen=? WHERE id=?",
+                generation, image.old.id).next();
+        }
+    }
     tx.commit();
+    control.skipped += skipped;
+    control.processed += processed;
 }
 
 // 等直接线索入库后再关联副本，避免遍历顺序决定未知文件的归属。推断结果不能反过来作为证据。
@@ -557,6 +599,8 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
         throw std::runtime_error("该目录正在扫描。");
     }
     const QDir base(root.path);
+    QThreadPool readers;
+    readers.setMaxThreadCount(qBound(1, QThread::idealThreadCount(), 4));
     QSet<QString> exports;
     Query outputs(db, "SELECT stamp FROM media WHERE kind='export'");
     while (outputs.next())
@@ -586,39 +630,50 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
             {
                 return;
             }
-            for (const auto &relative : folder.images)
+            // 只在写入时占用 SQLite 写锁。短批次限制并发读图的内存和暂停时需重做的工作。
+            constexpr qsizetype batchSize = 32;
+            QList<Image> batch;
+            batch.reserve(batchSize);
+            for (qsizetype start = 0; start < folder.images.size() && !control.pause; start += batchSize)
             {
+                batch.clear();
+                const auto end = qMin(start + batchSize, folder.images.size());
+                bool inspectBatch = false;
+                for (auto n = start; n < end && !control.pause; ++n)
+                {
+                    Image image;
+                    image.relative = folder.images.at(n);
+                    image.path = base.filePath(image.relative);
+                    image.stamp = fileStamp(image.path);
+                    if (exports.contains(image.stamp))
+                    {
+                        continue;
+                    }
+                    image.sidecar = sidecarKey(index, image.relative);
+                    lookup(db, id, image, full, resume);
+                    inspectBatch |= !image.old.reuse;
+                    batch.append(std::move(image));
+                }
+                if (inspectBatch)
+                {
+                    QtConcurrent::blockingMap(&readers, batch, [&](Image &image)
+                    {
+                        if (!control.pause && !image.old.reuse && !image.stamp.isEmpty())
+                        {
+                            image.valid = inspect(image, index, pattern, control);
+                        }
+                    });
+                }
                 if (control.pause)
                 {
                     break;
                 }
-                Image image;
-                image.relative = relative;
-                const auto path = base.filePath(relative);
-                image.stamp = fileStamp(path);
-                if (exports.contains(image.stamp))
+                if (!online())
                 {
-                    continue;
+                    failed(result, base.filePath(folder.relative));
+                    return;
                 }
-                const auto sidecar = sidecarKey(index, relative);
-                const auto old = lookup(db, id, image, sidecar, full, resume);
-                if (old.reuse)
-                {
-                    Query(db, "UPDATE file_location SET seen=?,path=? WHERE id=?", generation, relative, old.id).next();
-                    ++control.skipped;
-                    continue;
-                }
-                if (!image.stamp.isEmpty() && inspect(image, path, index, pattern, control) && online())
-                {
-                    store(db, id, generation, image, old, sidecar);
-                    ++control.processed;
-                }
-                else if (!control.pause)
-                {
-                    failed(result, relative);
-                    Query(db, "UPDATE file_location SET status='unreadable',seen=? WHERE id=?",
-                        generation, old.id).next();
-                }
+                writeBatch(db, id, generation, batch, result, control);
             }
         });
         matchCopies(db, control);
