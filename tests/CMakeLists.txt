@@ -28,3 +28,10 @@ deploy_images(desktop_test)
 deploy_webview(desktop_test)
 add_test(NAME desktop COMMAND desktop_test -platform offscreen -o -,txt)
 set_tests_properties(desktop PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_SCALE_FACTOR=1")
+
+# 只在明确指定目标时构建，性能测量使用独立的可丢弃图库。
+add_executable(gallery_benchmark EXCLUDE_FROM_ALL ../tools/benchmark.cpp)
+target_link_libraries(gallery_benchmark PRIVATE collector_desktop Qt6::Test psapi)
+deploy_plugin(gallery_benchmark QOffscreenIntegrationPlugin platforms)
+deploy_webview(gallery_benchmark)
+deploy_images(gallery_benchmark)
