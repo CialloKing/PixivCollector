@@ -174,7 +174,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         const bool artist = name == "画师";
         const bool list = name == "收藏" || name == "关注";
         file->setVisible(name == "作品");
-        input.setVisible(!rank && name != "关注新作");
+        form->setRowVisible(&input, !rank && name != "关注新作");
         input.setPlaceholderText(artist ? "画师 UID 或主页，每行一位" : search ? "输入标签表达式"
             : list ? "标签（可留空）" : "每行一个作品 ID 或链接，可拖入 TXT、CSV。指定页示例  12345,0");
         kind.setVisible(search || rank);
@@ -190,6 +190,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         kind.setCurrentText(last.value("type").toString());
         order.setVisible(search);
         visibility.setVisible(list);
+        form->labelForField(range)->setVisible(name != "作品" && name != "关注");
         first.setVisible(rank);
         date.setVisible(rank);
         begin.setVisible(artist || search);
@@ -376,6 +377,8 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         dialog.accept();
     });
     submit->setObjectName("submitTask");
+    submit->setProperty("role", "primary");
+    submit->setDefault(true);
     submit->setEnabled(account.count() > 0);
     QObject::connect(&entry, &QComboBox::currentIndexChanged, &dialog, update);
     QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, [&]()

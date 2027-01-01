@@ -117,6 +117,10 @@ public:
                 reload();
             });
             controls_.insert(name, button);
+            if (name == "确认")
+            {
+                button->setProperty("role", "primary");
+            }
         }
         rerun_ = action(buttons, "重新执行", [this]()
         {
@@ -163,7 +167,11 @@ public:
             {
                 try
                 {
-                    tasks_.choose(selected().id, id, item->checkState(0) == Qt::Checked);
+                    const bool checked = item->checkState(0) == Qt::Checked;
+                    tasks_.choose(selected().id, id, checked);
+                    const QSignalBlocker block(&tree_);
+                    item->setText(4, checked ? "手动选中" : "手动排除");
+                    item->setToolTip(4, item->text(4));
                 }
                 catch (const std::exception &e)
                 {

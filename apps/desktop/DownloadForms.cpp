@@ -120,6 +120,7 @@ struct ProxyFields
 QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial)
 {
     QDialog dialog(parent);
+    dialog.setObjectName("downloadFilters");
     dialog.setWindowTitle("下载筛选");
     dialog.resize(690, 470);
     auto *column = new QVBoxLayout(&dialog);
@@ -127,7 +128,7 @@ QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial)
     column->addLayout(top);
     QComboBox presets;
     presets.setEditable(true);
-    presets.setPlaceholderText("输入预设名称");
+    presets.lineEdit()->setPlaceholderText("输入预设名称");
     auto saved = decode(tasks.setting("filters"));
     presets.addItems(saved.keys());
     top->addWidget(&presets, 1);
@@ -278,6 +279,7 @@ QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial)
 void network(QWidget *parent, Engine &engine, const Run &run)
 {
     QDialog dialog(parent);
+    dialog.setObjectName("downloadNetwork");
     dialog.setWindowTitle("下载与网络");
     auto *form = new QFormLayout(&dialog);
     const auto number = [&](const QString &label, int value, int minimum, int maximum)
