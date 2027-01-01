@@ -6,11 +6,17 @@
 
 class QPushButton;
 class QSplitter;
+class QStackedWidget;
+class QLabel;
+class GalleryView;
+class ArchiveDialog;
+class Inspector;
+class Library;
 
 class MainWindow final : public QMainWindow
 {
 public:
-    explicit MainWindow(Settings &settings);
+    MainWindow(Settings &settings, Library &library);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -19,6 +25,8 @@ protected:
 private:
     QWidget *makeHeader();
     QWidget *makeCanvas();
+    QWidget *makeFooter();
+    void refreshGallery(qint64 select = 0);
     void openSettings();
     void applyAppearance(const Appearance &value);
     void arrange();
@@ -26,6 +34,16 @@ private:
     QJsonObject layoutState() const;
 
     Settings &settings_;
+    Library &library_;
+    ArchiveDialog *archive_;
+    GalleryView *gallery_;
+    Inspector *inspector_;
+    QStackedWidget *stack_;
+    QLabel *title_;
+    QLabel *count_;
+    QLabel *stats_;
+    QLabel *progress_;
+    bool pendingOnly_ = false;
     Appearance appearance_;
     QSplitter *panes_;
     QPushButton *leftToggle_;

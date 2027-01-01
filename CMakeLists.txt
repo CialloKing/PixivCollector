@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.2)
-project(PixivCollector VERSION 0.1.0 LANGUAGES CXX)
+project(PixivCollector VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,7 @@ target_link_libraries(collector_core PUBLIC Qt6::Gui unofficial::sqlite3::sqlite
 add_library(collector_desktop STATIC
     apps/desktop/ArchiveDialog.cpp
     apps/desktop/GalleryView.cpp
+    apps/desktop/Inspector.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)

@@ -56,6 +56,13 @@ QString parse(const QByteArray &bytes, QJsonObject &root)
     {
         return "外观配置格式错误。";
     }
+    const auto library = root.value("library");
+    const auto database = library.toObject().value("database");
+    if ((!library.isUndefined() && !library.isObject())
+        || (!database.isUndefined() && database.toString().trimmed().isEmpty()))
+    {
+        return "图库路径配置无效。";
+    }
     return QString();
 }
 
@@ -146,6 +153,17 @@ Appearance Settings::appearance() const
 QJsonObject Settings::window() const
 {
     return root_.value("window").toObject();
+}
+
+QString Settings::databasePath() const
+{
+    const auto path = root_.value("library").toObject().value("database").toString("data/library.db");
+    auto base = QFileInfo(path_).absoluteDir();
+    if (base.dirName() == "config")
+    {
+        base.cdUp();
+    }
+    return QDir::cleanPath(base.absoluteFilePath(path));
 }
 
 QString Settings::save(const Appearance &value, const QJsonObject &window, bool backup)

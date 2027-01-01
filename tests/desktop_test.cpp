@@ -71,7 +71,8 @@ private slots:
         QTemporaryDir dir;
         Settings settings(dir.filePath("config/settings.json"));
         QVERIFY(settings.load().isEmpty());
-        MainWindow first(settings);
+        Library library(settings.databasePath());
+        MainWindow first(settings, library);
         first.show();
         QVERIFY(QTest::qWaitForWindowExposed(&first));
         first.resize(1140, 740);
@@ -82,7 +83,7 @@ private slots:
 
         QTimer::singleShot(0, &first, [&]()
         {
-            auto *dialog = first.findChild<QDialog *>();
+            auto *dialog = QApplication::activeModalWidget();
             dialog->findChild<QComboBox *>("theme")->setCurrentIndex(2);
             dialog->findChild<QComboBox *>("density")->setCurrentIndex(0);
             dialog->findChild<QComboBox *>("scale")->setCurrentText("110%");
@@ -108,7 +109,7 @@ private slots:
         QCOMPARE(settings.appearance().theme, "dark");
         QCOMPARE(settings.appearance().scale, 110);
         QCOMPARE(settings.appearance().density, "compact");
-        MainWindow second(settings);
+        MainWindow second(settings, library);
         second.show();
         QVERIFY(QTest::qWaitForWindowExposed(&second));
         panes = second.findChild<QSplitter *>();
@@ -137,7 +138,8 @@ private slots:
         QTemporaryDir dir;
         Settings settings(dir.filePath("settings.json"));
         QVERIFY(settings.load().isEmpty());
-        MainWindow window(settings);
+        Library library(settings.databasePath());
+        MainWindow window(settings, library);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         window.move(1500, 40);

@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "library/Library.h"
 
 #include <QApplication>
 #include <QDir>
@@ -17,13 +18,23 @@ int main(int argc, char *argv[])
     Settings settings(QDir(root).filePath("config/settings.json"));
     for (;;)
     {
-        const auto error = settings.load();
+        auto error = settings.load();
         if (error.isEmpty())
         {
-            break;
+            try
+            {
+                Library library(settings.databasePath());
+                MainWindow window(settings, library);
+                window.show();
+                return app.exec();
+            }
+            catch (const std::exception &e)
+            {
+                error = QString::fromUtf8(e.what()) + "\n" + QDir::toNativeSeparators(settings.databasePath());
+            }
         }
-        QMessageBox message(QMessageBox::Warning, "无法打开配置",
-            error + "\n原配置将保留。\n" + QDir::toNativeSeparators(root));
+        QMessageBox message(QMessageBox::Warning, "无法打开配置或图库",
+            error + "\n请检查便携目录。\n" + QDir::toNativeSeparators(root));
         auto *choose = message.addButton("选择其他根目录", QMessageBox::AcceptRole);
         message.addButton("退出", QMessageBox::RejectRole);
         message.exec();
@@ -38,7 +49,4 @@ int main(int argc, char *argv[])
         }
         settings = Settings(QDir(root).filePath("config/settings.json"));
     }
-    MainWindow window(settings);
-    window.show();
-    return app.exec();
 }

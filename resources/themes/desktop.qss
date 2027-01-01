@@ -31,7 +31,7 @@ QPushButton[role="icon"], QPushButton[role="flat"], QPushButton[role="nav"] {
 }
 QPushButton[role="nav"], QPushButton[role="selected"] { text-align: left; padding: 0 10px; }
 QPushButton:disabled { color: @secondary; }
-QPushButton[role="selected"], QPushButton[role="primary"] {
+QPushButton[role="nav"]:checked, QPushButton[role="primary"] {
     background: @selected; border-color: transparent; color: @accent; font-weight: 600;
 }
 QPushButton[role="primary"] { background: #3478f6; color: white; }
@@ -40,6 +40,7 @@ QPushButton:hover:enabled, QComboBox:hover { background: @selected; color: @acce
 QPushButton:pressed:enabled { background: @line; }
 QPushButton:focus, QComboBox:focus { border: 1px solid #3478f6; }
 QScrollArea { border: none; }
+QPlainTextEdit { background: @background; color: @text; border: none; border-radius: 6px; padding: 5px; font-size: @smallpx; }
 QScrollBar:vertical { background: @panel; width: 8px; }
 QScrollBar::handle:vertical { background: @line; border-radius: 4px; min-height: 32px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }

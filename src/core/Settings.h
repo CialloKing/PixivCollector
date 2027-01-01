@@ -20,6 +20,7 @@ public:
     QString load();
     Appearance appearance() const;
     QJsonObject window() const;
+    QString databasePath() const;
     QString save(const Appearance &appearance, const QJsonObject &window, bool backup = false);
     QString exportAppearance(const QString &path, const Appearance &value) const;
     static QString importAppearance(const QString &path, Appearance &value);
