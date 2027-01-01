@@ -126,9 +126,11 @@ private slots:
         Library library(dir.filePath("media.db"));
         library.accounts().verify(library.accounts().begin(), "42", "甲");
         Tasks tasks(library);
-        auto options = decode(R"({"input":{"11":[]},"mode":"直接下载","pattern":"{pid}.{ext}"})");
+        auto options = decode(R"({"input":{"11":[]},"mode":"直接下载","pattern":"动图/画师_pid{pid}.{ext}"})");
+        QDir(dir.path()).mkdir("原件/动图");
+        const auto stem = dir.filePath("原件/动图/画师_pid11");
         const bool convert = embed && !QStandardPaths::findExecutable("ffmpeg.exe").isEmpty();
-        const auto gif = dir.filePath("原件/11.gif");
+        const auto gif = stem + ".gif";
         if (convert)
         {
             options.insert("ugoiraFormats", QJsonArray::fromStringList(QStringList() << "gif" << "webp" << "mp4"));
@@ -171,8 +173,8 @@ private slots:
             QVERIFY(result.message.contains("GIF"));
             QCOMPARE(Ugoira::read(gif), "keep");
             QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='failed'").next());
-            QVERIFY(QFileInfo(dir.filePath("原件/11.webp")).size() > 0);
-            QVERIFY(QFileInfo(dir.filePath("原件/11.mp4")).size() > 0);
+            QVERIFY(QFileInfo(stem + ".webp").size() > 0);
+            QVERIFY(QFileInfo(stem + ".mp4").size() > 0);
             QVERIFY(QFile::remove(gif));
             library.database().script("UPDATE task_page SET state='queued'");
             const auto retry = archive(job, transfer);
@@ -205,7 +207,7 @@ private slots:
         {
             QCOMPARE(zip, bundle());
         }
-        QFile metaFile(dir.filePath("原件/11-meta.json"));
+        QFile metaFile(stem + "-meta.json");
         QVERIFY(metaFile.open(QIODevice::ReadOnly));
         const auto data = QJsonDocument::fromJson(metaFile.readAll()).object();
         metaFile.close();
@@ -219,7 +221,16 @@ private slots:
         rebuildLibrary(rebuilt, QStringList() << dir.filePath("原件"), control);
         Library restored(rebuilt);
         const auto recovered = versions(restored.database());
-        QCOMPARE(recovered.size(), 1);
+        QCOMPARE(recovered.size(), convert ? 4 : 1);
+        QVERIFY(!Query(restored.database(), "SELECT 1 FROM file_location").next());
+        for (const auto &item : recovered)
+        {
+            QVERIFY(verified(item.file));
+            if (item.kind == "export")
+            {
+                QCOMPARE(item.parent, recovered.first().id);
+            }
+        }
         QCOMPARE(Ugoira::load(recovered.first()).duration, 400);
         library.database().script("UPDATE task_page SET state='queued'");
         QCOMPARE(archive(job, transfer).state, Network::Result::Success);

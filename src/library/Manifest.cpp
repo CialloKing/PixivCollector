@@ -111,6 +111,8 @@ void writeManifest(Database &db, const Root &root, qint64 work, const QString &t
         if (item.parent)
         {
             details.insert("parent", item.parent);
+            details.insert("width", item.file.size.width());
+            details.insert("height", item.file.size.height());
         }
         if (item.kind == "ugoira")
         {

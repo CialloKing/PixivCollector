@@ -1,4 +1,5 @@
 #include "Backup.h"
+#include "image/Convert.h"
 #include "library/Animation.h"
 #include "library/Content.h"
 #include "library/Recognition.h"
@@ -47,7 +48,7 @@ bool recoverPage(Database &db, qint64 work, const QString &pid, int page, const 
     return sqlite3_changes(db.handle()) == 1;
 }
 
-bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJsonObject &entry)
+qint64 recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJsonObject &entry, qint64 parent = 0)
 {
     Media media;
     media.work = work;
@@ -62,11 +63,15 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
     // 任务下载的动图按命名模板放在作品目录，只有手动导入的原包固定在内部目录。
     const bool package = media.kind == "ugoira" && file.relative.endsWith(".zip", Qt::CaseInsensitive)
         && entry.value("timeline") == file.relative + ".frames.json";
-    if ((!package && (media.kind != "backup" || !file.relative.startsWith(".pixivcollector/"))) || file.page < 0
+    const auto format = entry.value("format").toString();
+    const bool converted = media.kind == "export" && parent && entry.contains("rootId")
+        && Ugoira::conversionFormats().contains(format) && file.relative.endsWith("." + format);
+    const bool backup = media.kind == "backup" && file.relative.startsWith(".pixivcollector/");
+    if ((!package && !converted && !backup) || file.page < 0
         || QDir::isAbsolutePath(file.relative) || file.relative.contains('\\') || file.relative.contains(':')
         || file.relative.split('/').contains("..") || QDir::cleanPath(file.relative) != file.relative)
     {
-        return false;
+        return 0;
     }
     for (const auto &root : roots)
     {
@@ -78,7 +83,7 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
         {
             if (media.root)
             {
-                return false;
+                return 0;
             }
             media.root = root.id;
             file = candidate;
@@ -86,11 +91,12 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
     }
     if (!media.root)
     {
-        return false;
+        return 0;
     }
     const QStringList fields =
     {
-        "timelineHash", "timelineBytes", "frames", "duration", "cover", "coverBytes", "site", "post", "evidence"
+        "timelineHash", "timelineBytes", "frames", "duration", "cover", "coverBytes", "site", "post", "evidence",
+        "source", "format", "lossless"
     };
     for (const auto &field : fields)
     {
@@ -106,7 +112,17 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
         }
         catch (const std::exception &)
         {
-            return false;
+            return 0;
+        }
+    }
+    else if (converted)
+    {
+        media.parent = parent;
+        media.preferred = false;
+        file.size = QSize(entry.value("width").toInt(), entry.value("height").toInt());
+        if (file.size.isEmpty())
+        {
+            return 0;
         }
     }
     else
@@ -114,19 +130,18 @@ bool recoverAsset(Database &db, qint64 work, const QList<Root> &roots, const QJs
         file.size = QImageReader(file.path()).read().size();
         if (file.size.isEmpty())
         {
-            return false;
+            return 0;
         }
     }
-    recordMedia(db, media, media.root);
-    return true;
+    return recordMedia(db, media, media.root);
 }
 
-int recoverManifest(Database &db, const QList<Root> &roots, const Root &root, const QString &path)
+int recoverManifest(Database &db, const QList<Root> &roots, const Root &root, const QString &path, bool animation = false)
 {
     QFile input(path);
     const auto name = QFileInfo(path).completeBaseName();
     const auto expected = name.endsWith("-meta") ? name.chopped(5) : name;
-    if (!validPid(expected) || fileStamp(path).isEmpty()
+    if ((!animation && !validPid(expected)) || fileStamp(path).isEmpty()
         || !input.open(QIODevice::ReadOnly) || input.size() > 64 * 1024 * 1024)
     {
         return 0;
@@ -135,7 +150,22 @@ int recoverManifest(Database &db, const QList<Root> &roots, const Root &root, co
     const auto data = QJsonDocument::fromJson(bytes).object();
     const auto info = manifestSource(data);
     const auto pid = info.value("id").toString();
-    if (pid != expected)
+    const auto assets = data.value("media").toArray();
+    if (animation)
+    {
+        // 下载模板可以把画师和标题放进文件名，按清单中的相对路径绑定同名 ZIP。
+        const auto zip = QDir(root.path).relativeFilePath(path.chopped(10) + ".zip");
+        if (!validPid(pid) || info.value("type") != "ugoira"
+            || std::none_of(assets.cbegin(), assets.cend(), [&](const QJsonValue &item)
+            {
+                const auto asset = item.toObject();
+                return asset.value("role") == "ugoira" && asset.value("relativePath") == zip;
+            }))
+        {
+            return 0;
+        }
+    }
+    else if (pid != expected)
     {
         return 0;
     }
@@ -155,9 +185,27 @@ int recoverManifest(Database &db, const QList<Root> &roots, const Root &root, co
             conflicts += !recoverPage(db, work, pid, index, version.toObject());
         }
     }
-    for (const auto &asset : data.value("media").toArray())
+    QHash<qint64, qint64> packages;
+    for (const auto &item : assets)
     {
-        conflicts += !recoverAsset(db, work, roots, asset.toObject());
+        const auto asset = item.toObject();
+        if (asset.value("role") != "export")
+        {
+            const auto id = recoverAsset(db, work, roots, asset);
+            conflicts += !id;
+            if (id && asset.value("role") == "ugoira" && asset.value("id").toInteger() > 0)
+            {
+                packages.insert(asset.value("id").toInteger(), id);
+            }
+        }
+    }
+    for (const auto &item : assets)
+    {
+        const auto asset = item.toObject();
+        if (asset.value("role") == "export")
+        {
+            conflicts += !recoverAsset(db, work, roots, asset, packages.value(asset.value("parent").toInteger()));
+        }
     }
     saveSource(db, work, pid, info);
     Query(db, "UPDATE work SET artist_id=? WHERE id=?", info.value("artistId").toString(), work).next();
@@ -183,11 +231,11 @@ QString rebuildLibrary(const QString &target, const QStringList &paths, ScanCont
     int conflicts = 0;
     for (const auto &path : paths)
     {
-        const auto root = library.addRoot(path);
-        conflicts += scanRoot(library.databasePath(), root, true, control).failures;
+        library.addRoot(path);
     }
     const auto roots = library.roots();
     auto &db = library.database();
+    QHash<qint64, QStringList> pendingManifests;
     for (const auto &root : roots)
     {
         using Flag = QDirListing::IteratorFlag;
@@ -198,7 +246,38 @@ QString rebuildLibrary(const QString &target, const QStringList &paths, ScanCont
             {
                 break;
             }
-            conflicts += recoverManifest(db, roots, root, entry.filePath());
+            const auto path = entry.filePath();
+            if (path.endsWith("-meta.json") && QFileInfo::exists(path.chopped(10) + ".zip.frames.json"))
+            {
+                // 先登记并校验下载生成的 GIF / WebP，避免把它们扫描为另一件原图。
+                conflicts += recoverManifest(db, roots, root, path, true);
+            }
+            else
+            {
+                const auto name = entry.completeBaseName();
+                if (validPid(name.endsWith("-meta") ? name.chopped(5) : name))
+                {
+                    pendingManifests[root.id] << path;
+                }
+            }
+        }
+    }
+    for (const auto &root : roots)
+    {
+        if (!control.pause)
+        {
+            conflicts += scanRoot(library.databasePath(), root.id, true, control).failures;
+        }
+    }
+    for (const auto &root : roots)
+    {
+        for (const auto &path : pendingManifests.value(root.id))
+        {
+            if (control.pause)
+            {
+                break;
+            }
+            conflicts += recoverManifest(db, roots, root, path);
         }
     }
     if (control.pause)
