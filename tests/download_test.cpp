@@ -2,6 +2,7 @@
 #include "archive/Inspection.h"
 #include "library/Statistics.h"
 #include "library/Scan.h"
+#include "library/Search.h"
 #include "download/Input.h"
 #include "library/Copies.h"
 #include "library/Availability.h"
@@ -350,6 +351,90 @@ private slots:
         QCOMPARE(result.value("likeCount").toInt(), 88);
         QCOMPARE(result.value("id").toString(), "11_p0");
         QCOMPARE(QString::fromUtf8(txt.readAll()), "简介");
+    }
+
+    void bookmarkSync()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("bookmarks.db");
+        const auto next = [](Tasks &tasks)
+        {
+            tasks.save("bookmarks.last", "0");
+            tasks.save("pixiv.lastRequest", "0");
+            return tasks.nextBookmarks();
+        };
+        const auto empty = decode(R"({"body":{"works":[],"total":0}})");
+        const auto page = decode(R"({"body":{"works":[{"id":"11","title":"海","userId":"8",
+            "userName":"甲","pageCount":2,"tags":["海"],"bookmarkData":{"private":false}}],"total":2}})");
+        {
+            Library library(path);
+            auto &accounts = library.accounts();
+            accounts.verify(accounts.begin(), "42", "甲");
+            accounts.verify(accounts.begin(), "43", "乙");
+            Tasks tasks(library);
+            const auto first = tasks.nextBookmarks();
+            QVERIFY(first.url.query().contains("rest=show"));
+            QCOMPARE(first.session.uid, "42");
+            tasks.receive(first, page);
+            QVERIFY(tasks.nextBookmarks().url.isEmpty());
+            const auto other = next(tasks);
+            QCOMPARE(other.session.uid, "43");
+            tasks.receive(other, empty);
+        }
+        Library library(path);
+        Tasks tasks(library);
+        auto &accounts = library.accounts();
+        GalleryIndex index(library);
+        QCOMPARE(index.select("heart", "bookmark:42", 0).cards.first().title, "海");
+        QVERIFY(next(tasks).url.isEmpty());
+        accounts.verify(accounts.begin("42"), "42", "甲");
+        const auto resume = next(tasks);
+        QCOMPARE(resume.run.cursor, 1);
+        tasks.receive(resume, decode(R"({"body":{"works":[{"id":"12"}],"total":2}})"));
+        tasks.receive(next(tasks), empty);
+        accounts.verify(accounts.begin("43"), "43", "乙");
+        const auto hidden = next(tasks);
+        QVERIFY(hidden.url.query().contains("rest=hide"));
+        tasks.receive(hidden, decode(R"({"body":{"works":[{"id":"11"},{"id":"13"}],"total":2}})"));
+        const auto both = index.select("heart", "bookmark:42 AND bookmark:43", 0);
+        QCOMPARE(both.cards.size(), 1);
+        QCOMPARE(both.cards.first().origins.last().visibility, "hide");
+        QVERIFY(!both.cards.first().source.contains("bookmarkData"));
+        QCOMPARE(index.select("heart", "bookmark:42 OR bookmark:43", 0).cards.size(), 3);
+        QVERIFY(next(tasks).url.isEmpty());
+
+        // 首项和总数未变时只读首屏，不能据此取消第二页的收藏。
+        auto state = tasks.bookmarkStatus("42");
+        state.remove("next");
+        tasks.save("bookmarks/42", encode(state));
+        tasks.receive(next(tasks), page);
+        const auto incremental = next(tasks);
+        QVERIFY(incremental.url.query().contains("rest=hide"));
+        tasks.receive(incremental, empty);
+        QCOMPARE(index.select("heart", "bookmark:42", 0).cards.size(), 2);
+
+        // 过期回包、半份清单和限流均不能清空收藏。
+        tasks.setBookmarkSync("42", true, true);
+        const auto stale = next(tasks);
+        tasks.setBookmarkSync("42", false);
+        tasks.receive(stale, empty);
+        QVERIFY(next(tasks).url.isEmpty());
+        tasks.setBookmarkSync("42", true);
+        tasks.receive(next(tasks), empty);
+        tasks.receive(next(tasks), QJsonObject(), 429);
+        QVERIFY(next(tasks).url.isEmpty());
+        QCOMPARE(index.select("heart", "bookmark:42", 0).cards.size(), 2);
+        tasks.save("pixiv.wait", "0");
+        tasks.receive(next(tasks), empty);
+        QVERIFY(index.select("heart", "bookmark:42", 0).cards.isEmpty());
+        QCOMPARE(index.select("heart", "bookmark:43", 0).cards.size(), 2);
+        QCOMPARE(index.select("all", "", 0).cards.size(), 3);
+        tasks.setBookmarkSync("43", true, true);
+        tasks.receive(next(tasks), page);
+        tasks.receive(next(tasks), page);
+        QVERIFY(tasks.bookmarkStatus("43").contains("retry"));
+        QCOMPARE(index.select("heart", "bookmark:43", 0).cards.size(), 2);
+        QVERIFY(tasks.list().isEmpty());
     }
 
     void refreshLibrary()

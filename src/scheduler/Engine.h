@@ -1,6 +1,7 @@
 #pragma once
 
 #include "download/Archive.h"
+#include <QDeadlineTimer>
 #include <QThreadPool>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -55,6 +56,8 @@ private:
     qint64 finishedBytes_ = 0;
     qint64 sampledBytes_ = 0;
     bool refreshLast_ = false;
+    bool bookmarksLast_ = false;
+    QDeadlineTimer bookmarksStart_ = QDeadlineTimer(30000);
     bool working_ = false;
     bool stopped_ = false;
     bool standalone_ = false;

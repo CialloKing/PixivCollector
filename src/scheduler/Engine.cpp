@@ -259,15 +259,27 @@ void Engine::dispatch()
     const auto taskLimit = qBound(1, tasks.networkValue("parallelTasks", 2), 8);
     const auto refreshLibrary = [&]()
     {
-        if (!standalone_ && !requests_.contains(-1) && busy.size() < taskLimit)
+        if (standalone_ || busy.size() >= taskLimit)
         {
-            const auto refresh = tasks.nextRefresh();
+            return;
+        }
+        // 首次启动留出恢复登录的时间。两种后台任务轮流尝试，共用前台的请求间隔。
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            const bool bookmarks = attempt ? bookmarksLast_ : !bookmarksLast_;
+            if (requests_.contains(bookmarks ? -2 : -1) || (bookmarks && !bookmarksStart_.hasExpired()))
+            {
+                continue;
+            }
+            const auto refresh = bookmarks ? tasks.nextBookmarks() : tasks.nextRefresh();
             if (!refresh.url.isEmpty())
             {
+                bookmarksLast_ = bookmarks;
                 refreshLast_ = true;
                 requests_.insert(refresh.run.id, refresh);
                 busy.insert(refresh.run.id);
                 emit requestReady(refresh);
+                break;
             }
         }
     };

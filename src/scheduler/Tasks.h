@@ -77,12 +77,17 @@ public:
     void configureRefresh(QJsonObject config);
     qint64 refreshInterval(double speed);
     Request nextRefresh();
+    QJsonObject bookmarkStatus(const QString &uid);
+    void setBookmarkSync(const QString &uid, bool enabled, bool full = false);
+    Request nextBookmarks();
     void startup();
     bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
     void exclude(qint64 origin, const QString &pid);
 
 private:
     void receiveRefresh(const Request &request, const QJsonObject &data, int status);
+    void receiveBookmarks(const Request &request, const QJsonObject &data, int status);
+    void bookmarkPage(const Request &request, const QJsonObject &data, QJsonObject &state);
     bool reviewDue(qint64 now);
     void recordReview(const Request &request, const QDateTime &published, const QString &reason, bool passed);
     qint64 addPlan(Plan plan, qint64 now, bool restoring = false);

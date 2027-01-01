@@ -700,6 +700,11 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
         receiveRefresh(request, data, status);
         return;
     }
+    if (run.id == -2)
+    {
+        receiveBookmarks(request, data, status);
+        return;
+    }
     if (!current(request.session, run.id, "discover", request.pid))
     {
         return;
