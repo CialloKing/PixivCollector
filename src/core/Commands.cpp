@@ -412,6 +412,13 @@ QJsonObject Commands::tasks(const QJsonObject &request)
             {
                 return report(0, "桌面端已接管任务。");
             }
+            for (const auto &worker : run.options.value("workers").toArray())
+            {
+                if (!library_.accounts().active(library_.accounts().session(worker.toString())))
+                {
+                    return report(3, "请在桌面端核验分工账号，任务已保留。");
+                }
+            }
         }
         QEventLoop loop;
         QTimer::singleShot(250, &loop, &QEventLoop::quit);

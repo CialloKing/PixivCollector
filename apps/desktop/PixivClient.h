@@ -18,6 +18,7 @@ signals:
 
 private:
     void send(const Request &request);
+    void tryInspection();
     void finish(const QString &id, const QJsonObject &data, int status, int delay = 0);
 
     struct Channel
@@ -28,6 +29,8 @@ private:
         bool pending = false;
     };
 
+    QTimer inspectionDelay_;
+    Request inspection_;
     QHash<QString, Channel> channels_;
     Engine &engine_;
     Accounts &accounts_;

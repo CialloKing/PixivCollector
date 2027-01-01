@@ -6,6 +6,8 @@ PixivClient::PixivClient(Engine &engine, Accounts &accounts, QWidget *parent)
     : QObject(parent), engine_(engine), accounts_(accounts), host_(parent)
 {
     connect(&engine, &Engine::requestReady, this, &PixivClient::send);
+    inspectionDelay_.setSingleShot(true);
+    connect(&inspectionDelay_, &QTimer::timeout, this, &PixivClient::tryInspection);
     auto *check = new QTimer(this);
     connect(check, &QTimer::timeout, this, [this]()
     {
@@ -66,9 +68,22 @@ void PixivClient::inspect(const QString &uid, const QString &pid)
     QJsonObject options;
     options.insert("query", pid);
     request.url = Pixiv::request("作品", uid, options, 0);
+    inspection_ = request;
+    tryInspection();
+}
+
+void PixivClient::tryInspection()
+{
+    const auto request = inspection_;
     if (!accounts_.active(request.session) || engine_.tasks.limited())
     {
         emit inspected(request, QJsonObject(), accounts_.active(request.session) ? 429 : 401);
+        return;
+    }
+    // 手工检查同样读取详情。等待共享间隔时保留原会话，关闭窗口即取消。
+    if (!engine_.tasks.reserve(false))
+    {
+        inspectionDelay_.start(250);
         return;
     }
     send(request);
@@ -76,6 +91,8 @@ void PixivClient::inspect(const QString &uid, const QString &pid)
 
 void PixivClient::stopInspection()
 {
+    inspectionDelay_.stop();
+    inspection_ = Request();
     if (channels_.contains("inspect"))
     {
         channels_["inspect"].pending = false;

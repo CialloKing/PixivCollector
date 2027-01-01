@@ -246,9 +246,9 @@ bool Tasks::current(const Session &session, qint64 run, const QString &phase, co
         return false;
     }
     Query row(db_, R"(
-        SELECT t.uid,json_extract(t.snapshot,'$.workers') FROM task_run t
+        SELECT t.uid,CASE WHEN ? THEN json_extract(t.snapshot,'$.workers') END FROM task_run t
         LEFT JOIN plan_run h ON h.run=t.id LEFT JOIN task_plan p ON p.id=h.plan
-        WHERE t.id=? AND phase=? AND t.paused=0 AND coalesce(p.paused,0)=0)", run, phase);
+        WHERE t.id=? AND phase=? AND t.paused=0 AND coalesce(p.paused,0)=0)", !pid.isEmpty(), run, phase);
     if (!row.next())
     {
         return false;

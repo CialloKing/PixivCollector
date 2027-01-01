@@ -48,15 +48,24 @@ void Engine::selectRun(qint64 id)
         {
             throw std::runtime_error("独立命令行正在执行其他任务。");
         }
-        selected_ = id;
         for (const auto &run : tasks.list(true))
         {
-            if (run.id == id && !library_.accounts().active(library_.accounts().session(run.uid)))
+            if (run.id != id)
             {
-                emit restoreAccount(run.uid);
-                break;
+                continue;
             }
+            auto accounts = run.options.value("workers").toArray();
+            accounts.prepend(run.uid);
+            for (const auto &uid : std::as_const(accounts))
+            {
+                if (!library_.accounts().active(library_.accounts().session(uid.toString())))
+                {
+                    emit restoreAccount(uid.toString());
+                }
+            }
+            break;
         }
+        selected_ = id;
     }
     schedule();
 }
@@ -259,47 +268,41 @@ void Engine::dispatch()
             return a.priority > b.priority;
         });
     }
-    bool added = false;
-    do
+    for (const auto &run : std::as_const(runs))
     {
-        added = false;
-        for (const auto &run : std::as_const(runs))
+        if ((!busy.contains(run.id) && busy.size() >= taskLimit) || requests_.contains(run.id)
+            || run.wake > QDateTime::currentSecsSinceEpoch()
+            || !library_.accounts().active(library_.accounts().session(run.uid)))
         {
-            if ((!busy.contains(run.id) && busy.size() >= taskLimit) || requests_.contains(run.id)
-                || run.wake > QDateTime::currentSecsSinceEpoch()
-                || !library_.accounts().active(library_.accounts().session(run.uid)))
+            continue;
+        }
+        if (run.phase == "discover")
+        {
+            const auto request = tasks.next(run);
+            if (!request.url.isEmpty())
             {
-                continue;
-            }
-            if (run.phase == "discover" && tasks.current(library_.accounts().session(run.uid), run.id, "discover"))
-            {
-                const auto request = tasks.next(run);
-                if (!request.url.isEmpty())
+                if (!tasks.reserve(false))
                 {
-                    if (!tasks.reserve(false))
-                    {
-                        continue;
-                    }
-                    refreshLast_ = false;
-                    requests_.insert(run.id, request);
-                    busy.insert(run.id);
-                    last_ = run.id;
-                    emit requestReady(request);
+                    continue;
                 }
-                else if (request.pid.isEmpty())
-                {
-                    report(run);
-                    emit changed();
-                }
-            }
-            else if (run.phase == "queue" && jobs_.size() < fileLimit && start(run))
-            {
+                refreshLast_ = false;
+                requests_.insert(run.id, request);
                 busy.insert(run.id);
                 last_ = run.id;
-                added = true;
+                emit requestReady(request);
+            }
+            else if (request.pid.isEmpty())
+            {
+                report(run);
+                emit changed();
             }
         }
-    } while (added && jobs_.size() < fileLimit);
+        else if (run.phase == "queue" && jobs_.size() < fileLimit && start(run))
+        {
+            busy.insert(run.id);
+            last_ = run.id;
+        }
+    }
     if (foregroundFirst)
     {
         refreshLibrary();
