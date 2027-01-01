@@ -169,6 +169,10 @@ void Review::availability(QWidget *parent, Library &library, PixivClient &client
         accounts->setEnabled(true);
         start->setEnabled(true);
     });
+    Style::action(actions, "查找第三方备份", [&]()
+    {
+        backups(&dialog, library, collect());
+    });
     Style::action(actions, "关闭", [&]()
     {
         dialog.reject();
