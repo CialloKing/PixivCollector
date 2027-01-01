@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "components/Layouts.h"
+#include "components/Feedback.h"
 #include "CompareView.h"
 #include "GalleryView.h"
 #include "PageCanvas.h"
@@ -33,6 +35,28 @@ class DesktopTest : public QObject
     Q_OBJECT
 
 private slots:
+    void components()
+    {
+        Style::SettingsGroup group("浏览");
+        auto *mode = new QComboBox;
+        mode->addItems(QStringList() << "网格" << "瀑布流");
+        group.add("布局", mode);
+        auto *pages = new Style::Segments(QStringList() << "单页" << "双页");
+        group.add("阅读模式", pages, "左右翻页");
+        pages->setCurrentIndex(1);
+        QVERIFY(group.filter("瀑布流"));
+        QVERIFY(!mode->isHidden() && pages->isHidden());
+        QVERIFY(group.filter("左右翻页"));
+        QVERIFY(mode->isHidden() && !pages->isHidden());
+        QVERIFY(group.filter(""));
+        QCOMPARE(pages->currentIndex(), 1);
+        QTimer::singleShot(0, &group, []()
+        {
+            QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Return);
+        });
+        QVERIFY(!Style::confirm(&group, "确认", "移除？", QMessageBox::Cancel, Style::Button::Danger));
+    }
+
     void loginTargets()
     {
         QVERIFY(LoginView::allowed(QUrl("https://accounts.pixiv.net/login")));
