@@ -10,6 +10,8 @@ struct Decision
 {
     int match = -1;
     QString reason;
+    bool mayPass = false;
+    bool mayFail = false;
 };
 
 const QMap<QString, QString> &fields();

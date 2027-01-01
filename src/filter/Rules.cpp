@@ -104,11 +104,13 @@ void check(const QJsonObject &node, int depth, int &count)
     }
 }
 
-Decision combine(const QString &op, const QList<Decision> &list)
+Decision combine(const QString &op, const QList<Decision> &list, bool explain = true)
 {
     Decision result;
     const int decisive = op == "AND" ? 0 : 1;
     result.match = 1 - decisive;
+    result.mayPass = op == "AND";
+    result.mayFail = op == "OR";
     QStringList reasons;
     for (const auto &item : list)
     {
@@ -116,7 +118,12 @@ Decision combine(const QString &op, const QList<Decision> &list)
         {
             result.match = item.match;
         }
-        reasons << item.reason;
+        result.mayPass = decisive ? result.mayPass || item.mayPass : result.mayPass && item.mayPass;
+        result.mayFail = decisive ? result.mayFail && item.mayFail : result.mayFail || item.mayFail;
+        if (explain)
+        {
+            reasons << item.reason;
+        }
     }
     result.reason = "(" + reasons.join(" " + op + " ") + ")";
     return result;
@@ -128,6 +135,7 @@ Decision test(const QJsonObject &node, const QJsonObject &data)
     if (node.isEmpty())
     {
         result.match = 1;
+        result.mayPass = true;
         result.reason = "不限";
         return result;
     }
@@ -145,6 +153,7 @@ Decision test(const QJsonObject &node, const QJsonObject &data)
         }
         result = children.first();
         result.reason.prepend("NOT ");
+        std::swap(result.mayPass, result.mayFail);
         if (result.match >= 0)
         {
             result.match = !result.match;
@@ -205,6 +214,15 @@ Decision test(const QJsonObject &node, const QJsonObject &data)
     {
         result.match = contains(value) != (op == "不含");
     }
+    // 保留正反两种可能供 NOT 使用。缺失值不能被当成热度不足。
+    result.mayPass = result.match == 1;
+    result.mayFail = result.match == 0;
+    if (actual.isDouble() && (key == "bookmarks" || key == "views" || key == "likes"))
+    {
+        const auto limit = value.toDouble();
+        result.mayPass |= op == "至少" || (op == "等于" && limit > actual.toDouble() && limit == std::floor(limit));
+        result.mayFail |= op == "至多" || op == "等于";
+    }
     return result;
 }
 }
@@ -264,29 +282,15 @@ QList<Decision> evaluate(const QJsonObject &preset, const QJsonObject &work, con
     const auto mode = preset.value("mode").toString("逐页");
     if (!results.isEmpty() && mode != "逐页")
     {
-        int match = results.first().match;
-        if (mode != "封面")
-        {
-            // 汇总只需三值结果，不拼接整部漫画的逐页说明。
-            const int decisive = mode == "所有页" ? 0 : 1;
-            match = 1 - decisive;
-            for (const auto &page : std::as_const(results))
-            {
-                if (page.match == decisive)
-                {
-                    match = decisive;
-                    break;
-                }
-                if (page.match < 0)
-                {
-                    match = -1;
-                }
-            }
-        }
+        const Decision summary = mode == "封面" ? results.first()
+            : combine(mode == "所有页" ? "AND" : "OR", results, false);
+        const int match = summary.match;
         for (auto &item : results)
         {
             item.reason += " · " + mode + (match < 0 ? "待判断" : match ? "通过" : "排除");
             item.match = match;
+            item.mayPass = summary.mayPass;
+            item.mayFail = summary.mayFail;
         }
     }
     return results;

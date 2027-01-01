@@ -386,6 +386,11 @@ private slots:
         QCOMPARE(Rules::evaluate(composite, work, pages).first().match, 0);
         work.insert("ai", "false");
         QCOMPARE(Rules::evaluate(decode(encode(composite)), work, pages).first().match, 1);
+        work.insert("bookmarks", 30);
+        QVERIFY(Rules::evaluate(composite, work, pages).first().mayPass);
+        work.insert("ai", "true");
+        QVERIFY(!Rules::evaluate(composite, work, pages).first().mayPass);
+        work.insert("ai", "false");
         work.remove("bookmarks");
         QCOMPARE(Rules::evaluate(composite, work, pages).first().match, -1);
         rule.insert("op", "正则");
