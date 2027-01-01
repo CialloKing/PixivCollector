@@ -26,15 +26,39 @@ QString proxySettings(const QNetworkProxy &proxy)
 }
 }
 
-Engine::Engine(Library &library, QObject *parent)
-    : QObject(parent), tasks(library), library_(library)
+Engine::Engine(Library &library, QObject *parent, bool standalone)
+    : QObject(parent), tasks(library), library_(library), standalone_(standalone)
 {
     globalProxy = loadProxy(tasks.setting("globalProxy"));
     pixivProxy = loadProxy(tasks.setting("pixivProxy"));
-    tasks.startup();
+    if (!standalone_)
+    {
+        tasks.startup();
+    }
     connect(&timer_, &QTimer::timeout, this, &Engine::schedule);
     timer_.start(500);
     sample_.start();
+}
+
+void Engine::selectRun(qint64 id)
+{
+    if (standalone_)
+    {
+        if (selected_ && selected_ != id)
+        {
+            throw std::runtime_error("独立命令行正在执行其他任务。");
+        }
+        selected_ = id;
+        for (const auto &run : tasks.list(true))
+        {
+            if (run.id == id && !library_.accounts().active(library_.accounts().session(run.uid)))
+            {
+                emit restoreAccount(run.uid);
+                break;
+            }
+        }
+    }
+    schedule();
 }
 
 Engine::~Engine()
@@ -142,7 +166,7 @@ void Engine::balance()
 void Engine::dispatch()
 {
     const auto now = QDateTime::currentSecsSinceEpoch();
-    if (now != tick_)
+    if (!standalone_ && now != tick_)
     {
         tick_ = now;
         if (tasks.tick(now))
@@ -151,6 +175,13 @@ void Engine::dispatch()
         }
     }
     auto runs = tasks.list(true);
+    if (standalone_)
+    {
+        runs.removeIf([this](const Run &run)
+        {
+            return run.id != selected_;
+        });
+    }
     timer_.setInterval(runs.isEmpty() ? 1200 : 200);
     QSet<qint64> busy;
     for (const auto &request : std::as_const(requests_))

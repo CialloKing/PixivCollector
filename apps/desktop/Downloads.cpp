@@ -2,6 +2,7 @@
 #include "DownloadForms.h"
 #include "GalleryView.h"
 #include "PixivClient.h"
+#include "core/Commands.h"
 #include "Review.h"
 #include "Style.h"
 #include "providers/Pixiv.h"
@@ -524,6 +525,13 @@ private:
 void MainWindow::setupDownloads()
 {
     auto *engine = new Engine(library_, this);
+    auto *commands = new Commands(library_, *engine, this);
+    connect(commands, &Commands::updated, engine, &Engine::changed);
+    connect(commands, &Commands::progress, progress_, &QLabel::setText);
+    if (!commands->listening())
+    {
+        progress_->setText("本机命令管道不可用，其他进程不能写入此图库。");
+    }
     auto *client = new PixivClient(*engine, library_.accounts(), this);
     connect(findChild<QPushButton *>("alert"), &QPushButton::clicked, this, [this, client]()
     {

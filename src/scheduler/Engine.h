@@ -10,7 +10,12 @@ class Engine final : public QObject
     Q_OBJECT
 
 public:
-    explicit Engine(Library &library, QObject *parent = nullptr);
+    explicit Engine(Library &library, QObject *parent = nullptr, bool standalone = false);
+    void selectRun(qint64 id);
+    bool standalone() const
+    {
+        return standalone_;
+    }
     ~Engine() override;
     void receive(const Request &request, const QJsonObject &data, int status, int delay);
     void updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source);
@@ -23,6 +28,7 @@ public:
     Transfer transfer = Network::fetch;
 
 signals:
+    void restoreAccount(const QString &uid);
     void requestReady(const Request &request);
     void changed();
     void activity(const QString &message);
@@ -49,4 +55,6 @@ private:
     qint64 sampledBytes_ = 0;
     bool working_ = false;
     bool stopped_ = false;
+    bool standalone_ = false;
+    qint64 selected_ = 0;
 };

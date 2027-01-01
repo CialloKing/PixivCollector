@@ -18,6 +18,7 @@ add_library(collector_core STATIC
     src/archive/Inspection.cpp
     src/accounts/Profiles.cpp
     src/core/Settings.cpp
+    src/core/Commands.cpp
     src/download/Archive.cpp
     src/download/Input.cpp
     src/filter/Rules.cpp
@@ -133,6 +134,13 @@ function(deploy_images target)
     endif()
 endfunction()
 deploy_images(PixivCollector)
+
+add_executable(PixivCollectorCLI apps/cli/main.cpp)
+target_link_libraries(PixivCollectorCLI PRIVATE collector_desktop)
+deploy_plugin(PixivCollectorCLI QWindowsIntegrationPlugin platforms)
+deploy_plugin(PixivCollectorCLI QSchannelBackendPlugin tls)
+deploy_images(PixivCollectorCLI)
+deploy_webview(PixivCollectorCLI)
 
 include(CTest)
 if(BUILD_TESTING)
