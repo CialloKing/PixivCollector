@@ -378,6 +378,8 @@ private slots:
         Database db(dir.filePath("图库.db"), true);
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
+                  "DROP TABLE similarity_review; DROP TABLE fingerprint; DROP TABLE exclusion;"
+                  "DROP TRIGGER release_local; DROP TRIGGER file_changed; DROP TRIGGER file_added; DROP TABLE file_ref;"
                   "DROP TABLE reevaluation; DROP TABLE plan_item; DROP TABLE plan_run; DROP TABLE task_plan;"
                   "DROP TABLE task_artist; DROP TABLE task_page; DROP TABLE discovery; DROP TABLE task_run;"
                   "DROP TABLE original; DROP TABLE manifest; DROP TABLE download_setting;"
@@ -385,7 +387,7 @@ private slots:
                   "DROP TABLE account; ALTER TABLE work DROP COLUMN artist_id;"
                   "DROP TABLE source_info; DROP TABLE local_work; DROP TABLE dictionary;"
                   "DROP TABLE smart_collection; DROP TABLE file_operation;"
-                  "DROP TABLE scan_run; DROP TABLE hash_candidate; DROP TRIGGER release_local;"
+                  "DROP TABLE scan_run; DROP TABLE hash_candidate;"
                   "ALTER TABLE file_location DROP COLUMN seen;"
                   "ALTER TABLE file_location DROP COLUMN status; DELETE FROM migration WHERE version>=2;"
                   "INSERT INTO library_root(id,path,identity,pattern) VALUES(1,'test','id','');"

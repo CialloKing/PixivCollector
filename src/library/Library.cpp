@@ -176,13 +176,16 @@ Library::Library(const QString &path) : path_(QFileInfo(path).absoluteFilePath()
                 CASE WHEN o.root_id IS NOT NULL THEN 'offline'
                      WHEN s.state NOT IN ('ready','new') AND f.seen<>s.generation THEN 'unchecked'
                      ELSE f.status END AS availability,
-                b.sha256,b.width,b.height,b.bytes,coalesce(f.page_no,-1) AS page,
-                f.work_id,f.title,f.artist,f.evidence,f.manual,f.metadata,
-                EXISTS(SELECT 1 FROM original v WHERE v.work_id=f.work_id AND v.page_no=f.page_no
+                b.sha256,b.width,b.height,b.bytes,x.page,x.rowid AS ref,x.work_id,
+                CASE WHEN x.work_id=f.work_id THEN f.title ELSE x.title END AS title,
+                CASE WHEN x.work_id=f.work_id THEN f.artist ELSE x.artist END AS artist,
+                CASE WHEN x.work_id=f.work_id AND x.page=coalesce(f.page_no,-1) THEN f.evidence
+                     ELSE '共享文件 · SHA-256 与长度一致' END AS evidence,f.manual,f.metadata,
+                EXISTS(SELECT 1 FROM original v WHERE v.work_id=x.work_id AND v.page_no=x.page
                     AND v.file_id=f.id AND v.content_id=f.content_id AND preferred=1) AS preferred
-            FROM file_location f JOIN library_root r ON f.root_id=r.id
+            FROM file_ref x JOIN file_location f ON f.id=x.file_id JOIN library_root r ON f.root_id=r.id
             JOIN scan_run s ON r.id=s.root_id JOIN blob_content b ON f.content_id=b.id
-            LEFT JOIN offline o ON f.root_id=o.root_id;
+            LEFT JOIN offline o ON f.root_id=o.root_id WHERE x.active=1;
     )");
 }
 
@@ -323,6 +326,11 @@ qint64 Library::confirm(qint64 file, const QString &pid, int page)
         throw std::runtime_error("请填写有效的 PID。页号可留空。");
     }
     Transaction tx(*db_);
+    if (Query(*db_, "SELECT 1 FROM file_ref WHERE file_id=? AND (active=0 OR "
+        "(SELECT count(*) FROM file_ref WHERE file_id=?)>1)", file, file).next())
+    {
+        throw std::runtime_error("共享或已移出的文件不能直接改归属，请先核对关联。");
+    }
     const auto work = assignWork(*db_, pid, page);
     carryLocalMarks(*db_, file, work);
     Query(*db_, "UPDATE file_location SET work_id=?,page_no=nullif(?,-1),manual=1 WHERE id=?",
@@ -385,7 +393,7 @@ Gallery Library::gallery(bool pendingOnly)
                g.pages,g.count_files,g.pending,g.total,w.added_at,g.highest,g.present,l.data,l.revision,s.data,s.past_tags
         FROM work w LEFT JOIN groups g ON w.id=g.work_id
         LEFT JOIN local_work l ON w.id=l.work_id LEFT JOIN source_info s ON w.id=s.work_id
-        LEFT JOIN files f ON f.id=(SELECT id FROM files WHERE work_id=w.id
+        LEFT JOIN files f ON f.ref=(SELECT ref FROM files WHERE work_id=w.id
                               ORDER BY availability!='ok',page=-1,page,preferred DESC,id LIMIT 1)
         WHERE g.work_id IS NOT NULL OR (?=0 AND s.work_id IS NOT NULL
             AND EXISTS(SELECT 1 FROM work_origin o WHERE o.work_id=w.id) AND f.id IS NULL)

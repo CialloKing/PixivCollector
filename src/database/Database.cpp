@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 6;
+constexpr int schemaVersion = 7;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -147,6 +147,46 @@ constexpr auto automationSchema = R"(
     CREATE INDEX active_run ON task_run(phase,paused);
 )";
 
+constexpr auto reviewSchema = R"(
+    -- 路径保留扫描时的识别依据。关联可单独移出，不把其他 PID 的标题改成主文件标题。
+    CREATE TABLE file_ref(
+        file_id INTEGER NOT NULL REFERENCES file_location ON DELETE CASCADE,
+        work_id INTEGER NOT NULL REFERENCES work, page INTEGER NOT NULL CHECK(page>=-1),
+        active INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL DEFAULT '', artist TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(file_id,work_id,page));
+    CREATE INDEX refs_by_work ON file_ref(work_id,page,file_id) WHERE active=1;
+    INSERT INTO file_ref(file_id,work_id,page)
+        SELECT id,work_id,coalesce(page_no,-1) FROM file_location;
+    CREATE TRIGGER file_added AFTER INSERT ON file_location BEGIN
+        INSERT INTO file_ref(file_id,work_id,page) VALUES(new.id,new.work_id,coalesce(new.page_no,-1));
+    END;
+    -- 同一路径的新内容不继承共享或移出决定。普通复扫保留原决定。
+    CREATE TRIGGER file_changed BEFORE UPDATE OF work_id,page_no,content_id ON file_location
+    WHEN old.content_id<>new.content_id OR old.work_id<>new.work_id OR old.page_no IS NOT new.page_no BEGIN
+        DELETE FROM file_ref WHERE file_id=old.id AND
+            (old.content_id<>new.content_id OR (work_id=old.work_id AND page=coalesce(old.page_no,-1)));
+        INSERT OR IGNORE INTO file_ref(file_id,work_id,page) VALUES(new.id,new.work_id,coalesce(new.page_no,-1));
+    END;
+    DROP TRIGGER release_local;
+    CREATE TRIGGER release_local AFTER UPDATE OF work_id ON file_location
+    WHEN old.work_id<>new.work_id BEGIN
+        DELETE FROM work WHERE id=old.work_id AND site='local'
+            AND NOT EXISTS(SELECT 1 FROM file_location WHERE work_id=old.work_id)
+            AND NOT EXISTS(SELECT 1 FROM file_ref WHERE work_id=old.work_id);
+    END;
+    CREATE INDEX versions_by_file ON original(file_id);
+    CREATE TABLE exclusion(
+        kind TEXT NOT NULL, value TEXT NOT NULL, page INTEGER NOT NULL DEFAULT -1,
+        PRIMARY KEY(kind,value,page));
+    CREATE TABLE fingerprint(
+        content_id INTEGER NOT NULL REFERENCES blob_content, algorithm TEXT NOT NULL,
+        hash INTEGER NOT NULL, PRIMARY KEY(content_id,algorithm));
+    CREATE TABLE similarity_review(
+        a INTEGER NOT NULL REFERENCES blob_content,b INTEGER NOT NULL REFERENCES blob_content,
+        algorithm TEXT NOT NULL,distance INTEGER NOT NULL,decision TEXT NOT NULL,reviewed INTEGER NOT NULL,
+        PRIMARY KEY(a,b,algorithm), CHECK(a<b));
+)";
+
 qint64 scalar(Database &db, const char *sql)
 {
     Query query(db, sql);
@@ -264,6 +304,10 @@ void Database::initialize()
         else if (i == 6)
         {
             script(automationSchema);
+        }
+        else if (i == 7)
+        {
+            script(reviewSchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());

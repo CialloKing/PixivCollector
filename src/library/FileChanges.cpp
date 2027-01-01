@@ -127,7 +127,8 @@ bool occupied(Database &db, const Location &file)
 
 int references(Database &db, qint64 file)
 {
-    Query row(db, "SELECT count(*) FROM file_location WHERE content_id=(SELECT content_id FROM file_location WHERE id=?)",
+    Query row(db, "SELECT count(*) FROM file_ref x JOIN file_location f ON f.id=x.file_id "
+        "WHERE x.active=1 AND f.content_id=(SELECT content_id FROM file_location WHERE id=?)",
         file);
     row.next();
     return int(row.number());
@@ -253,8 +254,9 @@ Change Library::apply(const Change &item)
     const auto src = file.path();
     const auto dest = target.path();
     if (!file.available() || digest(src) != file.hash || !file.available()
-        || !Query(*db_, "SELECT 1 FROM file_location WHERE id=? AND root_id=? AND path=? AND stamp=? AND work_id=?",
-            file.id, targetRoot(*db_, file), file.relative, file.stamp, item.work).next()
+        || !Query(*db_, "SELECT 1 FROM file_location f JOIN file_ref x ON x.file_id=f.id WHERE f.id=? "
+            "AND root_id=? AND path=? AND stamp=? AND x.work_id=? AND x.page=? AND x.active=1",
+            file.id, targetRoot(*db_, file), file.relative, file.stamp, item.work, file.page).next()
         || references(*db_, file.id) != item.references)
     {
         throw std::runtime_error("文件或引用在预览后发生变化");
@@ -309,9 +311,11 @@ Change Library::apply(const Change &item)
             Query(*db_, R"(
                 INSERT INTO file_location(root_id,path,path_key,stamp,manual,sidecar,content_id,work_id,page_no,
                     evidence,title,artist,metadata,seen)
-                SELECT ?,?,?,?,1,'',content_id,work_id,page_no,evidence,title,artist,metadata,
+                SELECT ?,?,?,?,1,'',content_id,?,nullif(?,-1),evidence,
+                    CASE WHEN work_id=? THEN title ELSE '' END,CASE WHEN work_id=? THEN artist ELSE '' END,metadata,
                     (SELECT generation FROM scan_run WHERE root_id=?) FROM file_location WHERE id=?)",
-                root, target.relative, target.relative.toCaseFolded(), undo.source.stamp, root, file.id).next();
+                root, target.relative, target.relative.toCaseFolded(), undo.source.stamp,
+                item.work, file.page, item.work, item.work, root, file.id).next();
         }
         Query(*db_, "UPDATE file_operation SET state='committed' WHERE id=?", op).next();
         tx.commit();

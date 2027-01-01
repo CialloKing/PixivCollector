@@ -92,7 +92,8 @@ void sidecar(Database &db, const Root &root, qint64 work, const QString &target,
         SELECT o.page_no,b.sha256,b.bytes,b.width,b.height,f.path,f.root_id,o.preferred
         FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
         JOIN blob_content b ON b.id=o.content_id
-        WHERE o.work_id=? AND f.work_id=o.work_id AND f.page_no=o.page_no ORDER BY o.page_no,f.id)", work);
+        JOIN file_ref x ON x.file_id=f.id AND x.work_id=o.work_id AND x.page=o.page_no AND x.active=1
+        WHERE o.work_id=? ORDER BY o.page_no,f.id)", work);
     QMap<int, QJsonArray> versions;
     while (files.next())
     {
@@ -221,7 +222,8 @@ Result process(const Job &job, Transfer transfer, Database &db)
             SELECT r.path,r.identity,f.path,f.stamp,b.sha256 FROM original o
             JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
             JOIN library_root r ON r.id=f.root_id JOIN blob_content b ON b.id=o.content_id
-            WHERE o.work_id=? AND o.page_no=? AND o.version=? AND f.work_id=o.work_id AND f.page_no=o.page_no)",
+            JOIN file_ref x ON x.file_id=f.id AND x.work_id=o.work_id AND x.page=o.page_no AND x.active=1
+            WHERE o.work_id=? AND o.page_no=? AND o.version=? AND f.status='ok')",
             work, job.page, version);
         if (known.next())
         {

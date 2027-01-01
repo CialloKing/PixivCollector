@@ -293,8 +293,8 @@ void matchCopies(Database &db, ScanControl &control)
             clues.evidence << rows.text(2);
         }
         Query matches(db, R"(
-            SELECT DISTINCT w.external_id,coalesce(f.page_no,-1)
-            FROM file_location f JOIN work w ON f.work_id=w.id
+            SELECT DISTINCT w.external_id,x.page
+            FROM file_location f JOIN file_ref x ON x.file_id=f.id AND x.active=1 JOIN work w ON x.work_id=w.id
             WHERE content_id=? AND w.site='pixiv' AND NOT EXISTS
                 (SELECT 1 FROM hash_candidate WHERE file_id=f.id)
             ORDER BY 1,2)", rows.number(3));

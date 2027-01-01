@@ -305,6 +305,7 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
         QString state = locations.isEmpty() ? "未下载" : "缺页";
         Query version(db_, R"(
             SELECT o.file_id FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
+            JOIN file_ref x ON x.file_id=f.id AND x.work_id=o.work_id AND x.page=o.page_no AND x.active=1
             WHERE o.work_id=? AND o.page_no=? AND version=?)", id, i, page.value("version").toString());
         const auto file = version.next() ? version.number() : 0;
         if (Query(db_, "SELECT 1 FROM original WHERE work_id=? AND page_no=? AND version<>?",
