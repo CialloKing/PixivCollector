@@ -164,6 +164,15 @@ deploy_plugin(PixivCollectorCLI QSchannelBackendPlugin tls)
 deploy_images(PixivCollectorCLI)
 deploy_webview(PixivCollectorCLI)
 
+# 仅供开发时预览。与主程序分开部署，避免把离屏插件打入发行包。
+add_executable(WidgetGallery WIN32 EXCLUDE_FROM_ALL tools/WidgetGallery.cpp)
+set_target_properties(WidgetGallery PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gallery")
+target_link_libraries(WidgetGallery PRIVATE collector_widgets)
+qt_add_resources(WidgetGallery preview_icons
+    PREFIX "/" BASE resources FILES resources/icons/mark.svg)
+deploy_plugin(WidgetGallery QWindowsIntegrationPlugin platforms)
+deploy_plugin(WidgetGallery QOffscreenIntegrationPlugin platforms)
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
