@@ -389,6 +389,14 @@ void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
     {
         source.following = work.take("followed").toBool();
     }
+    if (run.entry == "排行" && !run.options.contains("reviewOrigin"))
+    {
+        Query rank(db_, "SELECT position FROM discovery WHERE run=? AND pid=?", run.id, request.pid);
+        if (rank.next())
+        {
+            work.insert("rank", rank.number());
+        }
+    }
     library_.accounts().observe(request.session, id, source);
     // 详情与原图分开提交。页清单不可见或下载失败也不丢失简介与统计。
     Query previous(db_, "SELECT data FROM source_info WHERE work_id=?", id);

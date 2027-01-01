@@ -150,7 +150,7 @@ Input parseInput(const QString &text, bool artists)
 QString targetName(const QString &pattern, const QJsonObject &work, const QJsonObject &page,
                    const QString &today)
 {
-    static const QRegularExpression field(R"(\{([a-z_]+)\})");
+    static const QRegularExpression field(R"(\{([A-Za-z0-9_]+)\})");
     static const QRegularExpression invalid(R"([<>:"\\|?*\x00-\x1f])");
     static const QRegularExpression device(R"(^(CON|AUX|PRN|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$))",
                                            QRegularExpression::CaseInsensitiveOption);
@@ -158,7 +158,7 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
     const auto filename = pattern.section('/', -1);
     static const QRegularExpression pidField(R"(\{(?:id|id_num|pid)\})");
     static const QRegularExpression pageField(R"(\{(?:id|p_num|p|page)\})");
-    if (!pattern.contains(pidField) || (work.value("pageCount").toInt() > 1 && !filename.contains(pageField))
+    if (pattern.size() > 512 || !pattern.contains(pidField) || (work.value("pageCount").toInt() > 1 && !filename.contains(pageField))
         || (pattern.contains("{ext}") && !pattern.endsWith(".{ext}")) || filename.isEmpty())
     {
         throw std::invalid_argument("请包含 {id} 或 {id_num}，多页文件名需含 {id} 或 {p_num}。扩展名自动添加。");
@@ -179,6 +179,24 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
     values.insert("view", work.value("views").toInteger());
     values.insert("bmk", work.value("bookmarks").toInteger());
     values.insert("type", animated ? "Ugoira" : work.value("type") == "manga" ? "Manga" : "Illustration");
+    const auto rating = work.value("rating").toString();
+    const bool adult = rating == "R-18" || rating == "R-18G";
+    const bool ai = work.value("aiType").toInt() == 2 || work.value("aiTag").toBool();
+    const auto rank = work.value("rank").toInt();
+    const auto order = work.value("seriesOrder").toInt();
+    values.insert("rank", rank ? "#" + QString::number(rank) : QString());
+    values.insert("series_title", work.value("seriesTitle").toString());
+    values.insert("series_id", work.value("seriesId").toVariant().toString());
+    values.insert("series_order", order ? "#" + QString::number(order) : QString());
+    values.insert("sl", work.value("sl").toVariant().toString());
+    values.insert("age", adult ? rating : QString("All Ages"));
+    values.insert("age_r", adult ? rating : QString());
+    values.insert("AI", ai ? "AI" : "");
+    values.insert("human", ai ? "" : "Human");
+    values.insert("type_illust", values.value("type") == "Illustration" ? "Illustration" : "");
+    values.insert("type_manga", values.value("type") == "Manga" ? "Manga" : "");
+    values.insert("type_ugoira", animated ? "Ugoira" : "");
+    values.insert("bmk_1000", QString::number(work.value("bookmarks").toInteger() / 1000 * 1000) + "+");
     values.insert("upload_date", work.value("updatedAt").toString().left(10));
     values.insert("task_date", today);
     values.insert("px", QString("%1x%2").arg(work.value("fullWidth").toInt()).arg(work.value("fullHeight").toInt()));
@@ -199,9 +217,32 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
     {
         values.insert(name, page.value(name).toVariant().toString());
     }
+    auto rule = pattern;
+    if (batch)
+    {
+        // 只展开模板自身的可选片段，标题或画师名中的花括号始终作为普通文本。
+        static const QRegularExpression segment(R"(\[([^\[\]]*\{[A-Za-z0-9_]+\}[^\[\]]*)\])");
+        auto sections = segment.globalMatch(pattern);
+        qsizetype offset = 0;
+        rule.clear();
+        while (sections.hasNext())
+        {
+            const auto section = sections.next();
+            const auto content = section.captured(1);
+            auto fields = field.globalMatch(content);
+            const auto key = fields.next().captured(1);
+            rule += pattern.mid(offset, section.capturedStart() - offset);
+            if (fields.hasNext() || !values.contains(key) || !values.value(key).toVariant().toString().isEmpty())
+            {
+                rule += content;
+            }
+            offset = section.capturedEnd();
+        }
+        rule += pattern.mid(offset);
+    }
     QString path;
     qsizetype start = 0;
-    auto matches = field.globalMatch(pattern);
+    auto matches = field.globalMatch(rule);
     while (matches.hasNext())
     {
         const auto match = matches.next();
@@ -210,19 +251,28 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
         {
             throw std::invalid_argument("模板含不支持的字段。");
         }
-        path += pattern.mid(start, match.capturedStart() - start);
-        if (!animated || (name != "p" && name != "p_num"))
+        auto literal = rule.mid(start, match.capturedStart() - start);
+        const auto value = values.value(name).toVariant().toString();
+        if (batch && value.isEmpty())
         {
-            path += clean(values.value(name).toVariant().toString(), batch);
+            if (!literal.isEmpty() && QStringLiteral("-_ ,&#").contains(literal.back()))
+            {
+                literal.chop(1);
+            }
+            path += literal;
+        }
+        else
+        {
+            path += literal + clean(value, batch);
         }
         start = match.capturedEnd();
     }
-    QString literal = pattern;
+    QString literal = rule;
     if (literal.remove(field).contains(QRegularExpression("[{}]")))
     {
         throw std::invalid_argument("请检查模板中的花括号。");
     }
-    path += pattern.mid(start);
+    path += rule.mid(start);
     if (!pattern.endsWith(".{ext}"))
     {
         path += "." + clean(page.value("ext").toString(), batch);

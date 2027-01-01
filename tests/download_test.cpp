@@ -787,6 +787,9 @@ private slots:
         QCOMPARE(targetName(defaultPattern, work, page, ""), "pixiv/a／b-56/a／b_pid42_猫：昼p0.jpg");
         QCOMPARE(targetName("{user}/{id}-{title}", work, page, ""), "a／b/42_p0-猫：昼.jpg");
         QCOMPARE(targetName(legacyPattern, work, page, ""), "a_b (UID56)/42_p0.jpg");
+        work.insert("bookmarks", 1250);
+        work.insert("rank", 3);
+        QCOMPARE(targetName("[{series_title}/]{rank}-{id}-[评价{AI}]{bmk_1000}", work, page, ""), "#3-42_p0-1000+.jpg");
         const QStringList invalid =
         {
             "../{pid}_{page}.{ext}", "{pid}.{ext}", "NUL/{pid}_{page}.{ext}"

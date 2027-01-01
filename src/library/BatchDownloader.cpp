@@ -182,6 +182,10 @@ QJsonObject result(const QJsonObject &work, int page)
         }
         data.insert(field, url);
     }
+    if (!data.value("seriesId").isNull())
+    {
+        data.insert("seriesId", data.value("seriesId").toVariant().toString());
+    }
     const auto file = QUrl(data.value("original").toString()).fileName();
     data.insert("ext", file.isEmpty() ? work.value("ext").toString() : file.section('.', -1).toLower());
     return data;
