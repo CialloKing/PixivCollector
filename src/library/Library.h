@@ -158,6 +158,7 @@ public:
         return *accounts_;
     }
     QString thumbnailPath() const;
+    QString backupWarning;
     const Settings *settings() const
     {
         return settings_;

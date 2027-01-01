@@ -250,11 +250,11 @@ void verify(Database &db)
 }
 }
 
-Database::Database(const QString &path, bool create)
+Database::Database(const QString &path, bool create, bool readOnly)
     : db_(nullptr, sqlite3_close_v2)
 {
     sqlite3 *db = nullptr;
-    const int flags = SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0);
+    const int flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0);
     const int result = sqlite3_open_v2(path.toUtf8().constData(), &db, flags, nullptr);
     db_.reset(db);
     check(result);

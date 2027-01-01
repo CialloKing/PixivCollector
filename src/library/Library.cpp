@@ -2,6 +2,7 @@
 #include "Media.h"
 #include "Animation.h"
 #include "Recognition.h"
+#include "archive/Backup.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -177,6 +178,17 @@ Library::Library(const QString &path, const Settings *settings)
     }
     db_ = std::make_unique<Database>(path_, true);
     db_->initialize();
+    if (settings_)
+    {
+        try
+        {
+            dailyBackup(*this, QDate::currentDate());
+        }
+        catch (const std::exception &e)
+        {
+            backupWarning = "每日快照未完成，旧备份保留。" + QString::fromUtf8(e.what());
+        }
+    }
     accounts_ = std::make_unique<Accounts>(*db_);
     db_->script(R"(
         CREATE TEMP TABLE offline(root_id INTEGER PRIMARY KEY);

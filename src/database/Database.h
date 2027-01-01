@@ -8,7 +8,7 @@
 class Database
 {
 public:
-    explicit Database(const QString &path, bool create = false);
+    explicit Database(const QString &path, bool create = false, bool readOnly = false);
     void initialize();
     void copyTo(const QString &path);
     void script(const char *sql);

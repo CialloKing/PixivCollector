@@ -5,6 +5,7 @@
 #include "library/Copies.h"
 #include "library/Scan.h"
 #include "archive/Inspection.h"
+#include "archive/Backup.h"
 #include "library/Search.h"
 #include "library/Similarity.h"
 #include "image/Tile.h"
@@ -20,6 +21,26 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void recovery()
+    {
+        QTemporaryDir dir;
+        Library source(dir.filePath("library.db"));
+        auto &db = source.database();
+        assignWork(db, "221", 0);
+        QString path;
+        for (int i = 0; i < 15; ++i)
+        {
+            path = dailyBackup(source, QDate(2025, 1, 1).addMonths(i));
+        }
+        QCOMPARE(QDir(backupFolder(source)).entryList(QDir::Files).size(), 12);
+        const auto dest = dir.filePath("restore.db");
+        QCOMPARE(restoreSnapshot(path, dest), validateLibrary(db));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, restoreSnapshot(path, dest));
+        Library restored(dest);
+        QVERIFY(Query(restored.database(), "SELECT 1 FROM work WHERE external_id='221'").next());
+        QVERIFY(!Query(db, "SELECT 1 FROM download_setting WHERE key='pauseAll'").next());
+    }
+
     void similarity()
     {
         QTemporaryDir dir;

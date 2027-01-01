@@ -223,6 +223,10 @@ QJsonObject execute(QStringList args)
         }
         return result;
     }
+    if (!library->backupWarning.isEmpty())
+    {
+        print(stderr, library->backupWarning);
+    }
     QWidget hidden;
     Engine engine(*library, nullptr, true);
     PixivClient client(engine, library->accounts(), &hidden);

@@ -1,0 +1,10 @@
+#pragma once
+
+#include "library/Library.h"
+#include <QDate>
+
+QString backupFolder(const Library &library);
+QString dailyBackup(Library &library, QDate date);
+QString saveSnapshot(Database &db, const QString &target);
+QString restoreSnapshot(const QString &snapshot, const QString &target);
+QString validateLibrary(Database &db);
