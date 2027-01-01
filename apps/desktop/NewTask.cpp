@@ -20,6 +20,8 @@
 
 namespace
 {
+QString textFor(const QJsonObject &input);
+
 class InputBox final : public QPlainTextEdit
 {
 public:
@@ -28,16 +30,41 @@ public:
     {
         QFile source(path);
         const auto ext = QFileInfo(path).suffix().toLower();
-        if ((ext != "csv" && ext != "txt" && ext != "json") || !source.open(QIODevice::ReadOnly) || source.size() > 4194304)
+        const int limit = ext == "json" ? 64 << 20 : 4 << 20;
+        if ((ext != "csv" && ext != "txt" && ext != "json") || !source.open(QIODevice::ReadOnly) || source.size() > limit)
         {
-            throw std::invalid_argument("请选择可读的 UTF-8 TXT、CSV 或作品 JSON 清单，最大 4 MiB。");
+            throw std::invalid_argument("请选择 UTF-8 TXT、CSV（最大 4 MiB）或作品 JSON（最大 64 MiB）。");
         }
-        const auto bytes = source.readAll();
+        const auto bytes = source.read(limit + 1);
+        if (bytes.size() > limit || source.error() != QFile::NoError)
+        {
+            throw std::invalid_argument("清单读取不完整或过大。");
+        }
         if (!bytes.isValidUtf8())
         {
             throw std::invalid_argument("请使用 UTF-8 编码的清单。");
         }
-        setPlainText(QString::fromUtf8(bytes));
+        const auto text = QString::fromUtf8(bytes);
+        if (ext == "json")
+        {
+            // 大文件只把有效的 PID 和页号放进编辑框，不渲染整份抓取资料。
+            const auto parsed = parseInput(text);
+            if (parsed.pages.isEmpty())
+            {
+                throw std::invalid_argument("未找到可导入的 PixivBatchDownloader 图像作品。");
+            }
+            if (!parsed.messages.isEmpty() && QMessageBox::question(this, "检查抓取结果",
+                parsed.messages.mid(0, 5).join('\n') + QString("\n跳过 %1 项，导入 %2 件作品？")
+                    .arg(parsed.messages.size()).arg(parsed.pages.size())) != QMessageBox::Yes)
+            {
+                return;
+            }
+            setPlainText(textFor(parsed.pages));
+        }
+        else
+        {
+            setPlainText(text);
+        }
         file = QFileInfo(path).canonicalFilePath();
     }
 

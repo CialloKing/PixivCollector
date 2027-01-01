@@ -5,8 +5,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QCryptographicHash>
+#include <QSet>
 #include <QUrl>
 #include <QUrlQuery>
+#include <algorithm>
 #include <stdexcept>
 
 namespace
@@ -60,6 +62,7 @@ Input parseInput(const QString &text, bool artists)
             result.messages << "请选择 PixivBatchDownloader 的作品元数据或抓取结果 JSON。";
             return result;
         }
+        QHash<QString, QSet<int>> seen;
         int row = 0;
         for (const auto &item : items)
         {
@@ -72,12 +75,22 @@ Input parseInput(const QString &text, bool artists)
                 continue;
             }
             // 单个元数据文件描述整件作品，抓取结果数组只选中实际列出的页面。
-            auto pages = result.pages.value(id).toArray();
-            if (doc.isArray() && !pages.contains(page))
+            auto &pages = seen[id];
+            if (doc.isArray())
             {
-                pages.append(page);
+                pages.insert(page);
             }
-            result.pages.insert(id, pages);
+        }
+        for (auto it = seen.cbegin(); it != seen.cend(); ++it)
+        {
+            auto indexes = it.value().values();
+            std::sort(indexes.begin(), indexes.end());
+            QJsonArray pages;
+            for (const int index : indexes)
+            {
+                pages.append(index);
+            }
+            result.pages.insert(it.key(), pages);
         }
         return result;
     }

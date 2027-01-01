@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "BatchDownloader.h"
 #include "Content.h"
 #include "Recycle.h"
 
@@ -41,6 +42,18 @@ QByteArray exportRecord(const Card &work, const Location &file)
     data.insert("id", work.pid);
     data.insert("title", work.title);
     data.insert("artistName", work.artist);
+    if (!work.pid.isEmpty() && file.page >= 0)
+    {
+        data.insert("pageCount", work.total());
+        data.insert("fullWidth", file.size.width());
+        data.insert("fullHeight", file.size.height());
+        data.insert("ext", QFileInfo(file.relative).suffix().toLower());
+        const auto record = BatchDownloader::result(data, file.page);
+        if (!record.isEmpty())
+        {
+            data = record;
+        }
+    }
     data.insert("sourceUrl", work.link());
     data.insert("path", file.relative);
     data.insert("sha256", file.hash);

@@ -27,6 +27,7 @@ bool readName(Clues &clues, const QString &relative, const QRegularExpression &p
 
 struct Sidecar
 {
+    Sidecar(const QJsonObject &work, int index, const QJsonObject &version = QJsonObject());
     QString pid;
     int page;
     QString title;

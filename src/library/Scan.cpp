@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QImageReader>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QSet>
 #include <filesystem>
 #include <qt_windows.h>
@@ -104,7 +105,7 @@ Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpressi
                   ScanResult &result, ScanControl &control)
 {
     Sidecars index;
-    QHash<QString, QJsonObject> byPid, byName;
+    QHash<QString, QJsonObject> byPid, byName, results;
     for (const auto &relative : folder.json)
     {
         if (control.pause)
@@ -127,6 +128,20 @@ Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpressi
                 continue;
             }
             const auto doc = QJsonDocument::fromJson(bytes);
+            if (doc.isArray())
+            {
+                for (const auto &item : doc.array())
+                {
+                    int page;
+                    const auto row = item.toObject();
+                    const auto pid = BatchDownloader::pid(row, page);
+                    if (!pid.isEmpty() && (!results.contains(pid) || page == 0))
+                    {
+                        results.insert(pid, BatchDownloader::source(row));
+                    }
+                }
+                continue;
+            }
             const auto json = doc.object();
             if (json.contains("schemaVersion"))
             {
@@ -137,6 +152,12 @@ Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpressi
             const auto work = BatchDownloader::source(json);
             if (!work.isEmpty())
             {
+                if (json.contains("sha256") && json.contains("path"))
+                {
+                    // 逐文件清单只能匹配同名原件，不能把单页摘要套用到整部作品。
+                    index.insert(relative.chopped(5).toCaseFolded(), Sidecar(work, json.value("index").toInt(), json));
+                    continue;
+                }
                 byPid.insert(work.value("id").toString(), work);
                 if (relative.endsWith("-meta.json", Qt::CaseInsensitive))
                 {
@@ -145,35 +166,32 @@ Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpressi
             }
         }
     }
-    if (!byPid.isEmpty())
+    if (!byPid.isEmpty() || !results.isEmpty())
     {
         // 元数据只有一条，不能把所有文件都归到元数据的第 0 页。
         for (const auto &relative : folder.images)
         {
+            if (index.contains(relative.toCaseFolded()))
+            {
+                continue;
+            }
             Clues name;
             readName(name, relative, pattern);
             auto work = byName.value(relative.left(relative.lastIndexOf('.')).toCaseFolded());
             if (work.isEmpty())
             {
-                work = byPid.value(name.pid);
+                work = byPid.value(name.pid, results.value(name.pid));
             }
             if (work.isEmpty())
             {
                 continue;
             }
             const int count = work.value("pageCount").toInt();
-            Sidecar entry;
-            entry.pid = work.value("id").toString();
-            entry.page = name.page < 0 && count == 1 ? 0 : name.page;
-            if (entry.page >= count)
+            const int page = name.page < 0 && count == 1 ? 0 : name.page;
+            if (page < count)
             {
-                continue;
+                index.insert(relative.toCaseFolded(), Sidecar(work, page));
             }
-            entry.title = work.value("title").toString();
-            entry.artist = work.value("artistName").toString();
-            entry.bytes = -1;
-            entry.source = work;
-            index.insert(relative.toCaseFolded(), entry);
         }
     }
     return index;

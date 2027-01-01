@@ -151,6 +151,13 @@ void Clues::embedded(QImageReader &reader)
     }
 }
 
+Sidecar::Sidecar(const QJsonObject &work, int index, const QJsonObject &version)
+    : pid(work.value("id").toString()), page(index), title(work.value("title").toString()),
+      artist(work.value("artistName").toString()), hash(version.value("sha256").toString().toLower()),
+      bytes(version.value("bytes").toInteger(-1)), source(work)
+{
+}
+
 QJsonObject manifestSource(const QJsonObject &json)
 {
     if (json.value("schemaVersion") != 1 || json.value("site") != "pixiv" || !json.value("pages").isArray())
@@ -184,7 +191,6 @@ QJsonObject manifestSource(const QJsonObject &json)
 void readSidecar(Sidecars &index, const QJsonObject &json, const QString &directory)
 {
     const auto work = manifestSource(json);
-    const auto pid = work.value("id").toString();
     const int count = work.value("pageCount").toInt(-1);
     if (work.isEmpty())
     {
@@ -214,15 +220,7 @@ void readSidecar(Sidecars &index, const QJsonObject &json, const QString &direct
             {
                 continue;
             }
-            Sidecar data;
-            data.pid = pid;
-            data.page = n;
-            data.title = json.value("title").toString();
-            data.artist = work.value("artistName").toString();
-            data.hash = obj.value("sha256").toString().toLower();
-            data.bytes = obj.value("bytes").toInteger(-1);
-            data.source = work;
-            index.insert(path.toCaseFolded(), data);
+            index.insert(path.toCaseFolded(), Sidecar(work, n, obj));
         }
     }
 }

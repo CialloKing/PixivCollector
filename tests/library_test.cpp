@@ -308,7 +308,12 @@ private slots:
         library.apply(back);
         QVERIFY(!QFileInfo::exists(other.filePath("花园.png")));
         library.apply(plan(Operation::Export, tree.filePath("目标")));
-        QVERIFY(QFileInfo::exists(tree.filePath("目标/花园.png.json")));
+        QFile record(tree.filePath("目标/花园.png.json"));
+        QVERIFY(record.open(QIODevice::ReadOnly));
+        const auto data = QJsonDocument::fromJson(record.readAll()).object();
+        QCOMPARE(data.value("id").toString(), "123_p0");
+        QCOMPARE(data.value("ext").toString(), "png");
+        QVERIFY(data.contains("personal") && data.contains("sha256"));
         library.apply(plan(Operation::Copy, tree.filePath("目标")));
         QCOMPARE(library.gallery().files, 2);
         QVERIFY(!plan(Operation::Copy, tree.filePath("目标")).issue.isEmpty());
@@ -582,6 +587,11 @@ private slots:
         QCOMPARE(rows.last().toObject().value("id").toString(), "123_p2");
         QCOMPARE(rows.last().toObject().value("original").toString(), "https://i.pximg.net/img-original/img/123_p2.png");
         QVERIFY(!rows.first().toObject().contains("personal"));
+        output.close();
+        QVERIFY(json.remove());
+        QVERIFY(output.copy(root.filePath("result.json")));
+        QCOMPARE(scanRoot(library.databasePath(), id, true, scan).state, "ready");
+        QCOMPARE(library.gallery().cards.first().artist, "画师");
         QVERIFY(!Query(library.database(), "SELECT 1 FROM original").next());
     }
 

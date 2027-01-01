@@ -25,7 +25,8 @@ QString urlForPage(const QJsonValue &value, const QString &id, int page)
     {
         return QString();
     }
-    path.replace(QRegularExpression("/" + id + "_p[0-9]+(?=[_.])"), "/" + id + "_p" + QString::number(page));
+    static const QRegularExpression suffix(R"(_p[0-9]+(?=[_.][^/]*$))");
+    path.replace(suffix, "_p" + QString::number(page));
     url.setPath(path);
     return url.toString(QUrl::FullyEncoded);
 }
