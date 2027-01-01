@@ -101,6 +101,10 @@ qint64 GalleryView::trimCache(const QString &cache, qint64 limit)
             }
         }
     }
+    if (bytes <= limit)
+    {
+        return bytes;
+    }
     std::sort(entries.begin(), entries.end(), [](const QFileInfo &a, const QFileInfo &b)
     {
         return a.lastModified() < b.lastModified();

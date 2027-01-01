@@ -223,7 +223,23 @@ QString Library::databasePath() const
 
 QString Library::thumbnailPath() const
 {
-    return settings_ ? settings_->path("cache", "thumbnails", path_ + ".thumbnails") : path_ + ".thumbnails";
+    const auto fallback = path_ + ".thumbnails";
+    const auto cache = settings_ ? settings_->path("cache", "thumbnails", fallback) : fallback;
+    if (cache != fallback)
+    {
+        // 外部配置或换库后再次核对，不能让下一轮扫描把缩略图当成原图。
+        Query paths(*db_, "SELECT path FROM library_root");
+        while (paths.next())
+        {
+            if (containsPath(paths.text(), cache) || containsPath(cache, paths.text())
+                || !paths.text().compare(cache, Qt::CaseInsensitive))
+            {
+                qWarning("自定义缩略图目录与图库重叠，已退回默认缓存目录。");
+                return fallback;
+            }
+        }
+    }
+    return cache;
 }
 
 QList<Root> Library::roots()
@@ -262,7 +278,8 @@ QString Library::validateRoot(const QString &path, qint64 except)
     {
         throw std::runtime_error("无法核实目录身份，请选择可访问的实际目录。");
     }
-    if (containsPath(canonical, thumbnailPath()) || containsPath(thumbnailPath(), canonical) || !canonical.compare(thumbnailPath(), Qt::CaseInsensitive)
+    const auto cache = thumbnailPath();
+    if (containsPath(canonical, cache) || containsPath(cache, canonical) || !canonical.compare(cache, Qt::CaseInsensitive)
         || containsPath(canonical, path_) || ancestor(key, QFileInfo(path_).absolutePath())
         || directoryIdentity(QFileInfo(path_).absolutePath()) == key)
     {

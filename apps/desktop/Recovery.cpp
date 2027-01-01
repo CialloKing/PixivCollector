@@ -3,7 +3,6 @@
 #include "archive/Backup.h"
 #include "archive/Relocate.h"
 
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
@@ -159,6 +158,10 @@ void ArchiveDialog::storage(Settings &settings)
     dialog.resize(660, 340);
     auto *form = new QFormLayout(&dialog);
     form->addRow(Style::label("支持便携根目录相对路径。更改路径不会搬移文件，保存后请完全退出并重启。", "note"));
+    auto *current = Style::label("当前缩略图目录  " + QDir::toNativeSeparators(library_.thumbnailPath()), "note");
+    current->setTextFormat(Qt::PlainText);
+    current->setWordWrap(true);
+    form->addRow(current);
     const auto field = [&](const QString &label, const QString &section, const QString &key, const QString &fallback)
     {
         auto *row = new QHBoxLayout;

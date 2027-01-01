@@ -272,7 +272,11 @@ private slots:
         bar->setValue(0);
         QTRY_COMPARE(color(), QColor(Qt::red));
         QVERIFY(GalleryView::trimCache(library.thumbnailPath(), 10000000) > 0);
-        QCOMPARE(GalleryView::trimCache(library.thumbnailPath(), 0), 0);
+        const auto foreign = library.thumbnailPath() + "/v1/aa/" + QString(64, 'a') + ".png";
+        QVERIFY(QDir().mkpath(QFileInfo(foreign).absolutePath()));
+        QVERIFY(image.save(foreign));
+        QCOMPARE(GalleryView::trimCache(library.thumbnailPath(), 0), QFileInfo(foreign).size());
+        QVERIFY(QFileInfo::exists(foreign));
         QSignalSpy rebuilt(&view, &GalleryView::cacheRebuilt);
         view.rebuildCache();
         QTRY_COMPARE(rebuilt.size(), 1);
