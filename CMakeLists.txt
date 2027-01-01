@@ -17,6 +17,7 @@ add_library(collector_core STATIC
     src/accounts/Profiles.cpp
     src/core/Settings.cpp
     src/download/Input.cpp
+    src/filter/Rules.cpp
     src/image/Tile.cpp
     src/database/Database.cpp
     src/library/Library.cpp

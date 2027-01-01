@@ -1,4 +1,5 @@
 #include "download/Input.h"
+#include "filter/Rules.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -8,6 +9,45 @@ class DownloadTest : public QObject
     Q_OBJECT
 
 private slots:
+    void filtering()
+    {
+        QJsonObject rule;
+        rule.insert("field", "width");
+        rule.insert("op", "至少");
+        rule.insert("value", "1920");
+        QJsonObject preset;
+        preset.insert("schemaVersion", 1);
+        preset.insert("rule", rule);
+        QJsonArray pages;
+        for (int i = 0; i < 20; ++i)
+        {
+            QJsonObject page;
+            page.insert("width", i > 0 && i <= 5 ? 1920 : 100);
+            pages.append(page);
+        }
+        QList<int> counts;
+        for (const auto &mode : Rules::modes())
+        {
+            preset.insert("mode", mode);
+            const auto rows = Rules::evaluate(preset, QJsonObject(), pages);
+            int selected = 0;
+            for (const auto &row : rows)
+            {
+                selected += row.match;
+            }
+            counts << selected;
+        }
+        QList<int> expected;
+        expected << 20 << 0 << 0 << 5;
+        QCOMPARE(counts, expected);
+        pages.append(QJsonObject());
+        QCOMPARE(Rules::evaluate(preset, QJsonObject(), pages).last().match, -1);
+        rule.insert("op", "正则");
+        rule.insert("value", "[");
+        preset.insert("rule", rule);
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, Rules::validate(preset));
+    }
+
     void input()
     {
         const auto input = parseInput("pid,page\n12,1\n\"12\",0\n13\nhttps://www.pixiv.net/en/artworks/13\n"
