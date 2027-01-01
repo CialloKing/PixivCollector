@@ -2,7 +2,7 @@
 
 面向 Windows 10/11 x64 的个人插画收藏与归档桌面软件。计划支持多账号、作品筛选、批量下载、画师订阅、离线图库和长期归档。桌面端与命令行共用同一套任务和图库逻辑。
 
-**v0.8.0 新增分账号可用性检查、第三方备份审核和 Ugoira 动图播放与转换。** 无需登录即可导入、检索、阅读和整理本地图片。首次打开选择「添加已有目录」，确认范围后建立索引。原文件留在原处，重复文件也会保留。
+**v0.9.0 新增命令行、归档巡检、备份与恢复、首页统计及缓存设置。** 无需登录即可导入、检索、阅读和整理本地图片。首次打开选择「添加已有目录」，确认范围后建立索引。原文件留在原处，重复文件也会保留。
 
 ## 管理账号
 
@@ -62,6 +62,33 @@
 - **播放与导出**　双击动图播放，暂停后可拖动滑块定位到单帧。在动图列表用 Ctrl 或 Shift 多选后点「导出所选」，选择格式和目录，检查冲突后开始。已有目标跳过，取消保留已完成项。原始导出请把 ZIP 和同名 `.frames.json` 一起保留。
 - **转换环境**　播放、原样导出和 Animated WebP 可直接使用。GIF、APNG、WebM 和 MP4 需要带 libvpx、libx264 及对应编码器的 FFmpeg。将 `ffmpeg.exe` 与配套 DLL 放在程序旁，或配置系统 PATH。GIF 延时按百分之一秒取整，视频会将奇数宽高补齐到偶数。
 
+## 维护与恢复
+
+- **首页**　查看新增趋势、画师、标签、文件属性、磁盘占用、下载任务和异常明细。双击最近添加或浏览的作品打开阅读器。「重算统计」按当前索引汇总。核实磁盘变化时请先扫描或巡检。
+- **巡检**　打开「归档管理 → 完整性巡检」。增量检查文件状态和作品档案，完整巡检还会复算文件摘要。手动巡检另查孤立图片。可限速、暂停、继续、重试单项或补写 JSON。勾选每周巡检后，程序运行期间会自动核对到期情况。
+- **备份**　每日首次打开图库时在数据库旁的 `backups` 生成快照。「备份与恢复」可另存快照、导出个人整理和规则。**数据库快照不含原图**，请在「图库目录」选中目录，点「备份原图」，建议选另一块磁盘。
+- **换盘**　同一目录换盘符可用「重新定位」。已有副本可用「映射到副本」，复核内容后切换引用并保留旧文件。选择「迁移并移除旧件」会在复制和校验后永久移除已验证的旧件。中断后选择相同目标重试。
+- **恢复**　先退出其他写入程序，保留旧库。若原库打不开，在启动提示中打开其他库或新建空库。从「备份与恢复」将快照恢复到全新文件，或按原图目录和 JSON 重建。核对结果后，在「图库目录 → 存储与缓存」选择新库，完全退出再重启。核对离线目录和任务，重新登录。仅用原图重建时，需另行导入个人数据，下载型订阅需先设置默认归档目录。
+- **存储与缓存**　可独立指定数据库、快照、缩略图和动图转换临时目录，支持便携根目录相对路径。自定义快照目录需事先创建。缩略图默认上限 1024 MiB，与图库目录重叠时退回默认位置。清理重建只移除带程序标记的缓存，离线图片需重连后才能重新生成。
+
+## 命令行
+
+在程序目录用 PowerShell 执行。默认使用桌面端配置。桌面端已打开同一图库时，由持锁实例执行。
+
+```powershell
+.\PixivCollectorCLI.exe library scan --root "D:\插画"
+.\PixivCollectorCLI.exe archive verify --full --rate 8192 --json
+.\PixivCollectorCLI.exe archive pause
+.\PixivCollectorCLI.exe archive verify --resume 1
+.\PixivCollectorCLI.exe task list --json
+.\PixivCollectorCLI.exe task create --uid 123 --input 456 --request-id import-456
+.\PixivCollectorCLI.exe task run 1
+.\PixivCollectorCLI.exe task pause 1
+.\PixivCollectorCLI.exe task resume 1
+```
+
+请替换示例路径、账号、PID 和任务编号。巡检续跑使用返回的 `operationId`。`--rate` 单位为 KiB/s，0 表示不限速。重发相同写操作可复用 `--request-id`，要再次执行请换新编号。用 `--config` 指定配置文件，`--help` 列出命令。退出码和 JSON 格式见[命令行约定](docs/ARCHITECTURE.md#cli-约定)。
+
 ## Windows x64 构建
 
 安装 Visual Studio 2026 的 C++ 桌面开发工具、Windows SDK、vcpkg 和 CMake 4.2 或更高版本。在仓库根目录运行以下 PowerShell 命令。示例使用 Community 版附带的 vcpkg，其他安装位置请调整首行。首次配置需要下载依赖或命中本机 vcpkg 缓存。
@@ -76,7 +103,7 @@ ctest --preset windows-x64
 
 默认配置在程序旁的 `config/settings.json`，索引在 `data/library.db`，缩略图在数据库旁的 `library.db.thumbnails`。若已配置 `library.database`，相对路径以便携根目录为基准。升级时请保留数据目录，人工确认记录只存在数据库中。外观导入可取消，保存前会备份已有配置到 `settings.json.bak`。
 
-构建与验证见 [v0.8.0 可用性、备份与动图](docs/VALIDATION-v0.8.0.md)、[v0.7.0 副本管理与相似审核](docs/VALIDATION-v0.7.0.md)、[v0.6.0 订阅与调度](docs/VALIDATION-v0.6.0.md)、[v0.5.0 下载与归档](docs/VALIDATION-v0.5.0.md)、[v0.4.0 登录与账号](docs/VALIDATION-v0.4.0.md)、[v0.3.0 阅读与整理](docs/VALIDATION-v0.3.0.md)、[v0.2.0 图库验收](docs/VALIDATION-v0.2.0.md)和 [v0.1.0 桌面验收](docs/VALIDATION-v0.1.0.md)。
+构建与验证见 [v0.9.0 命令行、维护与统计](docs/VALIDATION-v0.9.0.md)、[v0.8.0 可用性、备份与动图](docs/VALIDATION-v0.8.0.md)、[v0.7.0 副本管理与相似审核](docs/VALIDATION-v0.7.0.md)、[v0.6.0 订阅与调度](docs/VALIDATION-v0.6.0.md)、[v0.5.0 下载与归档](docs/VALIDATION-v0.5.0.md)、[v0.4.0 登录与账号](docs/VALIDATION-v0.4.0.md)、[v0.3.0 阅读与整理](docs/VALIDATION-v0.3.0.md)、[v0.2.0 图库验收](docs/VALIDATION-v0.2.0.md)和 [v0.1.0 桌面验收](docs/VALIDATION-v0.1.0.md)。
 
 ## 开发范围
 
