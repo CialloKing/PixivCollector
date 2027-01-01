@@ -1,0 +1,412 @@
+#include "Scan.h"
+#include "Library.h"
+#include "Recognition.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QImageReader>
+#include <QJsonDocument>
+#include <QSet>
+#include <filesystem>
+#include <qt_windows.h>
+
+namespace
+{
+struct Folder
+{
+    QString relative;
+    QStringList images;
+    QStringList json;
+};
+
+void failed(ScanResult &result, const QString &path)
+{
+    if (!result.failures++)
+    {
+        result.message = "无法完整读取 " + QDir::toNativeSeparators(path);
+    }
+}
+
+template<class Visit>
+void walk(const QString &root, ScanControl &control, ScanResult &result, Visit visit)
+{
+    namespace fs = std::filesystem;
+    static const QSet<QString> supported = QSet<QString>() << "jpg" << "jpeg" << "png" << "bmp" << "gif" << "webp";
+    const QDir base(root);
+    QStringList stack;
+    stack << QString();
+    QSet<QString> visited;
+    while (!stack.isEmpty() && !control.pause)
+    {
+        Folder folder;
+        folder.relative = stack.takeLast();
+        const auto path = base.filePath(folder.relative);
+        const auto key = directoryIdentity(path);
+        if (key.isEmpty() || visited.contains(key))
+        {
+            failed(result, path);
+            continue;
+        }
+        visited.insert(key);
+        // 需要区分空目录与枚举失败，不能用返回空列表的接口推断文件消失。
+        std::error_code error;
+        fs::directory_iterator entry(path.toStdWString(), error);
+        for (; !error && entry != fs::directory_iterator() && !control.pause; entry.increment(error))
+        {
+            const auto &native = entry->path();
+            const auto attrs = GetFileAttributesW(native.c_str());
+            const QString file = QString::fromStdWString(native.filename().wstring());
+            const auto relative = folder.relative.isEmpty() ? file : folder.relative + '/' + file;
+            if (attrs == INVALID_FILE_ATTRIBUTES)
+            {
+                failed(result, relative);
+                continue;
+            }
+            if (attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+            {
+                continue;
+            }
+            const auto suffix = file.section('.', -1).toLower();
+            if (attrs & FILE_ATTRIBUTE_DIRECTORY)
+            {
+                if (file != ".git" && file != ".pixivcollector" && file != "$RECYCLE.BIN"
+                    && file != "System Volume Information")
+                {
+                    stack << relative;
+                }
+            }
+            else if (suffix == "json")
+            {
+                folder.json << relative;
+            }
+            else if (supported.contains(suffix))
+            {
+                folder.images << relative;
+            }
+        }
+        if (error)
+        {
+            failed(result, path);
+        }
+        if (!control.pause && !folder.images.isEmpty())
+        {
+            visit(folder);
+        }
+    }
+}
+
+Sidecars loadJson(const QDir &root, const Folder &folder, ScanResult &result, ScanControl &control)
+{
+    Sidecars index;
+    for (const auto &relative : folder.json)
+    {
+        if (control.pause)
+        {
+            break;
+        }
+        QFile file(root.filePath(relative));
+        if (!file.open(QIODevice::ReadOnly))
+        {
+            failed(result, relative);
+            continue;
+        }
+        if (file.size() <= 8 * 1024 * 1024)
+        {
+            const auto doc = QJsonDocument::fromJson(file.readAll());
+            readSidecar(index, doc.object(), folder.relative);
+        }
+    }
+    return index;
+}
+
+struct Image
+{
+    QString relative;
+    QString stamp;
+    QString hash;
+    qint64 bytes = 0;
+    QString format;
+    QSize size;
+    Clues clues;
+};
+
+bool inspect(Image &image, const QString &path, const Sidecars &index,
+             const QRegularExpression &pattern, ScanControl &control)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        return false;
+    }
+    QImageReader reader(&file);
+    reader.setDecideFormatFromContent(true);
+    image.size = reader.size();
+    image.format = QString::fromLatin1(reader.format());
+    if (!reader.canRead() || image.size.isEmpty())
+    {
+        return false;
+    }
+    if (reader.transformation() & QImageIOHandler::TransformationRotate90)
+    {
+        image.size.transpose();
+    }
+    image.bytes = file.size();
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    QFile source(path);
+    if (!source.open(QIODevice::ReadOnly))
+    {
+        return false;
+    }
+    while (!source.atEnd() && !control.pause)
+    {
+        const auto block = source.read(512 * 1024);
+        if (block.isEmpty())
+        {
+            return false;
+        }
+        digest.addData(block);
+    }
+    if (control.pause || source.error() != QFile::NoError || source.pos() != image.bytes)
+    {
+        return false;
+    }
+    image.hash = QString::fromLatin1(digest.result().toHex());
+    auto &clues = image.clues;
+    readMatches(clues, index, image.relative, image.hash, image.bytes);
+    readName(clues, image.relative, pattern);
+    clues.embedded(reader);
+    return fileStamp(path) == image.stamp;
+}
+
+struct Previous
+{
+    qint64 id = 0;
+    qint64 localId = 0;
+    qint64 manualWork = 0;
+    int page = -1;
+    QString hash;
+    bool reuse = false;
+};
+
+Previous lookup(Database &db, qint64 root, const Image &image, const QString &sidecar,
+                bool full, qint64 resume)
+{
+    Query row(db, R"(
+        SELECT f.id,w.site,f.work_id,f.manual,coalesce(f.page_no,-1),b.sha256,
+               f.stamp,f.sidecar,f.seen,f.status
+        FROM file_location f JOIN work w ON f.work_id=w.id JOIN blob_content b ON f.content_id=b.id
+        WHERE root_id=? AND path_key=?)", root, image.relative.toCaseFolded());
+    Previous old;
+    if (row.next())
+    {
+        old.id = row.number();
+        old.localId = row.text(1) == "local" ? row.number(2) : 0;
+        old.manualWork = row.number(3) ? row.number(2) : 0;
+        old.page = int(row.number(4));
+        old.hash = row.text(5);
+        old.reuse = !image.stamp.isEmpty() && image.stamp == row.text(6) && sidecar == row.text(7)
+            && row.text(9) == "ok" && ((!full && (old.page >= 0 || old.manualWork)) || row.number(8) == resume);
+    }
+    return old;
+}
+
+void store(Database &db, qint64 root, qint64 generation, const Image &image,
+           const Previous &old, const QString &sidecar)
+{
+    const auto &clues = image.clues;
+    const bool manual = old.manualWork && old.hash == image.hash;
+    const auto pid = clues.conflict ? QString() : clues.pid;
+    const int page = manual ? old.page : pid.isEmpty() ? -1 : clues.page;
+    const QString evidence = (clues.conflict ? "线索冲突\n" : QString()) + clues.evidence.join('\n');
+    Transaction tx(db);
+    const auto work = manual ? old.manualWork : assignWork(db, pid, page, old.localId);
+    Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
+        image.hash, image.bytes, image.format, image.size.width(), image.size.height()).next();
+    Query(db, R"(
+        INSERT INTO file_location(root_id,path,path_key,stamp,sidecar,seen,work_id,page_no,manual,
+                                  evidence,title,artist,metadata,content_id)
+        VALUES(?,?,?,?,?,?,?,nullif(?,-1),?,?,?,?,?,(SELECT id FROM blob_content WHERE sha256=? AND bytes=?))
+        ON CONFLICT(root_id,path_key) DO UPDATE SET path=excluded.path,stamp=excluded.stamp,
+            sidecar=excluded.sidecar,seen=excluded.seen,work_id=excluded.work_id,page_no=excluded.page_no,
+            manual=excluded.manual,evidence=excluded.evidence,title=excluded.title,artist=excluded.artist,
+            metadata=excluded.metadata,content_id=excluded.content_id,status='ok')",
+        root, image.relative, image.relative.toCaseFolded(), image.stamp, sidecar, generation, work,
+        page, manual, evidence, clues.title, clues.artist, clues.metadata.join('\n'), image.hash, image.bytes).next();
+    const auto file = old.id ? old.id : sqlite3_last_insert_rowid(db.handle());
+    Query(db, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
+    if (!manual && !clues.conflict && page < 0)
+    {
+        Query(db, "INSERT INTO hash_candidate VALUES(?,?,?)", file, pid, evidence).next();
+    }
+    tx.commit();
+}
+
+// 等直接线索入库后再关联副本，避免遍历顺序决定未知文件的归属。推断结果不能反过来作为证据。
+void matchCopies(Database &db, ScanControl &control)
+{
+    Query rows(db, R"(
+        SELECT c.file_id,c.pid,c.evidence,f.content_id,CASE WHEN w.site='local' THEN w.id END
+        FROM hash_candidate c JOIN file_location f ON f.id=c.file_id JOIN work w ON w.id=f.work_id)");
+    while (!control.pause && rows.next())
+    {
+        Clues clues;
+        clues.pid = rows.text(1);
+        if (!rows.text(2).isEmpty())
+        {
+            clues.evidence << rows.text(2);
+        }
+        Query matches(db, R"(
+            SELECT DISTINCT w.external_id,coalesce(f.page_no,-1)
+            FROM file_location f JOIN work w ON f.work_id=w.id
+            WHERE content_id=? AND w.site='pixiv' AND NOT EXISTS
+                (SELECT 1 FROM hash_candidate WHERE file_id=f.id)
+            ORDER BY 1,2)", rows.number(3));
+        while (matches.next())
+        {
+            clues.add("SHA-256 与长度", matches.text(), int(matches.number(1)));
+        }
+        const auto pid = clues.conflict ? QString() : clues.pid;
+        const int page = clues.conflict ? -1 : clues.page;
+        const auto evidence = (clues.conflict ? "线索冲突\n" : QString()) + clues.evidence.join('\n');
+        Transaction tx(db);
+        const auto work = assignWork(db, pid, page, rows.number(4));
+        Query(db, "UPDATE file_location SET work_id=?,page_no=nullif(?,-1),evidence=? WHERE id=?",
+            work, page, evidence, rows.number()).next();
+        tx.commit();
+    }
+}
+}
+
+ScanResult previewPattern(const QString &path, const QString &pattern, ScanControl &control)
+{
+    ScanResult result;
+    const auto regex = compilePattern(pattern);
+    walk(path, control, result, [&](const Folder &folder)
+    {
+        for (const auto &file : folder.images)
+        {
+            Clues clues;
+            result.hits += readName(clues, file, regex);
+            result.conflicts += clues.conflict;
+            ++control.processed;
+        }
+    });
+    return result;
+}
+
+ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &control)
+{
+    Database db(database);
+    Root root;
+    qint64 generation;
+    qint64 resume = -1;
+    {
+        Query row(db, R"(
+            SELECT path,identity,pattern,generation,state,full_scan
+            FROM library_root JOIN scan_run ON id=root_id WHERE id=?)", id);
+        if (!row.next())
+        {
+            throw std::runtime_error("未找到目录。");
+        }
+        root.path = row.text();
+        root.identity = row.text(1);
+        root.pattern = row.text(2);
+        generation = row.number(3) + 1;
+        if (!full && row.text(4) == "paused")
+        {
+            resume = row.number(3);
+            full = row.number(5);
+        }
+    }
+    Query(db, "UPDATE scan_run SET generation=?,state='scanning',full_scan=?,message='' WHERE root_id=?",
+        generation, full, id).next();
+    const QDir base(root.path);
+    const auto pattern = compilePattern(root.pattern);
+    ScanResult result;
+    const auto online = [&]()
+    {
+        return directoryIdentity(root.path) == root.identity;
+    };
+    if (online())
+    {
+        walk(root.path, control, result, [&](Folder &folder)
+        {
+            folder.json.sort();
+            QCryptographicHash signature(QCryptographicHash::Sha256);
+            for (const auto &name : folder.json)
+            {
+                signature.addData((name + "|" + fileStamp(base.filePath(name))).toUtf8());
+            }
+            const auto sidecar = QString::fromLatin1(signature.result().toHex());
+            Sidecars index;
+            bool loaded = false;
+            for (const auto &relative : folder.images)
+            {
+                if (control.pause)
+                {
+                    break;
+                }
+                Image image;
+                image.relative = relative;
+                const auto path = base.filePath(relative);
+                image.stamp = fileStamp(path);
+                const auto old = lookup(db, id, image, sidecar, full, resume);
+                if (old.reuse)
+                {
+                    Query(db, "UPDATE file_location SET seen=?,path=? WHERE id=?", generation, relative, old.id).next();
+                    ++control.skipped;
+                    continue;
+                }
+                if (!loaded)
+                {
+                    index = loadJson(base, folder, result, control);
+                    loaded = true;
+                }
+                if (!image.stamp.isEmpty() && inspect(image, path, index, pattern, control))
+                {
+                    store(db, id, generation, image, old, sidecar);
+                    ++control.processed;
+                }
+                else if (!control.pause)
+                {
+                    failed(result, relative);
+                    Query(db, "UPDATE file_location SET status='unreadable',seen=? WHERE id=?",
+                        generation, old.id).next();
+                }
+            }
+        });
+        matchCopies(db, control);
+    }
+    Transaction tx(db);
+    if (!online())
+    {
+        result.state = "offline";
+        result.message = "目录离线或身份不符，已保留索引";
+    }
+    else if (control.pause)
+    {
+        result.state = "paused";
+        result.message = "已暂停，可继续扫描";
+    }
+    else if (result.failures)
+    {
+        result.state = "incomplete";
+        result.message += QString("，共 %1 项未核实").arg(result.failures);
+    }
+    else if (!control.processed && !control.skipped)
+    {
+        result.state = "empty";
+        result.message = "未找到图片，请核实目录。已保留索引";
+    }
+    else
+    {
+        result.state = "ready";
+        result.message = QString("扫描完成 · 处理 %1 张 · 跳过 %2 张").arg(control.processed.load()).arg(control.skipped.load());
+        Query(db, "UPDATE file_location SET status='missing' WHERE root_id=? AND seen<>?", id, generation).next();
+        Query(db, "UPDATE library_root SET last_success=? WHERE id=?", QDateTime::currentMSecsSinceEpoch(), id).next();
+    }
+    Query(db, "UPDATE scan_run SET state=?,message=? WHERE root_id=?", result.state, result.message, id).next();
+    tx.commit();
+    return result;
+}

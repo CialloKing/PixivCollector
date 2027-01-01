@@ -271,6 +271,7 @@ qint64 Library::confirm(qint64 file, const QString &pid, int page)
     {
         throw std::runtime_error("找不到此文件记录。");
     }
+    Query(*db_, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
     tx.commit();
     return work;
 }

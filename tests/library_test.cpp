@@ -1,16 +1,142 @@
 #include "database/Database.h"
 #include "library/Recognition.h"
 #include "library/Library.h"
+#include "library/Scan.h"
 
 #include <QImageReader>
 #include <QTemporaryDir>
 #include <QTest>
+#include <thread>
 
 class LibraryTest : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void import()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.filePath("作品"));
+        QVERIFY(root.mkpath("."));
+        QImage image(100, 120, QImage::Format_RGB32);
+        const QStringList names = QStringList() << "111_p0.png" << "111_p1.jpg" << "插画.webp"
+            << "x222-5.png" << "[333] 测试.png" << "444_p0.png" << "无编号.png" << "内嵌.png";
+        int i = 0;
+        for (const auto &name : names)
+        {
+            image.fill(QColor(10, ++i * 25, 180));
+            if (name == "内嵌.png")
+            {
+                image.setText("Source", "https://www.pixiv.net/artworks/777");
+            }
+            QVERIFY(image.save(root.filePath(name)));
+        }
+        QVERIFY(QFile::copy(root.filePath("111_p0.png"), root.filePath("副本.png")));
+        QFile json(root.filePath("信息.json"));
+        QVERIFY(json.open(QFile::WriteOnly));
+        json.write(R"({"schemaVersion":1,"site":"pixiv","id":"555","pages":[{"index":3,"versions":[
+            {"relativePath":"插画.webp"},{"relativePath":"444_p0.png"},{"relativePath":"../无编号.png"}]}]})");
+        json.close();
+        Library library(dir.filePath("图库.db"));
+        const auto id = library.addRoot(root.path(), "x{pid}-{page}.{ext}");
+        ScanControl first;
+        const auto db = library.databasePath();
+        const auto result = scanRoot(db, id, false, first);
+        QVERIFY2(result.state == "ready", qPrintable(result.message));
+        const auto gallery = library.gallery();
+        QCOMPARE(gallery.files, 9);
+        QCOMPARE(gallery.cards.size(), 7);
+        QCOMPARE(library.gallery(true).cards.size(), 4);
+        QMap<QString, int> pages;
+        qint64 conflict = 0;
+        for (const auto &card : gallery.cards)
+        {
+            const auto files = library.locations(card.id);
+            if (card.pid == "111")
+            {
+                QCOMPARE(card.pages, 2);
+                QCOMPARE(files.size(), 3);
+            }
+            for (const auto &file : files)
+            {
+                QVERIFY(file.available());
+                pages.insert(file.relative, file.page);
+                if (file.relative == "444_p0.png")
+                {
+                    QVERIFY(file.evidence.contains("冲突"));
+                    conflict = file.id;
+                }
+                if (file.relative == "内嵌.png")
+                {
+                    QCOMPARE(card.pid, "777");
+                }
+            }
+        }
+        QCOMPARE(pages.value("无编号.png"), -1);
+        QCOMPARE(pages.value("插画.webp"), 3);
+        QCOMPARE(pages.value("x222-5.png"), 5);
+        QVERIFY(conflict);
+        library.confirm(conflict, "111", 2);
+        ScanControl second;
+        QCOMPARE(scanRoot(db, id, false, second).state, "ready");
+        QCOMPARE(second.skipped.load(), 6);
+        QCOMPARE(library.gallery().cards.size(), 6);
+        ScanControl full;
+        QCOMPARE(scanRoot(db, id, true, full).state, "ready");
+        QCOMPARE(full.processed.load(), 9);
+        QCOMPARE(library.gallery().cards.size(), 6);
+    }
+
+    void resume()
+    {
+        QTemporaryDir dir;
+        const auto db = dir.filePath("library.db");
+        QDir tree(dir.path());
+        QVERIFY(tree.mkdir("原图"));
+        QImage image(50, 50, QImage::Format_RGB32);
+        for (int n = 0; n < 80; ++n)
+        {
+            image.fill(QColor(n, 20, 30));
+            QVERIFY(image.save(dir.filePath(QString("原图/123_p%1.png").arg(n))));
+        }
+        qint64 id;
+        {
+            Library library(db);
+            id = library.addRoot(tree.filePath("原图"));
+            ScanControl scan;
+            std::jthread pause([&](std::stop_token stop)
+            {
+                while (scan.processed < 5 && !stop.stop_requested())
+                {
+                    std::this_thread::yield();
+                }
+                scan.pause = true;
+            });
+            QCOMPARE(scanRoot(db, id, false, scan).state, "paused");
+            QVERIFY(library.gallery().files < 80);
+        }
+        Library library(db);
+        QCOMPARE(library.roots().first().state, "paused");
+        ScanControl resume;
+        QCOMPARE(scanRoot(db, id, false, resume).state, "ready");
+        QVERIFY(resume.skipped >= 5);
+        QCOMPARE(library.gallery().cards.first().pages, 80);
+        QVERIFY(tree.rename("原图", "暂离"));
+        ScanControl offline;
+        QCOMPARE(scanRoot(db, id, false, offline).state, "offline");
+        QCOMPARE(library.gallery().cards.first().cover.status, "offline");
+        QVERIFY(tree.rename("暂离", "原图"));
+        QVERIFY(tree.rename("原图/123_p1.png", "暂存.png"));
+        ScanControl delta;
+        QCOMPARE(scanRoot(db, id, false, delta).state, "ready");
+        QCOMPARE(delta.skipped.load(), 79);
+        QCOMPARE(library.locations(library.gallery().cards.first().id)[1].status, "missing");
+        QVERIFY(tree.rename("原图", "暂离"));
+        QVERIFY(tree.mkdir("原图"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, library.relocate(id, tree.filePath("原图")));
+        QCOMPARE(library.gallery().files, 80);
+    }
+
     void roots()
     {
         QTemporaryDir dir;
@@ -59,7 +185,7 @@ private slots:
         Database db(dir.filePath("图库.db"), true);
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
-                  "DROP TABLE scan_run; ALTER TABLE file_location DROP COLUMN seen;"
+                  "DROP TABLE scan_run; DROP TABLE hash_candidate; ALTER TABLE file_location DROP COLUMN seen;"
                   "ALTER TABLE file_location DROP COLUMN status; DELETE FROM migration WHERE version=2;"
                   "INSERT INTO library_root(id,path,identity,pattern) VALUES(1,'test','id','');"
                   "PRAGMA user_version=1;");

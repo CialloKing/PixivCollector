@@ -40,6 +40,9 @@ constexpr auto initialSchema = R"(
 constexpr auto scanSchema = R"(
     ALTER TABLE file_location ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE file_location ADD COLUMN status TEXT NOT NULL DEFAULT 'ok';
+    CREATE TABLE hash_candidate(
+        file_id INTEGER PRIMARY KEY REFERENCES file_location,
+        pid TEXT NOT NULL, evidence TEXT NOT NULL);
     CREATE TABLE scan_run(
         root_id INTEGER PRIMARY KEY REFERENCES library_root, generation INTEGER NOT NULL,
         state TEXT NOT NULL, full_scan INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');
