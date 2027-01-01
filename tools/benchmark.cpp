@@ -2,11 +2,13 @@
 #include "GalleryView.h"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QLineEdit>
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <QScrollBar>
 #include <QTemporaryDir>
+#include <QUuid>
 #include "library/Content.h"
 #include <QTest>
 #include <QTextStream>
@@ -44,7 +46,18 @@ int main(int argc, char **argv)
         GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
         out << label << ',' << elapsed / 1e6 << ',' << view->cards().size() << ','
             << (view->cards().isEmpty() ? 0 : view->cards().first().id) << ','
-            << memory.WorkingSetSize << ',' << memory.PeakWorkingSetSize << Qt::endl;
+            << memory.WorkingSetSize << ',' << memory.PeakWorkingSetSize;
+        if (arguments.contains("--writes"))
+        {
+            // 在计时结束后核对整个结果集的顺序，不能只比较件数和首件。
+            QCryptographicHash digest(QCryptographicHash::Sha256);
+            for (const auto &card : view->cards())
+            {
+                digest.addData(QByteArray::number(card.id) + '\n');
+            }
+            out << ',' << digest.result().toHex();
+        }
+        out << Qt::endl;
     };
     QTest::keyClick(view, Qt::Key_Right);
     report("window");
@@ -61,6 +74,25 @@ int main(int argc, char **argv)
         input->returnPressed();
         app.processEvents();
         report(text.isEmpty() ? "all" : text);
+    }
+    if (arguments.contains("--writes"))
+    {
+        // 模拟主窗口保存设置和后台传输清理断点，两次提交都不改变可见作品。
+        const auto key = QUuid::createUuid().toString();
+        Database worker(settings.databasePath());
+        Query(library.database(), "INSERT INTO download_setting VALUES(?,'probe')", key).next();
+        const auto labels = QStringList() << "local" << "worker";
+        for (const auto &label : labels)
+        {
+            if (label == "worker")
+            {
+                Query(worker, "DELETE FROM download_setting WHERE key=?", key).next();
+            }
+            timer.restart();
+            input->returnPressed();
+            app.processEvents();
+            report(label);
+        }
     }
     if (arguments.contains("--thumb"))
     {
