@@ -327,7 +327,7 @@ void GalleryView::paintEvent(QPaintEvent *)
         {
             tags << "缺页";
         }
-        if (!card.files)
+        if (!card.files && card.versions.isEmpty())
         {
             tags << "仅建档";
         }

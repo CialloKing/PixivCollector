@@ -133,7 +133,7 @@ void Inspector::display(const Card &card, const QList<Location> &files)
         summary << card.artist;
     }
     summary << (pid_.isEmpty() ? "待识别作品" : "PID " + pid_);
-    summary << QString("已知 %1 页 · %2 个文件").arg(card.pages).arg(files.size());
+    summary << QString("已知 %1 页 · %2 个文件").arg(card.pages).arg(card.files);
     if (card.incomplete())
     {
         summary << QString("缺页 · 已收录 %1 / %2").arg(card.present).arg(card.total());

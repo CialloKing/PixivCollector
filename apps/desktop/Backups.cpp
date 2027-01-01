@@ -86,6 +86,7 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
     auto *page = new QSpinBox;
     page->setRange(-1, 9999);
     page->setSpecialValueText("待核实");
+    page->setValue(-1);
     page->setPrefix("p");
     auto *preferred = new QCheckBox("首选展示");
     actions->addWidget(new QLabel("关联页号（从 0 开始）"));
@@ -132,6 +133,7 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
             }
             Transaction tx(library.database());
             preferMedia(library.database(), item);
+            updateManifest(library.database(), item.work);
             tx.commit();
             reload();
         }
@@ -234,8 +236,14 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
         {
             pending << Booru::search(site->currentText(), pid, user->text().trimmed(), key->text());
         }
-        list->clear();
-        candidates.clear();
+        // 刷新一站时保留另一站的结果，方便横向核实来源与页码。
+        for (int i = list->topLevelItemCount() - 1; i >= 0; --i)
+        {
+            if (list->topLevelItem(i)->text(1) == site->currentText())
+            {
+                delete list->takeTopLevelItem(i);
+            }
+        }
         busy(true);
         timer.start(0);
     });
