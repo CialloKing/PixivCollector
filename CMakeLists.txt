@@ -11,6 +11,7 @@ endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Concurrent Network)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(unofficial-webview2 CONFIG REQUIRED)
+find_package(LibArchive REQUIRED)
 qt_standard_project_setup()
 add_library(collector_core STATIC
     src/accounts/Accounts.cpp
@@ -41,6 +42,7 @@ add_library(collector_core STATIC
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
 target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurrent unofficial::sqlite3::sqlite3)
+target_link_libraries(collector_core PRIVATE LibArchive::LibArchive)
 
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp
