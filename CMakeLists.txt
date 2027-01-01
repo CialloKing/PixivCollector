@@ -28,6 +28,7 @@ add_library(collector_desktop STATIC
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp
     apps/desktop/MainWindow.cpp
+    apps/desktop/PageCanvas.cpp
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)
 target_include_directories(collector_desktop PUBLIC apps/desktop)

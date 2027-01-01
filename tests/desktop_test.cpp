@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "GalleryView.h"
+#include "PageCanvas.h"
 #include "ArchiveDialog.h"
 #include "library/Scan.h"
 
@@ -66,6 +67,24 @@ private slots:
         QCOMPARE(view.selected(), cards.last().id);
         bar->setValue(0);
         QTRY_COMPARE(color(), QColor(Qt::red));
+        PageCanvas pages(nullptr);
+        pages.resize(360, 360);
+        auto a = cards.first().cover;
+        auto b = cards.last().cover;
+        b.page = 2;
+        pages.load(cards.first(), QList<Location>() << a << b);
+        pages.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&pages));
+        pages.turn(1);
+        QVERIFY(pages.position().contains("缺页"));
+        pages.turn(1);
+        QTRY_COMPARE(pages.viewport()->grab().toImage().pixelColor(150, 150), QColor(Qt::blue));
+        pages.configure(1, true, 0, 1);
+        pages.turn(-1);
+        QVERIFY(pages.position().contains("p0") && pages.position().contains("p1"));
+        QTRY_COMPARE(pages.viewport()->grab().toImage().pixelColor(270, 150), QColor(Qt::red));
+        pages.configure(2, false, 1, 1);
+        QVERIFY(pages.verticalScrollBar()->maximum() > 0);
     }
 
     void startup()
