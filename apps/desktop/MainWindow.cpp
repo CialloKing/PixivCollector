@@ -33,11 +33,9 @@ QWidget *navigation()
     auto *rows = new QVBoxLayout(list);
     rows->setContentsMargins(12, 12, 12, 16);
     rows->setSpacing(2);
-    const auto item = [rows](const QString &text, const QString &icon)
-    {
-        rows->addWidget(button(text, icon, "nav", false));
-    };
-    item("首页", "home");
+    auto *home = button("首页", "home", "nav");
+    home->setObjectName("home");
+    rows->addWidget(home);
     rows->addWidget(label("我的图库", "group"));
     auto *selected = button("全部作品", "images", "nav");
     selected->setObjectName("all");
@@ -303,6 +301,7 @@ MainWindow::MainWindow(Settings &settings, Library &library)
     layout->addWidget(makeFooter());
     setCentralWidget(body);
     setupDownloads();
+    connect(findChild<QPushButton *>("home"), &QPushButton::clicked, this, &MainWindow::dashboard);
     connect(archive_, &ArchiveDialog::rebuildCache, gallery_, &GalleryView::rebuildCache);
     connect(gallery_, &GalleryView::cacheRebuilt, this, [this](qint64 left)
     {

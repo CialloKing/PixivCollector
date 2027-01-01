@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "GalleryView.h"
 #include "Style.h"
+#include "library/Statistics.h"
 #include "image/Convert.h"
 
 #include <QComboBox>
@@ -252,6 +253,7 @@ void MainWindow::animations(bool open)
                 try
                 {
                     play(this, clip);
+                    recordVisit(library_.database(), clip.work);
                 }
                 catch (const std::exception &e)
                 {
@@ -329,7 +331,9 @@ void MainWindow::animations(bool open)
     {
         if (list->currentItem())
         {
-            play(&dialog, clips.at(list->indexOfTopLevelItem(list->currentItem())));
+            const auto &clip = clips.at(list->indexOfTopLevelItem(list->currentItem()));
+            play(&dialog, clip);
+            recordVisit(library_.database(), clip.work);
         }
     });
     connect(list, &QTreeWidget::itemDoubleClicked, button, &QPushButton::click);

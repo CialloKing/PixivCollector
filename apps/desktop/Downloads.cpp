@@ -366,7 +366,7 @@ private:
             }
             Query rows(db, R"(
                 SELECT d.pid,d.detail,d.position,d.state,d.message,p.id,p.page,p.data,p.target,p.state,
-                       p.reason,p.message,p.selected,p.wake,p.attempts
+                       p.reason,p.message,p.selected,p.wake,p.attempts,p.received
                 FROM discovery d LEFT JOIN task_page p ON p.run=d.run AND p.pid=d.pid
                 WHERE d.run=? ORDER BY d.position,d.pid,p.page)", run.id);
             QTreeWidgetItem *group = nullptr;
@@ -408,6 +408,10 @@ private:
                 if (!rows.text(11).isEmpty())
                 {
                     reason.prepend(rows.text(11) + " · ");
+                }
+                if (rows.number(15))
+                {
+                    reason += " · 已接收 " + QLocale().formattedDataSize(rows.number(15));
                 }
                 if (rows.number(14))
                 {

@@ -7,7 +7,15 @@
 
 void recordVisit(Database &db, qint64 work)
 {
-    Query(db, "INSERT OR REPLACE INTO visit VALUES(?,?)", work, QDateTime::currentMSecsSinceEpoch()).next();
+    // 历史写入失败不应打断已有的阅读或播放。
+    try
+    {
+        Query(db, "INSERT OR REPLACE INTO visit VALUES(?,?)", work, QDateTime::currentMSecsSinceEpoch()).next();
+    }
+    catch (const std::exception &e)
+    {
+        qWarning("浏览历史未保存：%s", e.what());
+    }
 }
 
 Statistics statistics(Library &library)

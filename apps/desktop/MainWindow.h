@@ -34,6 +34,7 @@ private:
     void refreshGallery(qint64 select = 0);
     void openSettings();
     void setupDownloads();
+    void dashboard();
     void setupTray();
     bool hideToTray();
     void openReader(bool preview);

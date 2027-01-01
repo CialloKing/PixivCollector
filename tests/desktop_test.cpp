@@ -5,6 +5,7 @@
 #include "Keys.h"
 #include "LoginView.h"
 #include <QLineEdit>
+#include <QListWidget>
 #include "ArchiveDialog.h"
 #include "library/Scan.h"
 
@@ -208,6 +209,17 @@ private slots:
             QVERIFY(opened);
             QCOMPARE(view->selected(), selected);
         }
+        QTimer::singleShot(0, &window, []()
+        {
+            auto *home = QApplication::activeModalWidget();
+            home->close();
+            QCOMPARE(home->objectName(), "dashboard");
+            const auto totals = home->findChild<QLabel *>("totals")->text();
+            home->findChild<QPushButton *>("recount")->click();
+            QCOMPARE(home->findChild<QLabel *>("totals")->text(), totals);
+            QCOMPARE(home->findChild<QListWidget *>("recentVisits")->count(), 1);
+        });
+        window.findChild<QPushButton *>("home")->click();
     }
 
     void waterfall()

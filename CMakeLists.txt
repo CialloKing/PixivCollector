@@ -70,6 +70,7 @@ add_library(collector_desktop STATIC
     apps/desktop/CompareView.cpp
     apps/desktop/DownloadForms.cpp
     apps/desktop/Downloads.cpp
+    apps/desktop/Dashboard.cpp
     apps/desktop/Duplicates.cpp
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp

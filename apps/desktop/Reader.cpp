@@ -3,6 +3,7 @@
 #include "Keys.h"
 #include "PageCanvas.h"
 #include "library/Media.h"
+#include "library/Statistics.h"
 #include "Style.h"
 
 #include <QCheckBox>
@@ -116,6 +117,10 @@ void MainWindow::openReader(bool preview)
         try
         {
             canvas->load(work, readingFiles(library_, work.id));
+            if (!work.marks.hidden)
+            {
+                recordVisit(library_.database(), work.id);
+            }
         }
         catch (const std::exception &e)
         {
