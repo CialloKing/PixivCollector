@@ -293,6 +293,17 @@ private slots:
         QCOMPARE(counts, expected);
         pages.append(QJsonObject());
         QCOMPARE(Rules::evaluate(preset, QJsonObject(), pages).last().match, -1);
+        const auto composite = decode(R"({"schemaVersion":1,"mode":"逐页","rule":{"op":"AND","children":[
+            {"field":"ai","op":"等于","value":"false"},
+            {"op":"NOT","children":[{"field":"bookmarks","op":"至多","value":"99"}]}]}})");
+        QJsonObject work;
+        work.insert("bookmarks", 100);
+        work.insert("ai", "unknown");
+        QCOMPARE(Rules::evaluate(composite, work, pages).first().match, 0);
+        work.insert("ai", "false");
+        QCOMPARE(Rules::evaluate(decode(encode(composite)), work, pages).first().match, 1);
+        work.remove("bookmarks");
+        QCOMPARE(Rules::evaluate(composite, work, pages).first().match, -1);
         rule.insert("op", "正则");
         rule.insert("value", "[");
         preset.insert("rule", rule);

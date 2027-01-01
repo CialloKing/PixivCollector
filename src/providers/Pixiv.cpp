@@ -256,7 +256,7 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     work.insert("bookmarks", item.value("bookmarkCount"));
     work.insert("views", item.value("viewCount"));
     work.insert("likes", item.value("likeCount"));
-    if (item.contains("bookmarkData"))
+    if (item.value("bookmarkData").isNull() || item.value("bookmarkData").isObject())
     {
         work.insert("saved", item.value("bookmarkData").isObject());
     }
@@ -296,7 +296,8 @@ QJsonArray pages(const QJsonObject &work, const QJsonObject &reply)
         QJsonObject page;
         page.insert("page", index++);
         page.insert("url", original);
-        page.insert("thumb", media(urls.value("thumb_mini")));
+        const auto thumb = media(urls.value("thumb_mini"));
+        page.insert("thumb", thumb.isEmpty() ? media(urls.value("small")) : thumb);
         page.insert("ext", ext);
         page.insert("width", item.value("width"));
         page.insert("height", item.value("height"));

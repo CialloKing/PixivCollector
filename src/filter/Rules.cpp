@@ -35,6 +35,7 @@ const QMap<QString, QString> &fields()
         result.insert("artistName", "画师名");
         result.insert("artistId", "画师 UID");
         result.insert("local", "本地状态");
+        result.insert("hidden", "本地隐藏");
         result.insert("ai", "AI 标记");
         result.insert("aiTag", "AI 标签线索");
         return result;
@@ -179,8 +180,16 @@ Decision test(const QJsonObject &node, const QJsonObject &data)
     }
     else if (op == "等于")
     {
-        result.match = actual.isDouble() ? QString::number(actual.toDouble(), 'g', 15) == value
-                                         : text.compare(value, Qt::CaseInsensitive) == 0;
+        if (actual.isDouble())
+        {
+            bool ok = false;
+            const auto number = value.toDouble(&ok);
+            result.match = ok && actual.toDouble() == number;
+        }
+        else
+        {
+            result.match = (key.endsWith("At") ? text.left(10) : text).compare(value, Qt::CaseInsensitive) == 0;
+        }
     }
     else if (op == "正则")
     {
@@ -221,6 +230,22 @@ QList<Decision> evaluate(const QJsonObject &preset, const QJsonObject &work, con
     for (const auto &entry : pages)
     {
         auto data = work;
+        const QStringList dates =
+        {
+            "publishedAt", "updatedAt"
+        };
+        for (const auto &name : dates)
+        {
+            const auto date = QDateTime::fromString(data.value(name).toString(), Qt::ISODate);
+            if (date.isValid())
+            {
+                data.insert(name, date.toLocalTime().date().toString(Qt::ISODate));
+            }
+            else
+            {
+                data.remove(name);
+            }
+        }
         const auto page = entry.toObject();
         for (auto it = page.begin(); it != page.end(); ++it)
         {
@@ -239,8 +264,25 @@ QList<Decision> evaluate(const QJsonObject &preset, const QJsonObject &work, con
     const auto mode = preset.value("mode").toString("逐页");
     if (!results.isEmpty() && mode != "逐页")
     {
-        const int match = mode == "封面" ? results.first().match
-            : combine(mode == "所有页" ? "AND" : "OR", results).match;
+        int match = results.first().match;
+        if (mode != "封面")
+        {
+            // 汇总只需三值结果，不拼接整部漫画的逐页说明。
+            const int decisive = mode == "所有页" ? 0 : 1;
+            match = 1 - decisive;
+            for (const auto &page : std::as_const(results))
+            {
+                if (page.match == decisive)
+                {
+                    match = decisive;
+                    break;
+                }
+                if (page.match < 0)
+                {
+                    match = -1;
+                }
+            }
+        }
         for (auto &item : results)
         {
             item.reason += " · " + mode + (match < 0 ? "待判断" : match ? "通过" : "排除");

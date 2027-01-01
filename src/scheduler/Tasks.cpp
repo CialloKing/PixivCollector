@@ -274,6 +274,15 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
         page.insert("local", state);
         enriched.replace(i, page);
     }
+    Query marks(db_, "SELECT data,revision FROM local_work WHERE work_id=?", id);
+    if (marks.next() && Marks::decode(marks.text(), marks.number(1)).hidden)
+    {
+        work.insert("hidden", true);
+    }
+    else
+    {
+        work.insert("hidden", false);
+    }
     const auto decisions = Rules::evaluate(options.value("filter").toObject(), work, enriched);
     const auto previous = options.value("previous").toInteger();
     for (int i = 0; i < pages.size(); ++i)
@@ -347,9 +356,14 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
         else if (request.work.isEmpty())
         {
             const auto work = Pixiv::detail(request.pid, data);
-            const auto date = work.value("publishedAt").toString().left(10);
+            const auto date = QDateTime::fromString(work.value("publishedAt").toString(), Qt::ISODate)
+                .toLocalTime().date().toString(Qt::ISODate);
             const auto begin = run.options.value("begin").toString();
             const auto end = run.options.value("end").toString();
+            if (date.isEmpty() && (!begin.isEmpty() || !end.isEmpty()))
+            {
+                throw std::runtime_error("缺少有效的投稿日期，无法核对范围。");
+            }
             const bool outside = (!begin.isEmpty() && date < begin) || (!end.isEmpty() && date > end);
             const bool catalog = run.options.value("mode") == "仅建档";
             if (run.entry == "画师" && run.options.value("query") != work.value("artistId"))
