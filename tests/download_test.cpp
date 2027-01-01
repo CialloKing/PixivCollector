@@ -365,7 +365,7 @@ private slots:
         };
         const auto empty = decode(R"({"body":{"works":[],"total":0}})");
         const auto page = decode(R"({"body":{"works":[{"id":"11","title":"海","userId":"8",
-            "userName":"甲","pageCount":2,"tags":["海"],"bookmarkData":{"private":false}}],"total":2}})");
+            "userName":"甲","pageCount":2,"description":"收藏简介","tags":["海"],"bookmarkData":{"private":false}}],"total":2}})");
         {
             Library library(path);
             auto &accounts = library.accounts();
@@ -385,7 +385,7 @@ private slots:
         Tasks tasks(library);
         auto &accounts = library.accounts();
         GalleryIndex index(library);
-        QCOMPARE(index.select("heart", "bookmark:42", 0).cards.first().title, "海");
+        QCOMPARE(index.select("heart", "bookmark:42 description:收藏简介", 0).cards.first().title, "海");
         QVERIFY(next(tasks).url.isEmpty());
         accounts.verify(accounts.begin("42"), "42", "甲");
         const auto resume = next(tasks);

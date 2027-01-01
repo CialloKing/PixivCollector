@@ -41,6 +41,27 @@ QJsonValue body(const QJsonObject &reply)
     }
     return reply.value("body");
 }
+
+void attributes(QJsonObject &work, const QJsonObject &item)
+{
+    work.insert("fullWidth", item.value("width"));
+    work.insert("fullHeight", item.value("height"));
+    work.insert("isOriginal", item.value("isOriginal"));
+    work.insert("sl", item.value("sl"));
+    const int type = item.value("illustType").toInt(-1);
+    if (type >= 0 && type <= 2)
+    {
+        work.insert("type", type == 2 ? "ugoira" : type == 1 ? "manga" : "illustration");
+    }
+    const int rating = item.value("xRestrict").toInt(-1);
+    if (rating >= 0 && rating <= 2)
+    {
+        work.insert("rating", rating == 2 ? "R-18G" : rating ? "R-18" : "全年龄");
+    }
+    const int ai = item.value("aiType").toInt();
+    work.insert("ai", ai == 1 ? "false" : ai == 2 ? "true" : "unknown");
+    work.insert("aiType", item.value("aiType"));
+}
 }
 
 bool image(const QUrl &url)
@@ -227,6 +248,11 @@ QJsonObject bookmarkSummary(const QJsonObject &item)
     // 收藏列表可能含不可见作品的占位项。保留 PID，绝不把收藏标签或隐私标记写入共享资料。
     QJsonObject work;
     work.insert("id", id(item.value("id")));
+    if (item.value("isMasked").toBool())
+    {
+        return work;
+    }
+    attributes(work, item);
     const auto artist = item.value("userId").toVariant().toString();
     if (validPid(artist))
     {
@@ -243,15 +269,17 @@ QJsonObject bookmarkSummary(const QJsonObject &item)
     text("title", "title");
     text("artistName", "userName");
     text("publishedAt", "createDate");
+    text("updatedAt", "updateDate");
+    text("description", "description");
     const int pages = item.value("pageCount").toInt();
     if (pages > 0 && pages <= 10000)
     {
         work.insert("pageCount", pages);
     }
-    const int type = item.value("illustType").toInt(-1);
-    if (type >= 0 && type <= 2)
+    const auto thumb = media(item.value("url"));
+    if (!thumb.isEmpty())
     {
-        work.insert("type", type == 2 ? "ugoira" : type == 1 ? "manga" : "illustration");
+        work.insert("thumb", thumb);
     }
     const auto tags = item.value("tags").toArray();
     if (!tags.isEmpty() && std::all_of(tags.begin(), tags.end(), [](const QJsonValue &tag)
@@ -279,11 +307,8 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     work.insert("title", item.value("title"));
     work.insert("description", item.value("description"));
     work.insert("pageCount", count);
-    work.insert("fullWidth", item.value("width"));
-    work.insert("fullHeight", item.value("height"));
-    work.insert("isOriginal", item.value("isOriginal"));
+    attributes(work, item);
     work.insert("commentCount", item.value("commentCount"));
-    work.insert("sl", item.value("sl"));
     const auto series = item.value("seriesNavData").toObject();
     work.insert("seriesId", series.value("seriesId"));
     work.insert("seriesTitle", series.value("title"));
@@ -302,19 +327,6 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
             work.insert(size, url);
         }
     }
-    const int type = item.value("illustType").toInt(-1);
-    if (type >= 0 && type <= 2)
-    {
-        work.insert("type", type == 2 ? "ugoira" : type == 1 ? "manga" : "illustration");
-    }
-    const int rating = item.value("xRestrict").toInt(-1);
-    if (rating >= 0 && rating <= 2)
-    {
-        work.insert("rating", rating == 2 ? "R-18G" : rating ? "R-18" : "全年龄");
-    }
-    const int ai = item.value("aiType").toInt();
-    work.insert("ai", ai == 1 ? "false" : ai == 2 ? "true" : "unknown");
-    work.insert("aiType", item.value("aiType"));
     QJsonArray tags, translations;
     bool aiTag = false;
     const auto sourceTags = item.value("tags").toObject().value("tags");
