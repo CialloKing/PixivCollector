@@ -6,6 +6,7 @@
 #include "library/Scan.h"
 #include "archive/Inspection.h"
 #include "archive/Backup.h"
+#include "archive/Relocate.h"
 #include "library/Search.h"
 #include "library/Similarity.h"
 #include "image/Tile.h"
@@ -21,6 +22,34 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void migrate()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("library.db"));
+        const auto from = dir.filePath("from");
+        Root target;
+        target.path = dir.filePath("to");
+        QVERIFY(QDir().mkpath(from) && QDir().mkpath(target.path));
+        target.identity = directoryIdentity(target.path);
+        QImage image(32, 32, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        const auto path = from + "/88_p0.png";
+        QVERIFY(image.save(path));
+        ScanControl control;
+        const auto db = library.databasePath();
+        scanRoot(db, library.addRoot(from), true, control);
+        const auto root = library.roots().first();
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, transferRoot(db, root, target, RootAction::Move, control, 1));
+        control.pause = true;
+        transferRoot(db, root, target, RootAction::Move, control);
+        control.pause = false;
+        transferRoot(db, root, target, RootAction::Backup, control);
+        QVERIFY(QFileInfo::exists(path));
+        transferRoot(db, root, target, RootAction::Move, control);
+        QVERIFY(!QFileInfo::exists(path));
+        QVERIFY(library.gallery().cards.first().cover.available());
+    }
+
     void recovery()
     {
         QTemporaryDir dir;
@@ -540,7 +569,7 @@ private slots:
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
                   "DROP TABLE media; DROP TABLE availability;"
                   "DROP TABLE command_log; DROP TABLE inspection_item; DROP TABLE inspection;"
-                  "DROP TABLE visit; DROP TABLE relocation_item; DROP TABLE relocation;"
+                  "DROP TABLE visit; DROP TABLE relocation;"
                   "DROP TABLE similarity_review; DROP TABLE fingerprint; DROP TABLE exclusion;"
                   "DROP TRIGGER release_local; DROP TRIGGER file_changed; DROP TRIGGER file_added; DROP TABLE file_ref;"
                   "DROP TABLE reevaluation; DROP TABLE plan_item; DROP TABLE plan_run; DROP TABLE task_plan;"

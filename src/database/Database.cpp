@@ -222,12 +222,8 @@ constexpr auto maintenanceSchema = R"(
     ALTER TABLE task_page ADD COLUMN received INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE relocation(
         id INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES library_root,
-        destination INTEGER NOT NULL REFERENCES library_root, moving INTEGER NOT NULL,
+        destination TEXT NOT NULL, moving INTEGER NOT NULL,
         state TEXT NOT NULL, UNIQUE(source,destination,moving));
-    CREATE TABLE relocation_item(
-        job INTEGER NOT NULL REFERENCES relocation ON DELETE CASCADE,
-        file INTEGER NOT NULL REFERENCES file_location, stamp TEXT NOT NULL,
-        target INTEGER REFERENCES file_location, state TEXT NOT NULL, PRIMARY KEY(job,file));
 )";
 
 qint64 scalar(Database &db, const char *sql)

@@ -18,6 +18,7 @@ add_library(collector_core STATIC
     src/archive/Inspection.cpp
     src/archive/Backup.cpp
     src/archive/Personal.cpp
+    src/archive/Relocate.cpp
     src/accounts/Profiles.cpp
     src/core/Settings.cpp
     src/core/Commands.cpp

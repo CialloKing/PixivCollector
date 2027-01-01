@@ -166,6 +166,7 @@ public:
     QList<Root> roots();
     qint64 addRoot(const QString &path, const QString &pattern = QString());
     void relocate(qint64 root, const QString &path);
+    QString validateRoot(const QString &path, qint64 except = 0);
     void setDefault(qint64 root);
     Gallery gallery(bool pendingOnly = false);
     QList<Location> locations(qint64 work);
@@ -180,7 +181,6 @@ public:
     Change apply(const Change &change);
 
 private:
-    QString validateRoot(const QString &path, qint64 except = 0);
     QString path_;
     const Settings *settings_;
     QLockFile lock_;
