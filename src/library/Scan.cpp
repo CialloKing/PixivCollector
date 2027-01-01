@@ -1,6 +1,7 @@
 #include "Scan.h"
 #include "Library.h"
 #include "Recognition.h"
+#include "ReadPool.h"
 #include "BatchDownloader.h"
 #include "image/Tile.h"
 
@@ -12,8 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QSet>
-#include <QThreadPool>
-#include <QtConcurrentMap>
+#include <QtConcurrentRun>
 #include <memory>
 #include <qt_windows.h>
 
@@ -280,10 +280,9 @@ Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpr
     return index;
 }
 
-QString sidecarKey(const Sidecars &index, const QString &relative)
+QString sidecarKey(const QList<Sidecar> &entries)
 {
     // 同目录可能有成千上万份档案，新增一份只使其引用的图片失效。
-    const auto entries = index.values(relative.toCaseFolded());
     if (entries.isEmpty())
     {
         return QString();
@@ -309,7 +308,8 @@ struct Previous
     qint64 manualWork = 0;
     int page = -1;
     QString hash;
-    bool hadSidecar = false;
+    QString stamp;
+    QString sidecar;
     bool reuse = false;
 };
 
@@ -328,7 +328,7 @@ struct Image
     Clues clues;
 };
 
-bool inspect(Image &image, const Sidecars &index,
+bool inspect(Image &image, const QList<Sidecar> &entries,
              const QRegularExpression &pattern, ScanControl &control)
 {
     QFile file(image.path);
@@ -370,7 +370,7 @@ bool inspect(Image &image, const Sidecars &index,
         }
         image.hash = QString::fromLatin1(digest.result().toHex());
     }
-    readMatches(clues, index, image.relative, image.hash, image.bytes);
+    readMatches(clues, entries, image.hash, image.bytes);
     readName(clues, image.relative, pattern);
     return fileStamp(image.path) == image.stamp;
 }
@@ -390,15 +390,11 @@ void lookup(Database &db, qint64 root, Image &image, bool full, qint64 resume)
         old.manualWork = row.number(3) ? row.number(2) : 0;
         old.page = int(row.number(4));
         old.hash = row.text(5);
-        const auto sidecar = row.text(7);
-        old.hadSidecar = !sidecar.isEmpty();
-        const bool unchanged = !image.stamp.isEmpty() && image.stamp == row.text(6) && row.text(9) == "ok";
-        old.reuse = unchanged && image.sidecar == sidecar
-            && ((!full && (old.page >= 0 || old.manualWork)) || row.number(8) == resume);
-        if (unchanged && !full)
+        old.sidecar = row.text(7);
+        if (row.text(9) == "ok")
         {
-            // 只改了简介、元数据或识别规则时仍要重读内嵌线索，但不用再哈希整张原图。
-            image.hash = old.hash;
+            old.stamp = row.text(6);
+            old.reuse = (!full && (old.page >= 0 || old.manualWork)) || row.number(8) == resume;
         }
     }
 }
@@ -454,7 +450,7 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image)
     {
         carryLocalMarks(db, old.id, work);
     }
-    if (!clues.conflict && (!clues.source.isEmpty() || old.hadSidecar))
+    if (!clues.conflict && (!clues.source.isEmpty() || !old.sidecar.isEmpty()))
     {
         saveCompanion(db, work, clues, manual);
     }
@@ -632,8 +628,6 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
         throw std::runtime_error("该目录正在扫描。");
     }
     const QDir base(root.path);
-    QThreadPool readers;
-    readers.setMaxThreadCount(qBound(1, QThread::idealThreadCount(), 4));
     QSet<QString> exports;
     Query outputs(db, "SELECT stamp FROM media WHERE kind='export'");
     while (outputs.next())
@@ -648,6 +642,33 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
     };
     if (online())
     {
+        QThreadPool readers;
+        readers.setMaxThreadCount(localReadThreads());
+        // 只保留两批任务。后一批读取原图时，扫描线程按遍历顺序提交前一批，跨小目录也能凑满批次。
+        constexpr qsizetype batchSize = 64;
+        QList<QFuture<Image>> pending;
+        const auto commitBatch = [&]()
+        {
+            QList<Image> batch;
+            batch.reserve(batchSize);
+            while (!pending.isEmpty() && batch.size() < batchSize && !control.pause)
+            {
+                auto image = pending.takeFirst().takeResult();
+                if (!exports.contains(image.stamp))
+                {
+                    batch.append(std::move(image));
+                }
+            }
+            if (!control.pause && !batch.isEmpty())
+            {
+                if (!online())
+                {
+                    failed(result, root.path);
+                    return;
+                }
+                writeBatch(db, id, generation, batch, result, control);
+            }
+        };
         walk(root.path, control, result, [&](Folder &folder)
         {
             folder.json.sort();
@@ -663,64 +684,49 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
             {
                 return;
             }
-            // 只在写入时占用 SQLite 写锁。短批次限制并发读图的内存和暂停时需重做的工作。
-            constexpr qsizetype batchSize = 64;
-            QList<Image> batch;
-            batch.reserve(batchSize);
-            for (qsizetype start = 0; start < folder.images.size() && !control.pause; start += batchSize)
+            for (const auto &relative : std::as_const(folder.images))
             {
-                batch.clear();
-                const auto end = qMin(start + batchSize, folder.images.size());
-                for (auto n = start; n < end && !control.pause; ++n)
-                {
-                    auto &image = batch.emplaceBack();
-                    image.relative = folder.images.at(n);
-                    image.path = base.filePath(image.relative);
-                }
-                // 即使整批都未变化，仍需打开文件核对身份。复用读图线程，不并发使用 SQLite 连接。
-                QtConcurrent::blockingMap(&readers, batch, [&](Image &image)
-                {
-                    if (!control.pause)
-                    {
-                        image.stamp = fileStamp(image.path);
-                        image.sidecar = sidecarKey(index, image.relative);
-                    }
-                });
-                if (!exports.isEmpty())
-                {
-                    batch.removeIf([&](const Image &image)
-                    {
-                        return exports.contains(image.stamp);
-                    });
-                }
-                bool inspectBatch = false;
-                for (auto &image : batch)
-                {
-                    lookup(db, id, image, full, resume);
-                    inspectBatch |= !image.old.reuse;
-                }
-                if (inspectBatch)
-                {
-                    QtConcurrent::blockingMap(&readers, batch, [&](Image &image)
-                    {
-                        if (!control.pause && !image.old.reuse && !image.stamp.isEmpty())
-                        {
-                            image.valid = inspect(image, index, pattern, control);
-                        }
-                    });
-                }
                 if (control.pause)
                 {
                     break;
                 }
-                if (!online())
+                Image image;
+                image.relative = relative;
+                image.path = base.filePath(relative);
+                lookup(db, id, image, full, resume);
+                // 只传当前文件的线索。工作线程不持有数据库连接或整份目录索引。
+                pending.append(QtConcurrent::run(&readers, [&, image = std::move(image),
+                    entries = index.values(relative.toCaseFolded())]() mutable
                 {
-                    failed(result, base.filePath(folder.relative));
-                    return;
+                    if (!control.pause)
+                    {
+                        image.stamp = fileStamp(image.path);
+                    }
+                    const auto &old = image.old;
+                    const bool unchanged = !image.stamp.isEmpty() && image.stamp == old.stamp;
+                    image.sidecar = sidecarKey(entries);
+                    image.old.reuse = old.reuse && unchanged && image.sidecar == old.sidecar;
+                    if (!image.old.reuse && !control.pause && !image.stamp.isEmpty() && !exports.contains(image.stamp))
+                    {
+                        // 只改了配套文件时重读内嵌线索，但不用再哈希整张原图。
+                        if (unchanged && !full)
+                        {
+                            image.hash = old.hash;
+                        }
+                        image.valid = inspect(image, entries, pattern, control);
+                    }
+                    return std::move(image);
+                }));
+                if (pending.size() >= batchSize * 2)
+                {
+                    commitBatch();
                 }
-                writeBatch(db, id, generation, batch, result, control);
             }
         });
+        while (!pending.isEmpty() && !control.pause)
+        {
+            commitBatch();
+        }
         matchCopies(db, control);
     }
     Transaction tx(db);

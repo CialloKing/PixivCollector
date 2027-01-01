@@ -42,5 +42,4 @@ struct Sidecar
 using Sidecars = QMultiHash<QString, Sidecar>;
 QJsonObject manifestSource(const QJsonObject &json);
 void readSidecar(Sidecars &index, const QJsonObject &json, const QString &directory);
-void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
-                 const QString &hash, qint64 bytes);
+void readMatches(Clues &clues, const QList<Sidecar> &entries, const QString &hash, qint64 bytes);

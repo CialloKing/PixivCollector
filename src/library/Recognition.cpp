@@ -236,10 +236,9 @@ void readSidecar(Sidecars &index, const QJsonObject &json, const QString &direct
     }
 }
 
-void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
-                 const QString &hash, qint64 bytes)
+void readMatches(Clues &clues, const QList<Sidecar> &entries, const QString &hash, qint64 bytes)
 {
-    for (const auto &entry : index.values(relative.toCaseFolded()))
+    for (const auto &entry : entries)
     {
         if ((!entry.hash.isEmpty() && entry.hash != hash) || (entry.bytes >= 0 && entry.bytes != bytes))
         {
