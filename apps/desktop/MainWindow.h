@@ -32,6 +32,7 @@ private:
     QWidget *makeFooter();
     void refreshGallery(qint64 select = 0);
     void openSettings();
+    void setupDownloads();
     void openReader(bool preview);
     void command(const QString &action);
     void chooseScope(const QString &scope, const QString &expression = QString());

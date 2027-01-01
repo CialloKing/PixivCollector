@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPushButton>
+#include <QPlainTextEdit>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSplitter>
@@ -37,6 +38,36 @@ private slots:
         QVERIFY(!LoginView::allowed(QUrl("http://accounts.pixiv.net/")));
         QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net:8443/")));
         QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
+    }
+
+    void downloads()
+    {
+        QTemporaryDir dir;
+        Settings settings(dir.filePath("config/settings.json"));
+        settings.load();
+        Library library(settings.databasePath());
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "42", "甲");
+        accounts.signOut("42");
+        MainWindow window(settings, library);
+        window.show();
+        QTimer::singleShot(0, &window, [&window]()
+        {
+            auto *dialog = QApplication::activeModalWidget();
+            QCOMPARE(dialog->objectName(), "newTask");
+            dialog->findChild<QPlainTextEdit *>("taskInput")->setPlainText("123");
+            dialog->findChild<QComboBox *>("taskMode")->setCurrentText("仅建档");
+            QTimer::singleShot(0, &window, []()
+            {
+                auto *manager = QApplication::activeModalWidget();
+                QCOMPARE(manager->objectName(), "downloads");
+                QVERIFY(manager->findChild<QComboBox *>("taskRuns")->currentText().contains("等待账号"));
+                manager->close();
+            });
+            dialog->findChild<QPushButton *>("submitTask")->click();
+        });
+        window.findChild<QPushButton *>("newDownload")->click();
+        QVERIFY(Query(library.database(), "SELECT 1 FROM discovery WHERE pid='123' AND state='pending'").next());
     }
 
     void reader()

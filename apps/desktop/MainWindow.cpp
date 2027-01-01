@@ -66,8 +66,8 @@ QWidget *navigation()
     pending->setAutoExclusive(true);
     rows->addWidget(pending);
     rows->addWidget(label("下载与订阅", "group"));
-    item("新建下载", "add");
-    item("下载管理", "download");
+    enabled("新建下载", "add");
+    enabled("下载管理", "download");
     item("画师订阅", "follow");
     item("自动任务", "auto");
     rows->addWidget(label("整理与维护", "group"));
@@ -162,7 +162,9 @@ QWidget *MainWindow::makeHeader()
             gallery_->setFocus();
         }
     });
-    actions->addWidget(button("新建任务", "add", "flat", false));
+    auto *download = button("新建任务", "add", "flat");
+    download->setObjectName("newDownload");
+    actions->addWidget(download);
     auto *account = button("账号", "account", "flat");
     account->setObjectName("account");
     actions->addWidget(account);
@@ -297,6 +299,7 @@ MainWindow::MainWindow(Settings &settings, Library &library)
     layout->addWidget(panes_, 1);
     layout->addWidget(makeFooter());
     setCentralWidget(body);
+    setupDownloads();
 
     connect(findChild<QPushButton *>("archive"), &QPushButton::clicked, archive_, &ArchiveDialog::manage);
     const QStringList scopes =

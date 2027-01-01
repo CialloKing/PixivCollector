@@ -39,6 +39,7 @@ add_library(collector_desktop STATIC
     apps/desktop/ArchiveDialog.cpp
     apps/desktop/Browse.cpp
     apps/desktop/DownloadForms.cpp
+    apps/desktop/Downloads.cpp
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp
     apps/desktop/Keys.cpp
