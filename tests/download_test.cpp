@@ -1,5 +1,6 @@
 #include "download/Input.h"
 #include "library/Copies.h"
+#include "library/Availability.h"
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
 #include "scheduler/Tasks.h"
@@ -17,6 +18,28 @@ class DownloadTest : public QObject
     Q_OBJECT
 
 private slots:
+    void availability()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("checks.db"));
+        auto &db = library.database();
+        library.accounts().verify(library.accounts().begin(), "42", "甲");
+        library.accounts().verify(library.accounts().begin(), "43", "乙");
+        assignWork(db, "11", 0);
+        QCOMPARE(latestChecks(db, "42").first().state, "尚未检查");
+        recordCheck(db, "42", "11", 200, decode(R"({"body":{"id":"11","userId":"9","pageCount":1}})"));
+        recordCheck(db, "43", "11", 403, QJsonObject());
+        QCOMPARE(latestChecks(db, "43").first().state, "访问受限");
+        QCOMPARE(latestChecks(db, "42").first().state, "正常");
+        recordCheck(db, "42", "11", 404, QJsonObject());
+        recordCheck(db, "42", "11", 404, QJsonObject());
+        QCOMPARE(latestChecks(db, "42").first().state, "疑似删除");
+        recordCheck(db, "42", "11", 200, decode(R"({"body":{"id":"11","isDeleted":true}})"));
+        QCOMPARE(latestChecks(db, "42").first().state, "已删除");
+        QVERIFY(latestChecks(db, "42").first().lastGood > 0);
+        QCOMPARE(latestChecks(db, "43").first().lastGood, 0);
+    }
+
     void calendar()
     {
         Schedule clock;
