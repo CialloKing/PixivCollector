@@ -1,5 +1,6 @@
 #include "Views.h"
 
+#include <QHeaderView>
 #include <QTableView>
 #include <QTreeWidget>
 
@@ -9,6 +10,7 @@ void setupTable(QTableView &table)
 {
     table.setAlternatingRowColors(true);
     table.setShowGrid(false);
+    table.horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 }
 
 void setupPreview(QTableView &table, QAbstractItemView::SelectionMode mode)

@@ -69,7 +69,8 @@ target_include_directories(collector_widgets PUBLIC apps/desktop)
 target_link_libraries(collector_widgets PUBLIC Qt6::Widgets PRIVATE Qt6::Svg)
 qt_add_resources(collector_widgets widget_resources
     PREFIX "/" BASE apps/desktop
-    FILES apps/desktop/components/controls.qss)
+    FILES apps/desktop/components/controls.qss
+        apps/desktop/components/chevron.png apps/desktop/components/tick.png)
 
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp

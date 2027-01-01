@@ -1,3 +1,4 @@
+QWidget { font-size: @bodypx; }
 QMainWindow, QDialog, QScrollArea { background: @background; }
 QLabel { color: @text; background: transparent; }
 QLabel[role="title"] { font-size: @titlepx; font-weight: 600; }
@@ -16,16 +17,27 @@ QPushButton, QComboBox, QLineEdit {
     padding: 0 12px;
 }
 QLineEdit { background: @background; }
+QComboBox { padding-right: 26px; }
+QComboBox::drop-down { width: 26px; border: none; background: transparent; }
+QComboBox::down-arrow { image: url(:/components/chevron.png); }
 QComboBox QAbstractItemView { background: @panel; color: @text; selection-background-color: @brand; }
 QListWidget { border: 1px solid @line; border-radius: 8px; background: @panel; color: @text; }
 QListWidget::item { border-radius: 6px; padding: 12px; }
 QListWidget::item:selected { background: @selected; color: @accent; }
-QCheckBox { color: @text; }
+QCheckBox { color: @text; spacing: 7px; }
+QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid @secondary; background: @panel; }
+QCheckBox::indicator:checked { image: url(:/components/tick.png); background: @brand; border-color: @brand; }
+QCheckBox::indicator:indeterminate { background: @selected; border-color: @accent; }
+QCheckBox::indicator:disabled { background: @secondary; }
+QCheckBox::indicator:unchecked:disabled { background: @line; }
+QCheckBox::indicator:hover, QCheckBox::indicator:focus { border-color: @text; }
+QCheckBox:disabled, QComboBox:disabled, QLineEdit:disabled { color: @secondary; }
 QMenu, QTableView, QTreeView { color: @text; background: @panel; border: 1px solid @line; }
 QMenu::item { padding: 7px 24px; }
 QMenu::item:selected { color: @accent; background: @selected; }
 QHeaderView::section { background: @background; color: @secondary; padding: 6px; border: none; }
 QTreeView::item { padding: 4px; }
+QTableView::item { padding: 0 5px; }
 QTableView, QTreeView { gridline-color: @line; selection-background-color: @selected; selection-color: @text; }
 QPushButton::menu-indicator { width: 0; height: 0; }
 QPushButton[role="icon"], QPushButton[role="flat"], QPushButton[role="nav"] {

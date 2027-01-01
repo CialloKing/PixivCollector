@@ -158,6 +158,7 @@ void applyTheme(bool dark, const QString &density, int scale, const QString &pag
     css.replace("@background", background).replace("@panel", panel).replace("@line", line)
         .replace("@text", text).replace("@secondary", secondary).replace("@selected", selected)
         .replace("@accent", accent).replace("@row", QString::number(px(row)))
+        .replace("@body", QString::number(px(14)))
         .replace("@small", QString::number(px(12))).replace("@heading", QString::number(px(18)))
         .replace("@title", QString::number(px(22)));
     qApp->setStyleSheet(css);
