@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 7;
+constexpr int schemaVersion = 8;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -187,6 +187,26 @@ constexpr auto reviewSchema = R"(
         PRIMARY KEY(a,b,algorithm), CHECK(a<b));
 )";
 
+constexpr auto mediaSchema = R"(
+    CREATE TABLE availability(
+        id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL REFERENCES work,
+        uid TEXT NOT NULL REFERENCES account, checked INTEGER NOT NULL,
+        state TEXT NOT NULL, evidence TEXT NOT NULL);
+    CREATE INDEX checks_by_account ON availability(uid,work_id,id DESC);
+    -- 第三方图片和派生版本不能进入 original，也不能参与补页判断。
+    CREATE TABLE media(
+        id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL REFERENCES work,
+        page INTEGER NOT NULL CHECK(page>=0), kind TEXT NOT NULL CHECK(kind IN ('backup','ugoira','export')),
+        parent INTEGER REFERENCES media, root_id INTEGER REFERENCES library_root,
+        path TEXT NOT NULL, stamp TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL,
+        width INTEGER NOT NULL, height INTEGER NOT NULL, details TEXT NOT NULL,
+        preferred INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+        CHECK((kind='export')=(parent IS NOT NULL)),
+        CHECK(kind='export' OR root_id IS NOT NULL));
+    CREATE INDEX media_by_work ON media(work_id,kind,page,id);
+    CREATE UNIQUE INDEX preferred_media ON media(work_id,kind,page) WHERE preferred=1;
+)";
+
 qint64 scalar(Database &db, const char *sql)
 {
     Query query(db, sql);
@@ -308,6 +328,10 @@ void Database::initialize()
         else if (i == 7)
         {
             script(reviewSchema);
+        }
+        else if (i == 8)
+        {
+            script(mediaSchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
