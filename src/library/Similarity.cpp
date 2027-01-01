@@ -1,8 +1,10 @@
 #include "Similarity.h"
+#include "ReadPool.h"
 #include "image/Tile.h"
 
 #include <QDateTime>
 #include <QSet>
+#include <QtConcurrentMap>
 #include <array>
 #include <bit>
 
@@ -14,24 +16,54 @@ struct Entry
     qint64 hash;
 };
 
-std::optional<qint64> calculate(Database &db, qint64 id)
+struct Pending
 {
-    for (const auto &copy : copies(db, id))
+    qsizetype index;
+    QList<Location> files;
+    std::optional<qint64> hash;
+};
+
+QList<Location> activeFiles(Database &db, qint64 content)
+{
+    // 只取解码需要的路径和校验信息，不展开同一文件的每一条作品引用、来源和历史版本。
+    Query rows(db, R"(
+        SELECT f.id,r.path,r.identity,f.path,f.stamp,f.status,b.sha256,b.width,b.height,b.bytes,-1
+        FROM file_location f JOIN library_root r ON r.id=f.root_id JOIN blob_content b ON b.id=f.content_id
+        WHERE f.content_id=? AND f.status='ok'
+          AND EXISTS(SELECT 1 FROM file_ref x WHERE x.file_id=f.id AND x.active=1) ORDER BY f.id)", content);
+    QList<Location> files;
+    while (rows.next())
     {
-        if (copy.activeCount() && verified(copy.file))
+        files.append(readLocation(rows));
+    }
+    return files;
+}
+
+void calculate(Pending &item, ScanControl &control)
+{
+    for (const auto &file : std::as_const(item.files))
+    {
+        if (control.pause)
         {
-            const auto image = decodeTile(copy.file, QRect(QPoint(), copy.file.size), QSize(32, 32));
+            return;
+        }
+        if (verified(file))
+        {
+            const auto image = decodeTile(file, QRect(QPoint(), file.size), QSize(32, 32));
             if (!image.isNull())
             {
-                return Perceptual::hash(image);
+                item.hash = Perceptual::hash(image);
+                break;
             }
         }
     }
-    return std::nullopt;
+    ++control.processed;
 }
 
 QList<Entry> indexImages(Database &db, ScanControl &control, int &unavailable)
 {
+    QThreadPool readers;
+    readers.setMaxThreadCount(localReadThreads());
     QList<Entry> entries;
     qint64 cursor = 0;
     while (!control.pause)
@@ -54,41 +86,50 @@ QList<Entry> indexImages(Database &db, ScanControl &control, int &unavailable)
         {
             break;
         }
-        QList<Entry> added;
-        for (auto entry : batch)
+        cursor = batch.constLast().id;
+        QList<Pending> pending;
+        for (qsizetype i = 0; i < batch.size() && !control.pause; ++i)
         {
-            if (control.pause)
-            {
-                break;
-            }
-            cursor = entry.id;
+            const auto &entry = batch.at(i);
             if (entry.hash < 0)
             {
-                const auto value = calculate(db, entry.id);
-                ++control.processed;
-                if (!value)
-                {
-                    ++unavailable;
-                    continue;
-                }
-                entry.hash = *value;
-                added << entry;
+                pending.emplaceBack(i, activeFiles(db, entry.id));
             }
             else
             {
                 ++control.skipped;
             }
-            entries << entry;
         }
-        if (!added.isEmpty())
+        if (!pending.isEmpty())
         {
-            Transaction tx(db);
-            for (const auto &entry : added)
+            QtConcurrent::blockingMap(&readers, pending, [&](Pending &item)
             {
-                Query(db, "INSERT OR IGNORE INTO fingerprint VALUES(?,?,?)",
-                    entry.id, QString(Perceptual::algorithm), entry.hash).next();
+                calculate(item, control);
+            });
+            // 只写回完成的指纹，暂停后仍能复用。按内容编号合并，保持候选顺序和截断位置稳定。
+            Transaction tx(db);
+            for (const auto &item : std::as_const(pending))
+            {
+                if (item.hash)
+                {
+                    auto &entry = batch[item.index];
+                    entry.hash = *item.hash;
+                    Query(db, "INSERT OR IGNORE INTO fingerprint VALUES(?,?,?)",
+                        entry.id, QString(Perceptual::algorithm), entry.hash).next();
+                }
+                else if (!control.pause)
+                {
+                    ++unavailable;
+                }
             }
             tx.commit();
+        }
+        for (const auto &entry : std::as_const(batch))
+        {
+            if (entry.hash >= 0)
+            {
+                entries.append(entry);
+            }
         }
     }
     return entries;
@@ -98,6 +139,7 @@ QList<Entry> indexImages(Database &db, ScanControl &control, int &unavailable)
 SimilarityResult findSimilar(const QString &database, ScanControl &control)
 {
     Database db(database);
+    db.enableStatementCache();
     SimilarityResult result;
     const auto entries = indexImages(db, control, result.unavailable);
     QSet<QPair<qint64, qint64>> reviewed;
