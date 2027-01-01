@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QLibrary>
 #include <QPointer>
+#include <QResource>
 #include <QUrl>
 #include <qt_windows.h>
 #include <wrl.h>
@@ -30,16 +31,12 @@ Function loader(const char *symbol)
     return reinterpret_cast<Function>(library.resolve(symbol));
 }
 
-// 只读取当前登录者的公开身份。个人主页 URL 和页面作者都不能证明登录身份。
-constexpr auto identityScript = LR"JS((() => {
-    if (location.origin !== "https://www.pixiv.net") return null;
-    const meta = document.getElementById("meta-global-data");
-    if (!meta) return null;
-    const viewer = JSON.parse(meta.content).userData;
-    if (viewer === null) return {guest:true};
-    if (!viewer || !/^[1-9][0-9]{0,39}$/.test(String(viewer.id))) return null;
-    return {id:String(viewer.id), name:typeof viewer.name === "string" ? viewer.name.slice(0,80) : ""};
-})())JS";
+// 登录、恢复和每次同源请求使用同一套身份规则，避免登录后被旧版页面检查误判为过期。
+QString viewerScript(bool resolveName)
+{
+    static const auto script = QString::fromUtf8(QResource(":/scripts/pixiv-viewer.js").uncompressedData());
+    return script + (resolveName ? "(true)" : "(false)");
+}
 
 QString takeString(LPWSTR value)
 {
@@ -213,38 +210,72 @@ struct LoginView::Browser
             }
             return;
         }
+        identify(id, 0);
+    }
+
+    bool checking(quint64 id) const
+    {
+        if (!ready || mode == Logout || navigation != id)
+        {
+            return false;
+        }
+        // 同一文档可通过 history.replaceState 改变路径，不应丢掉这一轮核对。
+        const auto page = source(web.Get());
+        return allowed(page) && page.host() == "www.pixiv.net";
+    }
+
+    void identify(quint64 id, int attempt)
+    {
+        if (!checking(id))
+        {
+            return;
+        }
         const auto done = Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
-            [view = owner, id, url](HRESULT result, LPCWSTR json) -> HRESULT
+            [view = owner, id, attempt](HRESULT result, LPCWSTR json) -> HRESULT
         {
             if (!view)
             {
                 return S_OK;
             }
             auto &browser = *view->browser_;
-            if (!browser.ready || browser.navigation != id || browser.mode == Logout
-                || source(browser.web.Get()) != url)
+            if (!browser.checking(id))
             {
                 return S_OK;
             }
             const auto data = SUCCEEDED(result) && json
                 ? QJsonDocument::fromJson(QString::fromWCharArray(json).toUtf8()).object() : QJsonObject();
             const auto uid = data.value("id").toString();
-            if (validPid(uid))
+            // 网页导航完成时，前端状态或昵称可能还没准备好。重试只读取当前文档。
+            const bool pending = data.value("pending").toBool();
+            const bool guest = data.value("guest").toBool();
+            if (attempt < 16 && (pending || (!guest && uid.isEmpty())))
+            {
+                if (attempt == 0)
+                {
+                    emit view->status("www.pixiv.net · 正在核对登录账号…");
+                }
+                QTimer::singleShot(250, view, [view, id, attempt]()
+                {
+                    view->browser_->identify(id, attempt + 1);
+                });
+            }
+            else if (validPid(uid))
             {
                 browser.ready = false;
                 emit view->identity(uid, data.value("name").toString());
             }
             else if (browser.mode == Restore)
             {
-                browser.failure(data.value("guest").toBool() ? "登录已过期，请重新登录。" : "暂时无法确认身份，请重新验证。");
+                browser.failure(guest ? "登录已过期，请重新登录。" : "暂时无法确认身份，请重新验证。");
             }
             else
             {
-                emit view->status("www.pixiv.net · 请完成登录后点击「核对身份」。");
+                emit view->status(guest ? "www.pixiv.net · 请完成登录后点击「核对身份」。"
+                    : "www.pixiv.net · 暂时无法读取当前账号，请点击「核对身份」重试。");
             }
             return S_OK;
         });
-        if (FAILED(web->ExecuteScript(identityScript, done.Get())))
+        if (FAILED(web->ExecuteScript(viewerScript(true).toStdWString().c_str(), done.Get())))
         {
             failure("网页未能返回账号身份。");
         }
@@ -355,9 +386,8 @@ void LoginView::read(const QUrl &url, const QString &uid)
     args.append(url.toString(QUrl::FullyEncoded));
     args.append(uid);
     const auto script = QString::fromUtf8(R"JS((([url,uid]) => {
-        if (location.origin !== "https://www.pixiv.net" ||
-            String(JSON.parse(document.getElementById("meta-global-data").content).userData?.id) !== uid)
-            return {status:401};
+        const viewer = %1;
+        if (viewer?.id !== uid) return {status:401};
         window.__pixivCollectorResult = null;
         fetch(url, {credentials:"same-origin", mode:"same-origin", redirect:"error",
                     cache:"no-store", signal:AbortSignal.timeout(25000)})
@@ -373,7 +403,7 @@ void LoginView::read(const QUrl &url, const QString &uid)
             }).catch(e => ({status:e.name === "TimeoutError" ? 408 : 0}))
             .then(value => window.__pixivCollectorResult = value);
         return {waiting:true};
-    })(%1))JS").arg(QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)));
+    })(%2))JS").arg(viewerScript(false), QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)));
     evaluate(script);
 }
 

@@ -109,7 +109,8 @@ target_link_libraries(collector_desktop PUBLIC collector_core collector_widgets
     PRIVATE Qt6::Concurrent unofficial::webview2::webview2 shell32)
 qt_add_resources(collector_desktop desktop_resources
     PREFIX "/" BASE resources
-    FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg)
+    FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg
+        resources/scripts/pixiv-viewer.js)
 
 qt_add_executable(PixivCollector WIN32 apps/desktop/main.cpp)
 target_compile_definitions(PixivCollector PRIVATE APP_VERSION="${PROJECT_VERSION}")
