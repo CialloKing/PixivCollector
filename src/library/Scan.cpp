@@ -141,7 +141,7 @@ QString sidecarKey(const Sidecars &index, const QString &relative)
     out.setVersion(QDataStream::Qt_6_8);
     for (const auto &entry : entries)
     {
-        out << entry.pid << entry.page << entry.title << entry.artist << entry.hash << entry.bytes;
+        out << entry.pid << entry.page << entry.title << entry.artist << entry.hash << entry.bytes << entry.source;
     }
     return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex());
 }
@@ -247,6 +247,14 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
     const QString evidence = (clues.conflict ? "线索冲突\n" : QString()) + clues.evidence.join('\n');
     Transaction tx(db);
     const auto work = manual ? old.manualWork : assignWork(db, pid, page, old.localId);
+    if (old.localId && old.localId != work)
+    {
+        carryLocalMarks(db, old.id, work);
+    }
+    if (!clues.source.isEmpty() && !clues.conflict)
+    {
+        saveSource(db, work, clues.pid, clues.source);
+    }
     Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
         image.hash, image.bytes, image.format, image.size.width(), image.size.height()).next();
     Query(db, R"(
@@ -297,6 +305,7 @@ void matchCopies(Database &db, ScanControl &control)
         const auto evidence = (clues.conflict ? "线索冲突\n" : QString()) + clues.evidence.join('\n');
         Transaction tx(db);
         const auto work = assignWork(db, pid, page, rows.number(4));
+        carryLocalMarks(db, rows.number(), work);
         Query(db, "UPDATE file_location SET work_id=?,page_no=nullif(?,-1),evidence=? WHERE id=?",
             work, page, evidence, rows.number()).next();
         tx.commit();

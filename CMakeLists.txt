@@ -15,6 +15,7 @@ add_library(collector_core STATIC
     src/core/Settings.cpp
     src/database/Database.cpp
     src/library/Library.cpp
+    src/library/Collection.cpp
     src/library/Scan.cpp
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)

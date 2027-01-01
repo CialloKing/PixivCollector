@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 2;
+constexpr int schemaVersion = 3;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -53,6 +53,20 @@ constexpr auto scanSchema = R"(
         root_id INTEGER PRIMARY KEY REFERENCES library_root, generation INTEGER NOT NULL,
         state TEXT NOT NULL, full_scan INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');
     INSERT INTO scan_run(root_id, generation, state) SELECT id, 0, 'new' FROM library_root;
+)";
+
+constexpr auto collectionSchema = R"(
+    CREATE TABLE source_info(
+        work_id INTEGER PRIMARY KEY REFERENCES work ON DELETE CASCADE,
+        data TEXT NOT NULL, past_tags TEXT NOT NULL DEFAULT '[]');
+    CREATE TABLE local_work(
+        work_id INTEGER PRIMARY KEY REFERENCES work ON DELETE CASCADE,
+        data TEXT NOT NULL, revision INTEGER NOT NULL);
+    CREATE TABLE dictionary(original TEXT PRIMARY KEY, translation TEXT NOT NULL, aliases TEXT NOT NULL);
+    CREATE TABLE smart_collection(name TEXT PRIMARY KEY, expression TEXT NOT NULL);
+    CREATE TABLE file_operation(
+        id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL REFERENCES file_location,
+        source TEXT NOT NULL,target TEXT NOT NULL,hash TEXT NOT NULL,state TEXT NOT NULL);
 )";
 
 qint64 scalar(Database &db, const char *sql)
@@ -153,9 +167,13 @@ void Database::initialize()
             script(("PRAGMA application_id=" + QByteArray::number(applicationId)).constData());
             Query(*this, "INSERT INTO library VALUES(?,1)", QUuid::createUuid().toString(QUuid::WithoutBraces)).next();
         }
-        else
+        else if (i == 2)
         {
             script(scanSchema);
+        }
+        else
+        {
+            script(collectionSchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());

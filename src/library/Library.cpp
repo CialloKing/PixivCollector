@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QJsonDocument>
 #include <QUuid>
 #include <qt_windows.h>
 
@@ -277,6 +278,7 @@ qint64 Library::confirm(qint64 file, const QString &pid, int page)
     }
     Transaction tx(*db_);
     const auto work = assignWork(*db_, pid, page);
+    carryLocalMarks(*db_, file, work);
     Query(*db_, "UPDATE file_location SET work_id=?,page_no=nullif(?,-1),manual=1 WHERE id=?",
         work, page, file).next();
     if (!sqlite3_changes(db_->handle()))
@@ -298,17 +300,19 @@ Gallery Library::gallery(bool pendingOnly)
             Query(*db_, "INSERT INTO offline VALUES(?)", root.id).next();
         }
     }
+    const auto words = dictionary();
     Query rows(*db_, R"(
         WITH groups AS (
-            SELECT work_id, count(*) AS count_files, count(DISTINCT page_no) AS pages,
-                   max(page_no IS NULL) AS pending, sum(b.bytes) AS total,
-                   max(title) AS title,max(artist) AS artist
-            FROM file_location JOIN blob_content b ON b.id=content_id
-            GROUP BY work_id HAVING ?=0 OR max(page_no IS NULL))
+            SELECT work_id, count(*) AS count_files, count(DISTINCT nullif(page,-1)) AS pages,
+                   max(page=-1) AS pending, sum(bytes) AS total, max(page) AS highest,
+                   count(DISTINCT CASE WHEN availability NOT IN ('missing','unreadable') THEN nullif(page,-1) END) AS present,
+                   max(title) AS title,max(artist) AS artist FROM files
+            GROUP BY work_id HAVING ?=0 OR max(page=-1))
         SELECT f.id,f.root,f.identity,f.path,f.stamp,f.availability,f.sha256,f.width,f.height,f.bytes,f.page,
                w.id,CASE WHEN w.site='pixiv' THEN w.external_id END,g.title,g.artist,
-               g.pages,g.count_files,g.pending,g.total
+               g.pages,g.count_files,g.pending,g.total,w.added_at,g.highest,g.present,l.data,l.revision,s.data,s.past_tags
         FROM groups g JOIN work w ON w.id=g.work_id
+        LEFT JOIN local_work l ON w.id=l.work_id LEFT JOIN source_info s ON w.id=s.work_id
         JOIN files f ON f.id=(SELECT id FROM files WHERE work_id=w.id
                               ORDER BY availability!='ok',page=-1,page,id LIMIT 1)
         ORDER BY w.added_at DESC,w.id DESC)", pendingOnly);
@@ -325,7 +329,24 @@ Gallery Library::gallery(bool pendingOnly)
         card.files = int(rows.number(16));
         card.pending = rows.number(17);
         result.files += card.files;
-        result.bytes += rows.number(18);
+        card.bytes = rows.number(18);
+        result.bytes += card.bytes;
+        card.added = rows.number(19);
+        card.highest = int(rows.number(20));
+        card.present = int(rows.number(21));
+        card.marks = Marks::decode(rows.text(22), rows.number(23));
+        card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
+        card.tags = card.source.value("tags").toVariant().toStringList();
+        card.pastTags = QJsonDocument::fromJson(rows.text(25).toUtf8()).toVariant().toStringList();
+        for (const auto &tag : std::as_const(card.tags))
+        {
+            const auto entry = words.value(tag);
+            if (!entry.translation.isEmpty())
+            {
+                card.translations << entry.translation;
+            }
+            card.aliases << entry.aliases;
+        }
         result.cards.append(card);
     }
     return result;

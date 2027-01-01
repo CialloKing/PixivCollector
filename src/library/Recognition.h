@@ -15,6 +15,7 @@ struct Clues
     QString title;
     QString artist;
     QStringList metadata;
+    QJsonObject source;
 
     void add(const QString &source, const QString &id, int index);
     void embedded(QImageReader &reader);
@@ -32,6 +33,7 @@ struct Sidecar
     QString artist;
     QString hash;
     qint64 bytes;
+    QJsonObject source;
 };
 
 // 只解析清单中的相对路径做匹配，不按外部提供的路径打开任何文件。

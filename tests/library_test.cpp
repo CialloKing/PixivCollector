@@ -34,7 +34,7 @@ private slots:
         QVERIFY(QFile::copy(root.filePath("111_p0.png"), root.filePath("副本.png")));
         QFile json(root.filePath("信息.json"));
         QVERIFY(json.open(QFile::WriteOnly));
-        json.write(R"({"schemaVersion":1,"site":"pixiv","id":"555","pages":[{"index":3,"versions":[
+        json.write(R"({"schemaVersion":1,"site":"pixiv","id":"555","tags":["猫"],"pageCount":5,"pages":[{"index":3,"versions":[
             {"relativePath":"插画.webp"},{"relativePath":"444_p0.png"},{"relativePath":"../无编号.png"}]}]})");
         json.close();
         Library library(dir.filePath("图库.db"));
@@ -77,7 +77,37 @@ private slots:
         QCOMPARE(pages.value("插画.webp"), 3);
         QCOMPARE(pages.value("x222-5.png"), 5);
         QVERIFY(conflict);
-        library.confirm(conflict, "111", 2);
+        Marks marks;
+        marks.rating = 4;
+        marks.categories << "插画/风景" << "喜欢";
+        marks.tags << "夜";
+        for (const auto &item : gallery.cards)
+        {
+            if (item.cover.id == conflict)
+            {
+                library.setMarks(item.id, marks);
+                QVERIFY_THROWS_EXCEPTION(std::runtime_error, library.setMarks(item.id, marks));
+            }
+        }
+        const auto target = library.confirm(conflict, "111", 2);
+        TagEntry tag;
+        tag.translation = "ねこ";
+        tag.aliases << "猫咪";
+        library.defineTag("猫", tag);
+        const auto updated = library.gallery();
+        for (const auto &item : updated.cards)
+        {
+            if (item.id == target)
+            {
+                QCOMPARE(item.marks.tags, marks.tags);
+                QCOMPARE(item.marks.categories, marks.categories);
+            }
+            if (item.pid == "555")
+            {
+                QCOMPARE(item.total(), 5);
+                QVERIFY(item.incomplete() && item.translations.contains("ねこ") && item.aliases.contains("猫咪"));
+            }
+        }
         ScanControl second;
         QCOMPARE(scanRoot(db, id, false, second).state, "ready");
         QCOMPARE(second.skipped.load(), 7);
@@ -196,9 +226,11 @@ private slots:
         Database db(dir.filePath("图库.db"), true);
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
+                  "DROP TABLE source_info; DROP TABLE local_work; DROP TABLE dictionary;"
+                  "DROP TABLE smart_collection; DROP TABLE file_operation;"
                   "DROP TABLE scan_run; DROP TABLE hash_candidate; DROP TRIGGER release_local;"
                   "ALTER TABLE file_location DROP COLUMN seen;"
-                  "ALTER TABLE file_location DROP COLUMN status; DELETE FROM migration WHERE version=2;"
+                  "ALTER TABLE file_location DROP COLUMN status; DELETE FROM migration WHERE version>=2;"
                   "INSERT INTO library_root(id,path,identity,pattern) VALUES(1,'test','id','');"
                   "PRAGMA user_version=1;");
         // 升级冲突必须回滚已执行的 ALTER TABLE，旧版仍能打开。

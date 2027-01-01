@@ -3,6 +3,8 @@
 #include "database/Database.h"
 
 #include <QLockFile>
+#include <QJsonObject>
+#include <QMap>
 #include <QList>
 #include <QSize>
 
@@ -38,6 +40,27 @@ struct Location
     bool available() const;
 };
 
+struct Marks
+{
+    bool favorite = false;
+    bool hidden = false;
+    int rating = 0;
+    QString color;
+    QString note;
+    QStringList tags;
+    QStringList categories;
+    qint64 revision = 0;
+
+    QString encode() const;
+    static Marks decode(const QString &data, qint64 revision);
+};
+
+struct TagEntry
+{
+    QString translation;
+    QStringList aliases;
+};
+
 struct Card
 {
     qint64 id = 0;
@@ -48,6 +71,21 @@ struct Card
     int files = 0;
     bool pending = false;
     Location cover;
+    qint64 added = 0;
+    qint64 bytes = 0;
+    int highest = -1;
+    int present = 0;
+    Marks marks;
+    QJsonObject source;
+    QStringList tags;
+    QStringList translations;
+    QStringList aliases;
+    QStringList pastTags;
+
+    int total() const;
+    bool incomplete() const;
+    QString link() const;
+    QString name() const;
 };
 
 struct Gallery
@@ -60,6 +98,8 @@ struct Gallery
 QString fileStamp(const QString &path);
 QString directoryIdentity(const QString &path);
 qint64 assignWork(Database &db, const QString &pid, int page, qint64 localId = 0);
+void saveSource(Database &db, qint64 work, const QString &pid, const QJsonObject &source);
+void carryLocalMarks(Database &db, qint64 file, qint64 work);
 
 class Library
 {
@@ -76,6 +116,12 @@ public:
     Gallery gallery(bool pendingOnly = false);
     QList<Location> locations(qint64 work);
     qint64 confirm(qint64 file, const QString &pid, int page);
+    void setMarks(qint64 work, const Marks &value);
+    QMap<QString, TagEntry> dictionary();
+    void defineTag(const QString &tag, const TagEntry &entry);
+    QMap<QString, QString> collections();
+    void saveCollection(const QString &name, const QString &expression);
+    void removeCollection(const QString &name);
 
 private:
     QString validateRoot(const QString &path, qint64 except = 0);

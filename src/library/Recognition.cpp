@@ -11,13 +11,13 @@ bool validPid(const QString &id)
     return digits.match(id).hasMatch();
 }
 
-void Clues::add(const QString &source, const QString &id, int index)
+void Clues::add(const QString &origin, const QString &id, int index)
 {
     if (!validPid(id) || index < -1)
     {
         return;
     }
-    const QString label = source + " · PID " + id + (index < 0 ? QString() : QString(" · p%1").arg(index));
+    const QString label = origin + " · PID " + id + (index < 0 ? QString() : QString(" · p%1").arg(index));
     if (!evidence.contains(label))
     {
         evidence << label;
@@ -187,6 +187,15 @@ void readSidecar(Sidecars &index, const QJsonObject &json, const QString &direct
             data.artist = json.value("artist").toObject().value("name").toString();
             data.hash = obj.value("sha256").toString().toLower();
             data.bytes = obj.value("bytes").toInteger(-1);
+            // 只收录可用于浏览和本地检索的字段，不保存任意外部路径和下载地址。
+            static const QStringList fields =
+            {
+                "tags", "description", "type", "publishedAt", "ai", "pageCount", "bookmarks"
+            };
+            for (const auto &field : fields)
+            {
+                data.source.insert(field, json.value(field));
+            }
             index.insert(path.toCaseFolded(), data);
         }
     }
@@ -206,5 +215,6 @@ void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
         clues.add("JSON", entry.pid, entry.page);
         clues.title = entry.title;
         clues.artist = entry.artist;
+        clues.source = entry.source;
     }
 }
