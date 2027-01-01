@@ -11,6 +11,7 @@ class QStackedWidget;
 class QLabel;
 class GalleryView;
 class ArchiveDialog;
+class AccountDialog;
 class Inspector;
 class QLineEdit;
 class QMenu;
@@ -53,6 +54,7 @@ private:
     QList<Change> undo_;
     Library &library_;
     ArchiveDialog *archive_;
+    AccountDialog *accounts_;
     GalleryView *gallery_;
     Inspector *inspector_;
     QStackedWidget *stack_;

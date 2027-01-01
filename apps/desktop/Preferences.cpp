@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "Style.h"
 #include "Keys.h"
+#include "AccountDialog.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -48,6 +49,8 @@ void MainWindow::openSettings()
     auto *save = new QPushButton("导出外观");
     auto *reset = new QPushButton("恢复默认外观");
     auto *keys = new QPushButton("快捷键");
+    auto *accounts = new QPushButton("账号");
+    connect(accounts, &QPushButton::clicked, accounts_, &AccountDialog::manage);
     auto bindings = bindings_;
     connect(keys, &QPushButton::clicked, &dialog, [&]()
     {
@@ -59,6 +62,7 @@ void MainWindow::openSettings()
     actions->addStretch();
     actions->addWidget(reset);
     actions->addWidget(keys);
+    actions->addWidget(accounts);
     column->addLayout(actions);
     column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", "note"));
     auto *about = Style::label("PixivCollector " + QApplication::applicationVersion()

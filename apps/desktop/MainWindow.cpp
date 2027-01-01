@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "Style.h"
 #include "ArchiveDialog.h"
+#include "AccountDialog.h"
 #include "GalleryView.h"
 #include "Inspector.h"
 #include "Keys.h"
@@ -162,7 +163,19 @@ QWidget *MainWindow::makeHeader()
         }
     });
     actions->addWidget(button("新建任务", "add", "flat", false));
-    actions->addWidget(button("账号", "account", "flat", false));
+    auto *account = button("账号", "account", "flat");
+    account->setObjectName("account");
+    actions->addWidget(account);
+    connect(account, &QPushButton::clicked, accounts_, &AccountDialog::manage);
+    connect(accounts_, &AccountDialog::currentChanged, account, [account](const QString &name, const QString &description)
+    {
+        account->setText(account->fontMetrics().elidedText(name, Qt::ElideRight, 88));
+        account->setToolTip(description);
+    });
+    connect(accounts_, &AccountDialog::filter, this, [this](const QString &uid)
+    {
+        chooseScope("all", "account:" + uid);
+    });
     row->addWidget(search_, 5);
     auto *settings = button("设置", "settings", "flat");
     settings->setObjectName("settings");
@@ -261,6 +274,7 @@ QWidget *MainWindow::makeCanvas()
 
 MainWindow::MainWindow(Settings &settings, Library &library)
     : settings_(settings), library_(library), archive_(new ArchiveDialog(library, this)),
+      accounts_(new AccountDialog(library.accounts(), this)),
       gallery_(new GalleryView(library.thumbnailPath())), inspector_(new Inspector),
       appearance_(settings.appearance()), panes_(new QSplitter)
 {
