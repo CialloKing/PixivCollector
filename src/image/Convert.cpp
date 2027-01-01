@@ -65,7 +65,8 @@ void webp(const Animation &animation, const QString &dest, const std::atomic_boo
     }
 }
 
-QStringList encode(const Animation &animation, const QDir &temp, const QString &format, const std::atomic_bool &stop)
+QStringList encode(const Animation &animation, const QDir &temp, const QString &format, const std::atomic_bool &stop,
+    const QString &staged)
 {
     auto exe = QDir(QCoreApplication::applicationDirPath()).filePath("ffmpeg.exe");
     if (!QFileInfo::exists(exe))
@@ -126,7 +127,7 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
             << "-bsf:v" << QString("setts=duration=if(eq(N\\,%1)\\,%2\\,NEXT_PTS-PTS)")
                 .arg(animation.frames.size() - 1).arg(last);
     }
-    args << "output." + format;
+    args << staged;
     QProcess process;
     process.setWorkingDirectory(temp.absolutePath());
     process.start(exe, args);
@@ -147,6 +148,7 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
     {
         throw std::runtime_error(("FFmpeg 转换失败 · " + process.readAllStandardError().left(512)).toStdString());
     }
+    args.last() = "output." + format;
     return args;
 }
 }
@@ -173,7 +175,7 @@ QStringList targets(const Media &asset, const QString &directory, const QString 
 }
 
 void convert(Database &db, const Media &asset, const QString &directory, const QString &format,
-    const std::atomic_bool &stop)
+    const std::atomic_bool &stop, const QString &scratch)
 {
     check(stop);
     const auto paths = targets(asset, directory, format);
@@ -217,7 +219,13 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
     }
     else
     {
-        const auto args = encode(animation, QDir(temp.path()), format, stop);
+        // 帧序列可放在其他卷，最终文件仍在目标卷内原子提交。
+        QTemporaryDir frames(QDir(scratch.isEmpty() ? temp.path() : scratch).filePath(".pixivcollector-export-XXXXXX"));
+        if (!frames.isValid())
+        {
+            throw std::runtime_error("无法创建临时帧目录。");
+        }
+        const auto args = encode(animation, QDir(frames.path()), format, stop, staged);
         output.details.insert("args", QJsonArray::fromStringList(args));
         if (format == "webm" || format == "mp4")
         {

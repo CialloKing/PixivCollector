@@ -210,6 +210,7 @@ void exportClips(QWidget *parent, Library &library, const QList<Media> &clips)
         }
         const auto database = library.databasePath();
         const auto type = extension();
+        const auto scratch = library.settings() ? library.settings()->path("cache", "temporary", folder) : folder;
         QStringList results;
         background(&dialog, QString("正在导出 %1 件作品…").arg(ready.size()), [&](const std::atomic_bool &stop)
         {
@@ -222,7 +223,7 @@ void exportClips(QWidget *parent, Library &library, const QList<Media> &clips)
                 }
                 try
                 {
-                    Ugoira::convert(db, clip, folder, type, stop);
+                    Ugoira::convert(db, clip, folder, type, stop, scratch);
                     results << clip.pid + " · 已导出";
                 }
                 catch (const std::exception &e)
