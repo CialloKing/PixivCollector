@@ -14,6 +14,10 @@ WindowField::WindowField(const TimeWindow &window)
     early.setPrefix("提前 ");
     late.setObjectName("randomLate");
     late.setPrefix("延后 ");
+    // 长达一年的秒数会撑宽整个表单。常用值直接显示，特别长的数字在输入框内滚动。
+    const auto width = qMax(120, early.fontMetrics().horizontalAdvance("提前 0000") + 50);
+    early.setFixedWidth(width);
+    late.setFixedWidth(width);
     unit.setObjectName("randomUnit");
     unit.addItem("秒", 1);
     unit.addItem("分钟", 60);
@@ -62,6 +66,11 @@ void WindowField::scope(const QString &trigger)
     startup = trigger == "启动";
     if (startup && mode.count() > 2)
     {
+        if (whole())
+        {
+            const QSignalBlocker block(&mode);
+            mode.setCurrentIndex(0);
+        }
         mode.removeItem(2);
     }
     else if (!startup)
@@ -111,7 +120,7 @@ Timing::Timing(QFormLayout *form, const Schedule &schedule, bool monthly, bool r
         trigger.addItems(QStringList() << "手动" << "启动");
     }
     trigger.addItems(QStringList() << "间隔" << "每日" << "每周" << "每月" << "Cron");
-    trigger.setCurrentText(schedule.trigger);
+    trigger.setCurrentText(rounds && schedule.trigger == "手动" ? "持续" : schedule.trigger);
     zone.setEditable(true);
     zone.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     for (const auto &name : QTimeZone::availableTimeZoneIds())
