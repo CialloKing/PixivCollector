@@ -21,11 +21,12 @@ target_include_directories(collector_core PUBLIC src)
 target_link_libraries(collector_core PUBLIC Qt6::Gui unofficial::sqlite3::sqlite3)
 
 add_library(collector_desktop STATIC
+    apps/desktop/GalleryView.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)
 target_include_directories(collector_desktop PUBLIC apps/desktop)
-target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets PRIVATE Qt6::Svg)
+target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets PRIVATE Qt6::Svg Qt6::Concurrent)
 qt_add_resources(collector_desktop desktop_resources
     PREFIX "/" BASE resources
     FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg)

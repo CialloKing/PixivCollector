@@ -67,6 +67,7 @@ public:
     ~Library();
 
     QString databasePath() const;
+    QString thumbnailPath() const;
     QList<Root> roots();
     qint64 addRoot(const QString &path, const QString &pattern = QString());
     void relocate(qint64 root, const QString &path);

@@ -1,0 +1,47 @@
+#pragma once
+
+#include "library/Library.h"
+
+#include <QAbstractScrollArea>
+#include <QCache>
+#include <QImage>
+#include <QSet>
+
+class GalleryView final : public QAbstractScrollArea
+{
+    Q_OBJECT
+
+public:
+    explicit GalleryView(const QString &cache);
+    void setCards(QList<Card> cards, qint64 selected);
+    void setScale(int percent);
+    qint64 selected() const;
+
+signals:
+    void chosen(const Card &card);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+
+private:
+    void layoutCards();
+    void select(int index);
+    void request(const Location &file);
+    int firstVisible() const;
+
+    QString cache_;
+    QList<Card> cards_;
+    QList<QRect> rects_;
+    QList<int> bottoms_;
+    QCache<QString, QImage> images_;
+    QSet<QString> loading_;
+    QSet<QString> unavailable_;
+    int selected_ = -1;
+    int scale_ = 100;
+    int width_ = 208;
+    int caption_ = 0;
+};

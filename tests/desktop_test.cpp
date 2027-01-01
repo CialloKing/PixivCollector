@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "GalleryView.h"
+#include "library/Scan.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -7,6 +9,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QTemporaryDir>
 #include <QTest>
@@ -19,6 +22,44 @@ class DesktopTest : public QObject
     Q_OBJECT
 
 private slots:
+    void waterfall()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("index.db"));
+        QDir root(dir.filePath("图片"));
+        QVERIFY(root.mkpath("."));
+        QImage image(420, 420, QImage::Format_RGB32);
+        for (int i = 1; i <= 12; ++i)
+        {
+            image.fill(i == 1 ? Qt::blue : Qt::red);
+            QVERIFY(image.save(root.filePath(QString("%1_p0.png").arg(i))));
+        }
+        ScanControl control;
+        const auto id = library.addRoot(root.path());
+        QCOMPARE(scanRoot(library.databasePath(), id, false, control).state, "ready");
+        auto cards = library.gallery().cards;
+        std::sort(cards.begin(), cards.end(), [](const Card &a, const Card &b)
+        {
+            return a.pid.toInt() > b.pid.toInt();
+        });
+        GalleryView view(library.thumbnailPath());
+        view.resize(310, 230);
+        view.setCards(cards, 0);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto *bar = view.verticalScrollBar();
+        bar->setValue(bar->maximum());
+        const auto color = [&]()
+        {
+            return view.viewport()->grab().toImage().pixelColor(70, 60);
+        };
+        QTRY_COMPARE(color(), QColor(Qt::blue));
+        QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(80, 70));
+        QCOMPARE(view.selected(), cards.last().id);
+        bar->setValue(0);
+        QTRY_COMPARE(color(), QColor(Qt::red));
+    }
+
     void startup()
     {
         QApplication::setStyle("Fusion");

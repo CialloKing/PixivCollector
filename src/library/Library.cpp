@@ -150,6 +150,11 @@ QString Library::databasePath() const
     return path_;
 }
 
+QString Library::thumbnailPath() const
+{
+    return path_ + ".thumbnails";
+}
+
 QList<Root> Library::roots()
 {
     Query rows(*db_, R"(
@@ -180,7 +185,8 @@ QString Library::validateRoot(const QString &path, qint64 except)
     {
         throw std::runtime_error("无法核实目录身份，请选择可访问的实际目录。");
     }
-    if (containsPath(canonical, path_) || ancestor(key, QFileInfo(path_).absolutePath())
+    if (containsPath(thumbnailPath(), canonical) || !canonical.compare(thumbnailPath(), Qt::CaseInsensitive)
+        || containsPath(canonical, path_) || ancestor(key, QFileInfo(path_).absolutePath())
         || directoryIdentity(QFileInfo(path_).absolutePath()) == key)
     {
         throw std::runtime_error("图片目录不能包含当前图库数据库。");
