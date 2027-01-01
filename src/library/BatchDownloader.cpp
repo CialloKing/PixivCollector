@@ -187,6 +187,30 @@ QJsonObject result(const QJsonObject &work, int page)
     return data;
 }
 
+QString descriptionText(QString html)
+{
+    // 站内短链接展开为 href，跳转页保留可读的外链文本。只做文本转换，不加载网页资源。
+    static const QRegularExpression anchor(
+        R"re(<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>)re",
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression line(R"(<br\s*/?>)", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression tag("<[^>]+>");
+    QString text;
+    qsizetype pos = 0;
+    auto links = anchor.globalMatch(html);
+    while (links.hasNext())
+    {
+        const auto link = links.next();
+        const auto url = link.captured(1);
+        const auto label = link.captured(2);
+        text += html.mid(pos, link.capturedStart() - pos);
+        text += url.contains("jump.php") || label.contains("http") ? label : url;
+        pos = link.capturedEnd();
+    }
+    text += html.mid(pos);
+    return text.replace(line, "\n").remove(tag);
+}
+
 QString exportResults(const QList<Card> &cards, const QString &target)
 {
     QTemporaryFile file(target + ".XXXXXX");

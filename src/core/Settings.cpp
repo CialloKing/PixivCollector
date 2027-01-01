@@ -182,6 +182,7 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
     options.insert("rate", 0);
     options.insert("priority", 2);
     options.insert("sidecar", true);
+    options.insert("description", false);
     options.insert("pattern", defaultPattern);
     options.insert("mode", "预览");
     QJsonObject from;
@@ -189,7 +190,7 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
     {
         static const QStringList keys =
         {
-            "rate", "priority", "mode", "pattern", "sidecar", "filter", "reviewDays"
+            "rate", "priority", "mode", "pattern", "sidecar", "description", "filter", "reviewDays"
         };
         QJsonObject allowed;
         for (auto it = layer.begin(); it != layer.end(); ++it)
@@ -212,6 +213,7 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
         "预览", "直接下载", "仅建档"
     };
     if (!modes.contains(options.value("mode").toString()) || !options.value("sidecar").isBool()
+        || !options.value("description").isBool() || !options.value("pattern").isString()
         || options.value("rate").toInt(-1) < 0 || options.value("priority").toInt(-1) < 0
         || (options.contains("filter") && !options.value("filter").isObject()))
     {

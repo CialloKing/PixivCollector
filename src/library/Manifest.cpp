@@ -44,10 +44,11 @@ QJsonArray manifestPages(Database &db, qint64 work, bool legacy)
     return pages;
 }
 
-void writeManifest(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info)
+void writeManifest(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info,
+    const QString &stem)
 {
     const auto pid = info.value("id").toString();
-    const auto path = target.left(target.lastIndexOf('/') + 1) + pid + "-meta.json";
+    const auto path = (stem.isEmpty() ? target.left(target.lastIndexOf('/') + 1) + pid : stem) + "-meta.json";
     Query(db, "INSERT OR IGNORE INTO manifest(work_id,root_id,path) VALUES(?,?,?)", work, root.id, path).next();
     Query saved(db, R"(
         SELECT m.path,m.hash,r.id,r.path,r.identity FROM manifest m JOIN library_root r ON r.id=m.root_id

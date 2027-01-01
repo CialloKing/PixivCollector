@@ -327,10 +327,12 @@ private slots:
         QJsonObject options;
         options.insert("input", parseInput("11").pages);
         options.insert("mode", "直接下载");
+        options.insert("description", true);
         options.insert("pattern", "{pid}_p{page}.{ext}");
         tasks.create("作品", "42", root, options);
         tasks.receive(tasks.next(tasks.list().first()), QJsonDocument::fromJson(
-            R"({"body":{"id":"11","userId":"9","pageCount":1}})").object());
+            R"({"body":{"id":"11","userId":"9","pageCount":1,"description":"画<br /><a href='https://www.pixiv.net/artworks/12'>illust/12</a>"}})").object());
+        QVERIFY(library.gallery().cards.first().source.value("description").toString().startsWith("画"));
         tasks.receive(tasks.next(tasks.list().first()), QJsonDocument::fromJson(
             R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/11_p0.png"}}]})").object());
         tasks.next(tasks.list().first());
@@ -376,6 +378,9 @@ private slots:
         QVERIFY(json.open(QIODevice::ReadOnly));
         const auto data = QJsonDocument::fromJson(json.readAll()).object();
         json.close();
+        QFile txt(dir.filePath("images/11-简介-links.txt"));
+        QVERIFY(txt.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(txt.readAll()), "画\nhttps://www.pixiv.net/artworks/12");
         QCOMPARE(data.value("idNum").toInt(), 11);
         QCOMPARE(data.value("id").toString(), "11_p0");
         QCOMPARE(data.value("type").toInt(-1), 0);
@@ -416,10 +421,12 @@ private slots:
         QCOMPARE(card.cover.hash, QString::fromLatin1(QCryptographicHash::hash(png, QCryptographicHash::Sha256).toHex()));
         QVERIFY(card.cover.available());
         options.insert("input", parseInput("12").pages);
+        options.insert("sidecar", false);
+        options.insert("description", false);
         const auto queue = [&]()
         {
             tasks.create("作品", "42", root, options);
-            tasks.receive(tasks.next(tasks.list().first()), decode(R"({"body":{"id":"12","userId":"9","pageCount":1}})"));
+            tasks.receive(tasks.next(tasks.list().first()), decode(R"({"body":{"id":"12","userId":"9","pageCount":1,"description":"简介"}})"));
             tasks.receive(tasks.next(tasks.list().first()), decode(
                 R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/12_p0.png"}}]})"));
             tasks.next(tasks.list().first());
@@ -432,6 +439,9 @@ private slots:
         QCOMPARE(hits, 2);
         QCOMPARE(library.gallery().cards.first().cover.id, card.cover.id);
         QVERIFY(!QFile::exists(dir.filePath("images/12_p0.png")));
+        QVERIFY(!QFile::exists(dir.filePath("images/12-meta.json")));
+        QVERIFY(!QFile::exists(dir.filePath("images/12-简介.txt")));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM source_info WHERE json_extract(data,'$.description')='简介'").next());
         queue();
         library.database().script("INSERT INTO exclusion VALUES('画师','9',-1)");
         QCOMPARE(archive(job, serve).state, Network::Result::Success);

@@ -348,7 +348,7 @@ QJsonObject Commands::tasks(const QJsonObject &request)
         QJsonObject overrides;
         const QStringList keys =
         {
-            "rate", "priority", "mode", "sidecar"
+            "rate", "priority", "mode", "sidecar", "description", "pattern"
         };
         for (const auto &key : keys)
         {

@@ -1,5 +1,6 @@
 #include "Archive.h"
 #include "library/Animation.h"
+#include "library/BatchDownloader.h"
 #include "download/Input.h"
 #include "library/Content.h"
 #include "image/Tile.h"
@@ -328,18 +329,57 @@ Result process(const Job &job, Transfer transfer, Database &db)
         tx.commit();
     }
     QString state = reuse ? "reused" : "stored";
-    if (job.run.options.value("sidecar").toBool(true))
+    const auto &options = job.run.options;
+    const bool json = options.value("sidecar").toBool(true);
+    const bool txt = options.value("description").toBool();
+    QString stem;
+    if (json || txt)
+    {
+        // p0 可能被筛掉，仍按作品首页生成同一份配套文件，避免完成顺序影响命名。
+        Query first(db, "SELECT target FROM task_page WHERE run=? AND pid=? AND page=0", job.run.id, job.pid);
+        if (!first.next())
+        {
+            throw std::runtime_error("缺少作品首页路径。");
+        }
+        const auto path = first.text();
+        stem = path.left(path.lastIndexOf('.'));
+        const auto id = job.pid + "_p0";
+        const auto pos = stem.indexOf(id);
+        if (pos >= 0)
+        {
+            stem.replace(pos, id.size(), job.pid);
+        }
+    }
+    if (json)
     {
         try
         {
             Transaction tx(db);
-            writeManifest(db, root, work, relative, info);
+            writeManifest(db, root, work, relative, info, stem);
             tx.commit();
         }
         catch (const std::exception &e)
         {
             state = "repair";
             result.message = "档案待修复 · " + QString::fromUtf8(e.what());
+        }
+    }
+    if (txt && !info.value("description").toString().isEmpty()
+        && !Query(db, "SELECT 1 FROM task_page WHERE run=? AND pid=? AND state IN ('stored','reused')",
+            job.run.id, job.pid).next())
+    {
+        const auto text = BatchDownloader::descriptionText(info.value("description").toString());
+        const bool links = text.contains("https://") || text.contains("http://");
+        const auto path = checkedPath(root, stem + (links ? "-简介-links.txt" : "-简介.txt"));
+        try
+        {
+            storeBytes(path, text.toUtf8());
+        }
+        catch (const std::exception &e)
+        {
+            // TXT 冲突走任务重试。原图已登记，重试只需验证并复用。
+            state = "failed";
+            result.message += "简介写入失败 · " + QString::fromUtf8(e.what());
         }
     }
     Query(db, "UPDATE task_page SET state=?,message=? WHERE id=?", state, result.message, job.id).next();

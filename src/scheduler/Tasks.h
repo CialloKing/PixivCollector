@@ -81,6 +81,7 @@ private:
     qint64 insert(const QString &entry, const QString &uid, qint64 root, QJsonObject options);
     void launch(qint64 plan, qint64 now, bool full);
     void expand(const Request &request, const QJsonObject &data);
+    void recordDetail(const Request &request, qint64 id, QJsonObject &work);
     void plan(const Request &request, const QJsonArray &pages);
     Library &library_;
     Database &db_;

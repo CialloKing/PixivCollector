@@ -259,6 +259,39 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
         batch.next, batch.complete ? 1 : batch.warning.isEmpty() ? 0 : -1, batch.warning, run.id).next();
 }
 
+void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
+{
+    const auto &run = request.run;
+    Observation source;
+    source.entry = run.options.contains("history") ? "订阅" : run.entry;
+    source.artist = work.value("artistId").toString();
+    if (work.value("saved").isBool() || (run.entry == "收藏" && !run.options.contains("owner")))
+    {
+        source.bookmarked = work.take("saved").toBool(true);
+    }
+    if (work.value("followed").isBool())
+    {
+        source.following = work.take("followed").toBool();
+    }
+    library_.accounts().observe(request.session, id, source);
+    // 详情与原图分开提交。页清单不可见或下载失败也不丢失简介与统计。
+    Query previous(db_, "SELECT data FROM source_info WHERE work_id=?", id);
+    if (previous.next())
+    {
+        const auto old = decode(previous.text());
+        if (work.value("type") == "ugoira" && old.contains("ugoiraInfo")
+            && old.value("ugoiraInfo").toObject().value("originalThumbnail") == work.value("original"))
+        {
+            // 详情仅返回封面，不能用封面地址覆盖此前已核实的动图包。
+            work.insert("ugoiraInfo", old.value("ugoiraInfo"));
+            work.insert("original", old.value("original"));
+            work.insert("regular", old.value("regular"));
+            work.insert("small", old.value("small"));
+        }
+    }
+    saveSource(db_, id, request.pid, work);
+}
+
 void Tasks::plan(const Request &request, const QJsonArray &pages)
 {
     const auto &run = request.run;
@@ -276,19 +309,7 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
             throw std::invalid_argument("指定页号超出作品范围。");
         }
     }
-    Observation source;
-    source.entry = options.contains("history") ? "订阅" : run.entry;
-    source.artist = uid;
-    if (work.value("saved").isBool() || run.entry == "收藏")
-    {
-        source.bookmarked = work.take("saved").toBool(true);
-    }
-    if (work.value("followed").isBool())
-    {
-        source.following = work.take("followed").toBool();
-    }
     const auto id = assignWork(db_, pid, -1);
-    library_.accounts().observe(request.session, id, source);
     // 作品档案以 p0 为基准，即使本次只下载了后面的页面。
     const auto first = pages.first().toObject();
     if (first.contains("url"))
@@ -298,7 +319,8 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
             QJsonObject animation;
             animation.insert("frames", first.value("frames"));
             animation.insert("mime_type", first.value("mime_type").toString());
-            animation.insert("originalThumbnail", work.value("original").toString());
+            animation.insert("originalThumbnail", work.value("ugoiraInfo").toObject()
+                .value("originalThumbnail").toString(work.value("original").toString()));
             work.insert("ugoiraInfo", animation);
             work.insert("regular", first.value("regular"));
             work.insert("small", first.value("regular"));
@@ -477,7 +499,7 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
         }
         else if (request.work.isEmpty())
         {
-            const auto work = Pixiv::detail(request.pid, data);
+            auto work = Pixiv::detail(request.pid, data);
             const auto published = QDateTime::fromString(work.value("publishedAt").toString(), Qt::ISODate);
             const auto date = published.toLocalTime().date().toString(Qt::ISODate);
             const auto begin = run.options.value("begin").toString();
@@ -492,6 +514,10 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
             if (run.entry == "画师" && run.options.value("query") != work.value("artistId"))
             {
                 throw std::runtime_error("返回作品的画师与任务不符。");
+            }
+            if (!outside)
+            {
+                recordDetail(request, assignWork(db_, request.pid, -1), work);
             }
             Query(db_, "UPDATE discovery SET detail=?,state=?,message=? WHERE run=? AND pid=?",
                 encode(work), QString(outside ? "excluded" : "pending"), QString(outside ? "不在所选历史范围内" : ""),

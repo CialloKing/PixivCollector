@@ -100,9 +100,13 @@ QJsonObject parse(QStringList args, QString &config)
             }
             request.insert(option.mid(2), number);
         }
-        else if (name == "task create" && (option == "--uid" || option == "--input" || option == "--mode"))
+        else if (name == "task create" && (option == "--uid" || option == "--input" || option == "--mode" || option == "--pattern"))
         {
             request.insert(option.mid(2), value());
+        }
+        else if (name == "task create" && option == "--description")
+        {
+            request.insert("description", true);
         }
         else if (name == "task create" && option == "--no-sidecar")
         {
@@ -271,7 +275,7 @@ int main(int argc, char **argv)
         {
             result = Commands::reply(0, "PixivCollectorCLI 命令 [--json] [--config FILE] [--request-id ID]\n"
                 "  library scan --root DIR [--full]\n  task list | task run|pause|resume|cancel ID\n"
-                "  task create --uid UID --input PID [--mode 预览|直接下载|仅建档] [--rate KiB/s] [--no-sidecar]\n"
+                "  task create --uid UID --input PID [--mode 预览|直接下载|仅建档] [--rate KiB/s] [--pattern 模板] [--no-sidecar] [--description]\n"
                 "  archive verify [--full] [--rate KiB/s] [--resume ID] | archive pause\n"
                 "  mcp serve [--config FILE] [--allow-write]  本地 stdio 服务，默认只读");
         }
