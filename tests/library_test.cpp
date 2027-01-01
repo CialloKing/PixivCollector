@@ -600,6 +600,54 @@ private slots:
         QVERIFY(!Query(library.database(), "SELECT 1 FROM original").next());
     }
 
+    void sidecarDescriptions()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.filePath("作品"));
+        QVERIFY(root.mkpath("."));
+        const QString stem = "画师_pid123_花p0";
+        QImage image(8, 6, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(root.filePath(stem + ".png")));
+        image.fill(Qt::green);
+        QVERIFY(image.save(root.filePath("画师_pid123_花p1.png")));
+        image.fill(Qt::blue);
+        QVERIFY(image.save(root.filePath("风景.png")));
+        const auto write = [&](const QString &name, const QByteArray &bytes)
+        {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+        };
+        write(stem + "-meta.json", R"({"idNum":123,"id":"123_p0","type":1,"pageCount":2,
+            "title":"花","user":"画师","tags":["植物"],"description":"原简介"})");
+        write(stem + "-简介-links.txt", "\xef\xbb\xbf花园\r\nhttps://example.org");
+        write("风景.txt", "山川");
+        Library library(dir.filePath("test.db"));
+        const auto id = library.addRoot(root.path());
+        const auto scan = [&]()
+        {
+            ScanControl control;
+            QCOMPARE(scanRoot(library.databasePath(), id, false, control).state, "ready");
+        };
+        scan();
+        GalleryIndex index(library);
+        const auto cards = index.select("all", "pid:123 tag:植物 description:花园", 0).cards;
+        QCOMPARE(cards.size(), 1);
+        QCOMPARE(cards.first().pages, 2);
+        QCOMPARE(cards.first().source.value("description").toString(), "花园\nhttps://example.org");
+        QCOMPARE(index.select("pending", "山川", 0).cards.size(), 1);
+        QVERIFY(root.remove(stem + "-简介-links.txt"));
+        write(stem + "-简介.txt", "新版简介");
+        scan();
+        QCOMPARE(index.select("all", "新版简介", 0).cards.size(), 1);
+        QVERIFY(root.remove(stem + "-简介.txt"));
+        QVERIFY(root.remove("风景.txt"));
+        scan();
+        QCOMPARE(index.select("all", "原简介", 0).cards.size(), 1);
+        QVERIFY(index.select("all", "山川", 0).cards.isEmpty());
+    }
+
     void recognition()
     {
         QVERIFY(QImageReader::supportedImageFormats().contains("jpeg"));

@@ -22,6 +22,7 @@ struct Folder
     QString relative;
     QStringList images;
     QStringList json;
+    QStringList text;
 };
 
 void failed(ScanResult &result, const QString &path)
@@ -85,6 +86,10 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
             {
                 folder.json << relative;
             }
+            else if (suffix == "txt")
+            {
+                folder.text << relative;
+            }
             else if (supported.contains(suffix))
             {
                 folder.images << relative;
@@ -101,8 +106,80 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
     }
 }
 
-Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpression &pattern,
-                  ScanResult &result, ScanControl &control)
+QByteArray readCompanion(const QDir &root, const QString &relative, int limit, ScanResult &result)
+{
+    QFile file(root.filePath(relative));
+    if (file.open(QIODevice::ReadOnly))
+    {
+        if (file.size() > limit)
+        {
+            return QByteArray();
+        }
+        const auto bytes = file.read(limit + 1);
+        if (file.error() == QFile::NoError && bytes.size() <= limit)
+        {
+            return bytes;
+        }
+    }
+    failed(result, relative);
+    return QByteArray();
+}
+
+class Descriptions
+{
+public:
+    explicit Descriptions(QStringList files)
+    {
+        // 同一作品可能同时保留普通简介和带链接的纯文本版，优先选后者。
+        files.sort(Qt::CaseInsensitive);
+        static const QRegularExpression suffix(R"(-(?:简介(?:-links)?|description|desc)$)");
+        for (const auto &file : std::as_const(files))
+        {
+            auto stem = file.chopped(4).toCaseFolded();
+            stem.remove(suffix);
+            const bool links = file.endsWith("-简介-links.txt", Qt::CaseInsensitive);
+            if (links || !byName.contains(stem))
+            {
+                byName.insert(stem, file);
+            }
+            Clues name;
+            readName(name, stem + ".txt", QRegularExpression());
+            if (!name.pid.isEmpty() && !name.conflict && (links || !byPid.contains(name.pid)))
+            {
+                byPid.insert(name.pid, file);
+            }
+        }
+    }
+
+    QString read(const QDir &root, const QString &key, const QString &stem, const QString &pid,
+                 ScanResult &result)
+    {
+        const auto path = byName.value(key, byName.value(stem, byPid.value(pid)));
+        if (path.isEmpty())
+        {
+            return QString();
+        }
+        if (!cache.contains(path))
+        {
+            // 只打开匹配到的文件，多页共用的简介只读一次。
+            constexpr int limit = 1024 * 1024;
+            const auto bytes = readCompanion(root, path, limit, result);
+            QString text;
+            if (bytes.isValidUtf8() && !bytes.contains('\0'))
+            {
+                text = QString::fromUtf8(bytes).replace("\r\n", "\n").trimmed();
+            }
+            cache.insert(path, text);
+        }
+        return cache.value(path);
+    }
+
+private:
+    QHash<QString, QString> byName, byPid, cache;
+};
+
+Sidecars loadSidecars(const QDir &root, const Folder &folder, const QRegularExpression &pattern,
+                      ScanResult &result, ScanControl &control)
 {
     Sidecars index;
     QHash<QString, QJsonObject> byPid, byName, results;
@@ -112,85 +189,80 @@ Sidecars loadJson(const QDir &root, const Folder &folder, const QRegularExpressi
         {
             break;
         }
-        QFile file(root.filePath(relative));
-        if (!file.open(QIODevice::ReadOnly))
+        const auto doc = QJsonDocument::fromJson(readCompanion(root, relative, 8 * 1024 * 1024, result));
+        if (doc.isArray())
         {
-            failed(result, relative);
+            for (const auto &item : doc.array())
+            {
+                int page;
+                const auto row = item.toObject();
+                const auto pid = BatchDownloader::pid(row, page);
+                if (!pid.isEmpty() && (!results.contains(pid) || page == 0))
+                {
+                    results.insert(pid, BatchDownloader::source(row));
+                }
+            }
             continue;
         }
-        constexpr int maxBytes = 8 * 1024 * 1024;
-        if (file.size() <= maxBytes)
+        const auto json = doc.object();
+        if (json.contains("schemaVersion"))
         {
-            const auto bytes = file.read(maxBytes + 1);
-            if (file.error() != QFile::NoError || bytes.size() > maxBytes)
+            // 有版本清单时始终按路径和摘要核对，不能用同名匹配绕过校验。
+            readSidecar(index, json, folder.relative);
+            continue;
+        }
+        const auto work = BatchDownloader::source(json);
+        if (!work.isEmpty())
+        {
+            if (json.contains("sha256") && json.contains("path"))
             {
-                failed(result, relative);
+                // 逐文件清单只能匹配同名原件，不能把单页摘要套用到整部作品。
+                index.insert(relative.chopped(5).toCaseFolded(), Sidecar(work, json.value("index").toInt(), json));
                 continue;
             }
-            const auto doc = QJsonDocument::fromJson(bytes);
-            if (doc.isArray())
-            {
-                for (const auto &item : doc.array())
-                {
-                    int page;
-                    const auto row = item.toObject();
-                    const auto pid = BatchDownloader::pid(row, page);
-                    if (!pid.isEmpty() && (!results.contains(pid) || page == 0))
-                    {
-                        results.insert(pid, BatchDownloader::source(row));
-                    }
-                }
-                continue;
-            }
-            const auto json = doc.object();
-            if (json.contains("schemaVersion"))
-            {
-                // 有版本清单时始终按路径和摘要核对，不能用同名匹配绕过校验。
-                readSidecar(index, json, folder.relative);
-                continue;
-            }
-            const auto work = BatchDownloader::source(json);
-            if (!work.isEmpty())
-            {
-                if (json.contains("sha256") && json.contains("path"))
-                {
-                    // 逐文件清单只能匹配同名原件，不能把单页摘要套用到整部作品。
-                    index.insert(relative.chopped(5).toCaseFolded(), Sidecar(work, json.value("index").toInt(), json));
-                    continue;
-                }
-                byPid.insert(work.value("id").toString(), work);
-                if (relative.endsWith("-meta.json", Qt::CaseInsensitive))
-                {
-                    byName.insert(relative.chopped(10).toCaseFolded(), work);
-                }
-            }
+            byPid.insert(work.value("id").toString(), work);
+            const auto suffix = relative.endsWith("-meta.json", Qt::CaseInsensitive) ? 10 : 5;
+            byName.insert(relative.chopped(suffix).toCaseFolded(), work);
         }
     }
-    if (!byPid.isEmpty() || !results.isEmpty())
+    if (!byPid.isEmpty() || !results.isEmpty() || !folder.text.isEmpty())
     {
+        Descriptions descriptions(folder.text);
         // 元数据只有一条，不能把所有文件都归到元数据的第 0 页。
         for (const auto &relative : folder.images)
         {
-            if (index.contains(relative.toCaseFolded()))
+            if (control.pause)
             {
-                continue;
+                break;
             }
+            const auto key = relative.toCaseFolded();
+            const auto stem = key.left(key.lastIndexOf('.'));
             Clues name;
             readName(name, relative, pattern);
-            auto work = byName.value(relative.left(relative.lastIndexOf('.')).toCaseFolded());
-            if (work.isEmpty())
+            if (!index.contains(key))
             {
-                work = byPid.value(name.pid, results.value(name.pid));
+                const auto work = byName.value(key, byName.value(stem, byPid.value(name.pid, results.value(name.pid))));
+                const int count = work.value("pageCount").toInt();
+                const int page = name.page < 0 && count == 1 ? 0 : name.page;
+                if (!work.isEmpty() && page < count)
+                {
+                    index.insert(key, Sidecar(work, page));
+                }
             }
-            if (work.isEmpty())
+            const auto entry = index.constFind(key);
+            const auto text = descriptions.read(root, key, stem, entry == index.cend() ? name.pid : entry->pid, result);
+            if (text.isEmpty())
             {
                 continue;
             }
-            const int count = work.value("pageCount").toInt();
-            const int page = name.page < 0 && count == 1 ? 0 : name.page;
-            if (page < count)
+            // 简介不能作为 PID、页码或文件摘要的证据。
+            if (entry == index.cend())
             {
-                index.insert(relative.toCaseFolded(), Sidecar(work, page));
+                index.insert(key, Sidecar(QJsonObject(), -1));
+            }
+            for (auto it = index.find(key); it != index.end() && it.key() == key; ++it)
+            {
+                it->source.insert("description", text);
             }
         }
     }
@@ -277,6 +349,7 @@ struct Previous
     qint64 manualWork = 0;
     int page = -1;
     QString hash;
+    bool hadSidecar = false;
     bool reuse = false;
 };
 
@@ -296,10 +369,36 @@ Previous lookup(Database &db, qint64 root, const Image &image, const QString &si
         old.manualWork = row.number(3) ? row.number(2) : 0;
         old.page = int(row.number(4));
         old.hash = row.text(5);
+        old.hadSidecar = !row.text(7).isEmpty();
         old.reuse = !image.stamp.isEmpty() && image.stamp == row.text(6) && sidecar == row.text(7)
             && row.text(9) == "ok" && ((!full && (old.page >= 0 || old.manualWork)) || row.number(8) == resume);
     }
     return old;
+}
+
+void saveCompanion(Database &db, qint64 work, const Clues &clues, bool manual)
+{
+    // 扫描旧侧车时不回退已联网更新的资料，也不把另一部作品的简介带到人工确认的 PID。
+    if (Query(db, "SELECT 1 FROM work_origin WHERE work_id=?", work).next()
+        || (manual && !Query(db, "SELECT 1 FROM work WHERE id=? AND external_id=?", work, clues.pid).next()))
+    {
+        return;
+    }
+    if (clues.source.contains("id"))
+    {
+        saveSource(db, work, clues.pid, clues.source);
+        return;
+    }
+    // 只有 TXT 时也能检索简介。增删这种无 ID 的记录不能覆盖其他目录取得的完整资料。
+    if (clues.source.isEmpty())
+    {
+        Query(db, "DELETE FROM source_info WHERE work_id=? AND json_type(data,'$.id') IS NULL", work).next();
+        return;
+    }
+    Query(db, R"(
+        INSERT INTO source_info(work_id,data) VALUES(?,json_object('description',?))
+        ON CONFLICT(work_id) DO UPDATE SET data=excluded.data WHERE json_type(data,'$.id') IS NULL)",
+        work, clues.source.value("description").toString()).next();
 }
 
 void store(Database &db, qint64 root, qint64 generation, const Image &image,
@@ -316,11 +415,9 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
     {
         carryLocalMarks(db, old.id, work);
     }
-    // 扫描旧侧车时不回退已联网更新的标题和标签。
-    if (!clues.source.isEmpty() && !clues.conflict
-        && !Query(db, "SELECT 1 FROM work_origin WHERE work_id=?", work).next())
+    if (!clues.conflict && (!clues.source.isEmpty() || old.hadSidecar))
     {
-        saveSource(db, work, clues.pid, clues.source);
+        saveCompanion(db, work, clues, manual);
     }
     Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
         image.hash, image.bytes, image.format, image.size.width(), image.size.height()).next();
@@ -478,7 +575,7 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
         {
             folder.json.sort();
             const int errors = result.failures;
-            const auto index = loadJson(base, folder, pattern, result, control);
+            const auto index = loadSidecars(base, folder, pattern, result, control);
             if (!online())
             {
                 failed(result, base.filePath(folder.relative));
