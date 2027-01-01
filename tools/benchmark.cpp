@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <QScrollBar>
+#include <QTemporaryDir>
+#include "library/Content.h"
 #include <QTest>
 #include <QTextStream>
 #include <qt_windows.h>
@@ -15,11 +17,12 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setStyle("Fusion");
-    if (argc < 2)
+    if (app.arguments().size() < 2)
     {
         return 2;
     }
-    Settings settings(app.arguments().at(1));
+    const auto arguments = app.arguments();
+    Settings settings(arguments.at(1));
     if (!settings.load().isEmpty() || !QFileInfo::exists(settings.databasePath()))
     {
         return 2;
@@ -59,11 +62,54 @@ int main(int argc, char **argv)
         app.processEvents();
         report(text.isEmpty() ? "all" : text);
     }
-    if (app.arguments().contains("--scroll"))
+    if (arguments.contains("--thumb"))
+    {
+        QTemporaryDir dir(QFileInfo(settings.databasePath()).absolutePath() + "/probe-XXXXXX");
+        QImage image(1600, 1200, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        Card card;
+        card.id = card.files = 1;
+        auto &file = card.cover;
+        file.root = dir.path();
+        file.identity = directoryIdentity(file.root);
+        file.relative = "green.png";
+        file.size = image.size();
+        file.status = "ok";
+        if (!dir.isValid() || !image.save(file.path()))
+        {
+            return 3;
+        }
+        file.stamp = fileStamp(file.path());
+        file.hash = fileDigest(file.path());
+        for (int i = 0; i < 2; ++i)
+        {
+            GalleryView sample(dir.filePath("cache"));
+            sample.resize(300, 270);
+            sample.setCards(QList<Card>() << card, 0);
+            timer.restart();
+            sample.show();
+            // 必须观察到原图颜色。第二次重新创建视图，排除进程内缓存。
+            while (sample.viewport()->grab().toImage().pixelColor(100, 100) != QColor(Qt::green))
+            {
+                if (timer.elapsed() > 3000)
+                {
+                    return 4;
+                }
+                QTest::qWait(1);
+            }
+            report(i ? "disk" : "decode");
+            if (!QFileInfo::exists(dir.filePath("cache/v1/" + file.hash.left(2) + "/" + file.hash + ".png")))
+            {
+                return 5;
+            }
+        }
+    }
+    if (arguments.contains("--scroll"))
     {
         auto *bar = view->verticalScrollBar();
         QElapsedTimer run;
         run.start();
+        qint64 previous = 0;
         for (int i = 1; i <= 3600; ++i)
         {
             const auto remaining = i * 1000000000LL / 60 - run.nsecsElapsed();
@@ -74,6 +120,9 @@ int main(int argc, char **argv)
             timer.restart();
             bar->setValue(i * 24);
             app.processEvents();
+            const auto now = run.nsecsElapsed();
+            out << (now - previous) / 1e6 << ',';
+            previous = now;
             report("frame");
         }
         out << "scroll_ms," << run.elapsed() << ',' << bar->value() << ',' << view->viewport()->width()

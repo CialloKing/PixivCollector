@@ -155,13 +155,21 @@ GalleryView::GalleryView(const QString &cache, int capacityMiB)
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     verticalScrollBar()->setSingleStep(64);
     idle_.setInterval(350);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this]()
+    {
+        warm_ = firstVisible();
+        idle_.start();
+    });
     connect(&idle_, &QTimer::timeout, this, [this]()
     {
         if (!loading_.isEmpty() || !isVisible())
         {
             return;
         }
-        while (warm_ < cards_.size())
+        // 只预热邻近两屏。大图库从头遍历会长期占用磁盘，也会挤掉当前可见的图片。
+        const auto offset = verticalScrollBar()->value();
+        warm_ = qMax(warm_, firstVisible());
+        while (warm_ < rects_.size() && rects_.at(warm_).top() < offset + viewport()->height() * 3)
         {
             const auto &file = cards_.at(warm_++).cover;
             if (file.status == "ok" && !images_.contains(file.hash) && !unavailable_.contains(file.hash))
@@ -337,6 +345,17 @@ void GalleryView::layoutCards()
     }
     verticalScrollBar()->setPageStep(viewport()->height());
     verticalScrollBar()->setRange(0, qMax(0, bottom - viewport()->height()));
+    warm_ = firstVisible();
+    idle_.start();
+    if (selected_ >= 0)
+    {
+        const auto bounds = rects_.at(selected_);
+        auto *bar = verticalScrollBar();
+        if (bounds.bottom() < bar->value() || bounds.top() >= bar->value() + viewport()->height())
+        {
+            bar->setValue(bounds.top());
+        }
+    }
     viewport()->update();
 }
 
