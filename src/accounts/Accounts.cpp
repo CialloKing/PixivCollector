@@ -81,14 +81,20 @@ Account Accounts::verify(const Verification &login, const QString &uid, const QS
         throw std::runtime_error("登录身份不符，请使用原账号重新登录。");
     }
     Transaction tx(db_);
-    Query old(db_, "SELECT profile FROM account WHERE uid=?", uid);
-    if (old.next() && old.text() != login.profile)
+    Query old(db_, "SELECT profile,name FROM account WHERE uid=?", uid);
+    const bool exists = old.next();
+    if (exists && old.text() != login.profile)
     {
         throw std::runtime_error("此账号已添加，请在列表中选择该账号重新验证。");
     }
     Account item;
     item.uid = uid;
     item.name = name.simplified().left(80);
+    // 复查时可能只拿到 UID。仅在原账号和浏览器配置都吻合时沿用已知昵称。
+    if (exists && item.name.isEmpty())
+    {
+        item.name = old.text(1);
+    }
     item.profile = login.profile;
     item.verifiedAt = QDateTime::currentMSecsSinceEpoch();
     Query(db_, R"(

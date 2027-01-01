@@ -252,7 +252,9 @@ private slots:
             auto late = accounts.begin("11");
             accounts.signOut("11");
             QVERIFY_THROWS_EXCEPTION(std::runtime_error, accounts.verify(late, "11", "甲"));
-            QCOMPARE(accounts.verify(accounts.begin("11"), "11", "甲").profile, first.profile);
+            const auto restored = accounts.verify(accounts.begin("11"), "11", QString());
+            QCOMPARE(restored.profile, first.profile);
+            QCOMPARE(restored.name, first.name);
             accounts.expire(a);
             QVERIFY(accounts.active(accounts.session("11")) && !accounts.active(accounts.session("11", true)));
             QVERIFY_THROWS_EXCEPTION(std::runtime_error, accounts.observe(a, 1, Observation()));
