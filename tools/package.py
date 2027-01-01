@@ -12,8 +12,10 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME = """
-PixivCollector.exe PixivCollectorCLI.exe WebView2Loader.dll
+APP_DLL = "PixivCollectorRuntime.dll"
+LAUNCHERS = {"PixivCollector.exe": b"runDesktop", "PixivCollectorCLI.exe": b"runCli"}
+RUNTIME = [*LAUNCHERS, APP_DLL] + """
+WebView2Loader.dll
 Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Svg.dll Qt6Network.dll Qt6Concurrent.dll
 archive.dll sqlite3.dll brotlicommon.dll brotlidec.dll bz2.dll double-conversion.dll
 freetype.dll harfbuzz.dll jpeg62.dll libpng16.dll libsharpyuv.dll libwebp.dll
@@ -34,7 +36,7 @@ def copy_runtime(source, target):
         raise ValueError(f"不是 x64 文件 {source.name}")
     # vcpkg 缓存可能来自另一台机器。只缩短未签名副本中的调试文件名和 Qt 诊断源文件名。
     signed = struct.unpack_from("<I", data, pe + 24 + 112 + 4 * 8)[0]
-    if not signed and target.suffix == ".dll":
+    if not signed and target.suffix == ".dll" and target.name != APP_DLL:
         def shorten(match):
             return re.split(rb"[\\/]", match[0])[-1].ljust(len(match[0]), b"\0")
 
@@ -80,7 +82,13 @@ def stage(folder, build, ffmpeg):
         if codec not in encoders:
             raise ValueError("缺少编码器 " + codec)
     files = [p for p in folder.rglob("*") if p.is_file()]
-    imports = subprocess.check_output([linker.with_name("dumpbin.exe"), "/dependents", *files])
+    # 增量构建可能留下旧版 EXE，单看目录中存在运行库无法确认两个入口都已切换。
+    dumpbin = linker.with_name("dumpbin.exe")
+    for name, entry in LAUNCHERS.items():
+        symbols = subprocess.check_output([dumpbin, "/imports:" + APP_DLL, folder / name])
+        if entry not in symbols.split():
+            raise ValueError(f"{name} 未从 {APP_DLL} 导入 {entry.decode()}")
+    imports = subprocess.check_output([dumpbin, "/dependents", *files])
     for name in re.findall(rb"(?im)^    ([\w.-]+\.dll)\s*$", imports):
         dll = name.decode().lower()
         if not (dll.startswith("api-ms-") or (folder / dll).is_file() or (Path(env["PATH"]) / dll).is_file()):
