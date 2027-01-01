@@ -60,7 +60,17 @@ QRegularExpression compilePattern(const QString &pattern)
         return QRegularExpression();
     }
     static const QRegularExpression token(R"(\{([a-z_]+)\})");
-    auto matches = token.globalMatch(pattern);
+    auto rule = pattern;
+    if (rule.contains("{id_num}") || rule.contains("{id}"))
+    {
+        rule.replace("{id_num}", "{pid}").replace("{id}", "{pid}_p{page}");
+        rule.replace("{p_num}", "{page}").replace("{p}", "{page}");
+        if (!rule.contains("{ext}"))
+        {
+            rule += ".{ext}";
+        }
+    }
+    auto matches = token.globalMatch(rule);
     QString regex = R"(\A)";
     QStringList fields;
     qsizetype pos = 0;
@@ -68,7 +78,7 @@ QRegularExpression compilePattern(const QString &pattern)
     {
         const auto match = matches.next();
         const auto name = match.captured(1);
-        regex += QRegularExpression::escape(pattern.mid(pos, match.capturedStart() - pos));
+        regex += QRegularExpression::escape(rule.mid(pos, match.capturedStart() - pos));
         if (name == "pid" || name == "page")
         {
             regex += "(?<" + name + ">[0-9]+)";
@@ -80,7 +90,7 @@ QRegularExpression compilePattern(const QString &pattern)
         fields << name;
         pos = match.capturedEnd();
     }
-    regex += QRegularExpression::escape(pattern.mid(pos)) + R"(\z)";
+    regex += QRegularExpression::escape(rule.mid(pos)) + R"(\z)";
     QRegularExpression result(regex, QRegularExpression::CaseInsensitiveOption);
     if (!fields.contains("pid") || !result.isValid() || fields.size() > 16 || pattern.size() > 512)
     {

@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "download/Input.h"
 
 #include <QDir>
 #include <QFile>
@@ -181,6 +182,7 @@ QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJs
     options.insert("rate", 0);
     options.insert("priority", 2);
     options.insert("sidecar", true);
+    options.insert("pattern", defaultPattern);
     options.insert("mode", "预览");
     QJsonObject from;
     const auto overlay = [&](const QString &name, const QJsonObject &layer, bool trusted = false)

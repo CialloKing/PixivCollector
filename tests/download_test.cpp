@@ -599,7 +599,10 @@ private slots:
         work.insert("pageCount", 2);
         page.insert("page", 0);
         page.insert("ext", "jpg");
-        QCOMPARE(targetName(defaultPattern, work, page, ""), "a_b (UID56)/42_p0.jpg");
+        work.insert("title", "猫:昼");
+        QCOMPARE(targetName(defaultPattern, work, page, ""), "pixiv/a／b-56/a／b_pid42_猫：昼p0.jpg");
+        QCOMPARE(targetName("{user}/{id}-{title}", work, page, ""), "a／b/42_p0-猫：昼.jpg");
+        QCOMPARE(targetName(legacyPattern, work, page, ""), "a_b (UID56)/42_p0.jpg");
         const QStringList invalid =
         {
             "../{pid}_{page}.{ext}", "{pid}.{ext}", "NUL/{pid}_{page}.{ext}"

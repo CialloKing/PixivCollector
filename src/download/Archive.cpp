@@ -134,7 +134,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
     const auto version = page.value("version").toString();
     const bool animated = info.value("type") == "ugoira";
     if (!Pixiv::image(url) || url.path() != version || !QRegularExpression("^[a-f0-9]{32}$").match(part).hasMatch()
-        || relative != targetName(job.run.options.value("pattern").toString(defaultPattern), info, page,
+        || relative != targetName(job.run.options.value("pattern").toString(legacyPattern), info, page,
             job.run.options.value("today").toString()))
     {
         throw std::runtime_error("原图路径或来源与快照不符。");

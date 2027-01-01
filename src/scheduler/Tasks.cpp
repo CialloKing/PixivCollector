@@ -425,7 +425,7 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
             ? "preview" : decision.match ? "queued" : "skipped";
         if (!archive)
         {
-            target = targetName(options.value("pattern").toString(defaultPattern), work, page, options.value("today").toString());
+            target = targetName(options.value("pattern").toString(legacyPattern), work, page, options.value("today").toString());
         }
         Query(db_, R"(
             INSERT INTO task_page(run,pid,page,data,target,reason,selected,state,part)

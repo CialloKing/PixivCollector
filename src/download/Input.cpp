@@ -33,10 +33,23 @@ QString identifier(QString token, bool artists)
     return path.match(url.path()).captured(1);
 }
 
-QString clean(QString value)
+QString clean(QString value, bool batch)
 {
+    if (batch)
+    {
+        // 扩展把字段内的路径符号替换成全角，目录层次只能由模板决定。
+        static const QRegularExpression controls(R"([\p{Cc}\p{Cf}\x{00a0}\x{2000}-\x{200f}\x{2028}-\x{202f}])");
+        value.remove(controls);
+        for (auto &ch : value)
+        {
+            if (QStringLiteral(R"(<>:"/\|?*~)").contains(ch))
+            {
+                ch = QChar(ch.unicode() + 0xfee0);
+            }
+        }
+    }
     static const QRegularExpression illegal(R"([<>:"/\\|?*\x00-\x1f])");
-    value = value.left(60).replace(illegal, "_").trimmed();
+    value = value.left(batch ? 100 : 60).replace(illegal, "_").trimmed();
     while (value.endsWith('.') || value.endsWith(' ') || (!value.isEmpty() && value.back().isHighSurrogate()))
     {
         value.chop(1);
@@ -141,32 +154,51 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
     static const QRegularExpression invalid(R"([<>:"\\|?*\x00-\x1f])");
     static const QRegularExpression device(R"(^(CON|AUX|PRN|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$))",
                                            QRegularExpression::CaseInsensitiveOption);
-    if (!pattern.contains("{pid}") || !pattern.endsWith(".{ext}")
-        || (work.value("pageCount").toInt() > 1 && !pattern.section('/', -1).contains("{page}")))
+    const bool batch = !pattern.endsWith(".{ext}") || pattern.contains("{id_num}") || pattern.contains("{id}");
+    const auto filename = pattern.section('/', -1);
+    static const QRegularExpression pidField(R"(\{(?:id|id_num|pid)\})");
+    static const QRegularExpression pageField(R"(\{(?:id|p_num|p|page)\})");
+    if (!pattern.contains(pidField) || (work.value("pageCount").toInt() > 1 && !filename.contains(pageField))
+        || (pattern.contains("{ext}") && !pattern.endsWith(".{ext}")) || filename.isEmpty())
     {
-        throw std::invalid_argument("模板需要 {pid} 和 .{ext}，多页作品还需要 {page}。");
+        throw std::invalid_argument("请包含 {id} 或 {id_num}，多页文件名需含 {id} 或 {p_num}。扩展名自动添加。");
     }
-    auto values = work;
+    QJsonObject values;
+    const auto id = work.value("id").toString();
+    const auto index = page.value("page").toInt();
+    const bool animated = work.value("type") == "ugoira";
+    values.insert("id", animated ? id : id + "_p" + QString::number(index));
+    values.insert("id_num", id);
+    values.insert("user", work.value("artistName").toString());
+    values.insert("user_id", work.value("artistId").toString());
+    values.insert("userid", values.value("user_id"));
+    values.insert("p_num", animated ? QString() : QString::number(index));
+    values.insert("p", values.value("p_num"));
+    values.insert("title", work.value("title").toString());
+    values.insert("like", work.value("likes").toInteger());
+    values.insert("view", work.value("views").toInteger());
+    values.insert("bmk", work.value("bookmarks").toInteger());
+    values.insert("type", animated ? "Ugoira" : work.value("type") == "manga" ? "Manga" : "Illustration");
+    values.insert("upload_date", work.value("updatedAt").toString().left(10));
+    values.insert("task_date", today);
+    values.insert("px", QString("%1x%2").arg(work.value("fullWidth").toInt()).arg(work.value("fullHeight").toInt()));
+    values.insert("tags_translate", work.value("tagsWithTransl").toVariant().toStringList().join(","));
+    values.insert("tags_transl_only", work.value("tagsTranslOnly").toVariant().toStringList().join(","));
     values.insert("artist_id", work.value("artistId"));
-    values.insert("artist_name", work.value("artistName"));
+    values.insert("artist_name", work.value("artistName").toString());
     values.insert("pid", work.value("id"));
     values.insert("date", work.value("publishedAt").toString().left(10));
     values.insert("download_date", today);
-    values.insert("tags", work.value("tags").toVariant().toStringList().join("_"));
-    values.insert("bookmark_count", work.value("bookmarks"));
+    values.insert("tags", work.value("tags").toVariant().toStringList().join(batch ? "," : "_"));
+    values.insert("bookmark_count", work.value("bookmarks").toVariant().toString());
     const QStringList attributes =
     {
         "page","ext","width","height"
     };
     for (const auto &name : attributes)
     {
-        values.insert(name, page.value(name));
+        values.insert(name, page.value(name).toVariant().toString());
     }
-    static const QStringList fields =
-    {
-        "artist_id","artist_name","pid","page","ext","width","height","date","download_date",
-        "tags","bookmark_count","title"
-    };
     QString path;
     qsizetype start = 0;
     auto matches = field.globalMatch(pattern);
@@ -174,11 +206,15 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
     {
         const auto match = matches.next();
         const auto name = match.captured(1);
-        if (!fields.contains(name))
+        if (!values.contains(name))
         {
             throw std::invalid_argument("模板含不支持的字段。");
         }
-        path += pattern.mid(start, match.capturedStart() - start) + clean(values.value(name).toVariant().toString());
+        path += pattern.mid(start, match.capturedStart() - start);
+        if (!animated || (name != "p" && name != "p_num"))
+        {
+            path += clean(values.value(name).toVariant().toString(), batch);
+        }
         start = match.capturedEnd();
     }
     QString literal = pattern;
@@ -187,6 +223,10 @@ QString targetName(const QString &pattern, const QJsonObject &work, const QJsonO
         throw std::invalid_argument("请检查模板中的花括号。");
     }
     path += pattern.mid(start);
+    if (!pattern.endsWith(".{ext}"))
+    {
+        path += "." + clean(page.value("ext").toString(), batch);
+    }
     if (page.value("revision").toBool())
     {
         // 同一修订在重启和补页时得到同一路径，原文件不参与改名。
