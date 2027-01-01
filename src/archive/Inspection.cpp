@@ -37,7 +37,9 @@ qint64 prepare(Database &db, const Inspection &options)
         {
             Query(db, R"(
                 INSERT INTO inspection_item(run,kind,item,work,page)
-                SELECT ?,kind,item,work,page FROM inspection_item WHERE id=? AND kind IN ('file','json','media','page','root'))",
+                SELECT ?,CASE WHEN kind='orphan' THEN 'root' ELSE kind END,item,work,page
+                FROM inspection_item WHERE id=? AND status NOT IN ('','ok')
+                AND kind IN ('file','json','media','page','root','orphan'))",
                 run, options.retry).next();
             if (!sqlite3_changes(db.handle()))
             {
@@ -232,7 +234,8 @@ QString check(Database &db, qint64 run, const QString &kind, qint64 id, qint64 w
     const auto file = readLocation(row);
     row.next();
     detail = file.path();
-    const auto status = checkFile(file, options.deep, options.rate, control);
+    // 已知损坏的文件即使长度和时间戳未变，也要重新核实内容才能恢复正常状态。
+    const auto status = checkFile(file, options.deep || file.status != "ok", options.rate, control);
     if (!control.pause && status != "目录离线")
     {
         const QString value = status == "ok" ? "ok" : status == "文件缺失" ? "missing" : "unreadable";

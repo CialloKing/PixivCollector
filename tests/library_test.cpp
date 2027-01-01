@@ -46,6 +46,13 @@ private slots:
         control.pause = false;
         transferRoot(db, root, target, RootAction::Backup, control);
         QVERIFY(QFileInfo::exists(path));
+        const auto offline = dir.filePath("offline");
+        QVERIFY(QDir().rename(from, offline));
+        QVERIFY(!library.roots().first().online);
+        transferRoot(db, root, target, RootAction::Remap, control);
+        QVERIFY(library.gallery().cards.first().cover.available());
+        QVERIFY(QDir().rename(offline, from));
+        transferRoot(db, library.roots().first(), root, RootAction::Remap, control);
         transferRoot(db, root, target, RootAction::Move, control);
         QVERIFY(!QFileInfo::exists(path));
         QVERIFY(library.gallery().cards.first().cover.available());

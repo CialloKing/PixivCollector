@@ -1,4 +1,6 @@
 #include "archive/Backup.h"
+#include "archive/Inspection.h"
+#include "library/Statistics.h"
 #include "library/Scan.h"
 #include "download/Input.h"
 #include "library/Copies.h"
@@ -373,10 +375,29 @@ private slots:
         QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
         QVERIFY(json.exists());
         ScanControl scan;
+        QVERIFY(json.remove());
+        const auto issues = findings(library.database(), inspectLibrary(library.databasePath(), Inspection(), scan));
+        QCOMPARE(issues.size(), 1);
+        QCOMPARE(issues.first().toObject()["status"].toString(), "档案缺失");
+        repairManifest(library.database(), issues.first().toObject()["work"].toInteger());
+        QVERIFY(json.exists());
+        QCOMPARE(hits, 1);
+        QVERIFY(findings(library.database(), inspectLibrary(library.databasePath(), Inspection(), scan)).isEmpty());
         const auto rebuilt = dir.filePath("rebuilt.db");
         rebuildLibrary(rebuilt, QStringList() << dir.filePath("images"), scan);
         Library recovered(rebuilt);
         QVERIFY(Query(recovered.database(), "SELECT 1 FROM original").next());
+        Marks marks;
+        marks.rating = 5;
+        marks.tags << "本地标记";
+        marks.categories << "插画";
+        library.setMarks(library.gallery().cards.first().id, marks);
+        const auto personal = dir.filePath("marks.json");
+        exportPersonal(library, personal);
+        importPersonal(recovered, personal);
+        QCOMPARE(recovered.gallery().cards.first().marks.rating, 5);
+        QCOMPARE(recovered.gallery().cards.first().marks.categories, marks.categories);
+        QCOMPARE(statistics(recovered).tags.value("本地标记"), 1);
         library.database().script("UPDATE task_page SET state='queued',digest=''");
         QCOMPARE(archive(job, serve).state, Network::Result::Success);
         QCOMPARE(hits, 1);
