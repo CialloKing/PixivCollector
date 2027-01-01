@@ -2,6 +2,7 @@
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
 #include "scheduler/Tasks.h"
+#include "scheduler/Schedule.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -15,6 +16,24 @@ class DownloadTest : public QObject
     Q_OBJECT
 
 private slots:
+    void calendar()
+    {
+        Schedule clock;
+        clock.zone = "UTC";
+        const auto now = QDateTime::fromString("2027-01-31T09:00:00Z", Qt::ISODate).toSecsSinceEpoch();
+        QCOMPARE(clock.next(now), 0);
+        clock.trigger = "间隔";
+        clock.expression = "5";
+        QCOMPARE(clock.next(now, now - 987), now + 213);
+        clock.trigger = "Cron";
+        clock.expression = "*/15 8-9 * * 0,6";
+        QCOMPARE(clock.next(now), now + 900);
+        clock.expression = "0 9 31 * *";
+        QCOMPARE(clock.next(now), now + 59 * 86400);
+        clock.expression = "0 9 30 2 *";
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, clock.next(now));
+    }
+
     void transfer()
     {
         QTemporaryDir dir;
