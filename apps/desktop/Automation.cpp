@@ -370,6 +370,11 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                         notes << "收藏账号等待登录";
                         item->setText(5, item->text(5) + " · 收藏待登录");
                     }
+                    const auto wait = tasks.setting("artistBookmark.wait/" + uid).toLongLong();
+                    if (wait > QDateTime::currentMSecsSinceEpoch())
+                    {
+                        notes << "站点拒绝访问，该账号自动收藏暂停至 " + date(wait / 1000);
+                    }
                     if (progress.number(2))
                     {
                         notes << progress.text(3);

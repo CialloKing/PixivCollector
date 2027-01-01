@@ -187,12 +187,10 @@ private slots:
         {
             return tasks.next(tasks.list().first());
         };
-        tasks.receive(next(), decode(R"({"body":{"illusts":{"11":null,"12":null},"manga":[]}})"));
-        auto detail = decode(R"({"error":false,"body":{"id":"12","userId":"9","userName":"画师","title":"海",
-            "pageCount":1,"bookmarkData":null,"createDate":"2099-01-01T08:00:00+08:00"}})");
-        for (const QString pid : {"12", "11"})
+        const auto discover = [&](const QString &pid)
         {
-            auto reply = detail;
+            auto reply = decode(R"({"error":false,"body":{"userId":"9","userName":"画师","title":"海",
+                "pageCount":1,"bookmarkData":null,"createDate":"2099-01-01T08:00:00+08:00"}})");
             auto body = reply.value("body").toObject();
             body.insert("id", pid);
             if (pid == "11")
@@ -203,7 +201,11 @@ private slots:
             tasks.receive(next(), reply);
             tasks.receive(next(), decode(QString(
                 R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/%1_p0.png"}}]})").arg(pid)));
-        }
+            return reply;
+        };
+        tasks.receive(next(), decode(R"({"body":{"illusts":{"11":null,"12":null},"manga":[]}})"));
+        auto detail = discover("12");
+        discover("11");
         QVERIFY(next().url.isEmpty());
         QVERIFY(Query(db, "SELECT 1 FROM task_page WHERE state='queued' GROUP BY run HAVING count(*)=2").next());
         QVERIFY(!Query(db, "SELECT 1 FROM artist_bookmark WHERE pid='11'").next());
@@ -236,6 +238,43 @@ private slots:
         QVERIFY(!Query(db, "SELECT 1 FROM account_work WHERE uid='42' AND bookmarked=1").next());
         QVERIFY(Query(db, "SELECT 1 FROM artist_bookmark WHERE state='done'").next());
         QVERIFY(restarted.nextArtistBookmark().url.isEmpty());
+
+        // 完整核对重遇旧 PID 时只处理新作，收藏账号未登录也不妨碍下载入队。
+        accounts.signOut("43");
+        db.script("UPDATE task_run SET phase='done'; UPDATE task_page SET state='stored'");
+        tasks.manage(1, "完整核对");
+        tasks.receive(next(), decode(R"({"body":{"illusts":{"12":null,"13":null},"manga":[]}})"));
+        detail = discover("13");
+        discover("12");
+        next();
+        QVERIFY(Query(db, "SELECT 1 FROM task_page WHERE pid='13' AND state='queued'").next());
+        db.script("DELETE FROM download_setting WHERE key IN ('pixiv.lastRequest','pixiv.lastDetail','artistBookmark.last')");
+        QVERIFY(tasks.nextArtistBookmark().url.isEmpty());
+        accounts.verify(accounts.begin("43"), "43", "收藏");
+        Engine engine(library);
+        db.script("UPDATE task_run SET phase='done'");
+        QSignalSpy requests(&engine, &Engine::requestReady);
+        engine.schedule();
+        QCOMPARE(requests.size(), 1);
+        check = requests.takeFirst().first().value<Request>();
+        QCOMPARE(check.pid, "13");
+        engine.receive(check, detail, 200, 0);
+        tasks.save("pixiv.lastRequest", "0");
+        engine.schedule();
+        QCOMPARE(requests.size(), 1);
+        add = requests.takeFirst().first().value<Request>();
+        QVERIFY(add.addBookmark && engine.tasks.canBookmark(add));
+        {
+            Transaction concurrent(db);
+            Observation saved;
+            saved.entry = "收藏同步";
+            saved.bookmarked = true;
+            accounts.observe(add.session, assignWork(db, "13", -1), saved);
+            QVERIFY(!engine.tasks.canBookmark(add));
+        }
+        engine.receive(add, decode(R"({"error":false})"), 200, 0);
+        QVERIFY(Query(db, "SELECT 1 FROM bookmark_item WHERE uid='43' AND visibility='hide'").next());
+        QVERIFY(Query(db, "SELECT 1 FROM artist_bookmark WHERE state='done' GROUP BY plan HAVING count(*)=2").next());
     }
 
     void popularity()

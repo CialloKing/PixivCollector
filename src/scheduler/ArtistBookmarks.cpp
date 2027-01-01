@@ -1,9 +1,19 @@
 #include "Tasks.h"
 #include "providers/Pixiv.h"
+#include <QJsonArray>
+#include <QJsonDocument>
 
 bool Tasks::canBookmark(const Request &request)
 {
     const auto &run = request.run;
+    // 核对与写入分两次取得请求名额。等待期间若同步或其他任务已看到收藏，放弃旧判断。
+    if (request.addBookmark && Query(db_, R"(
+        SELECT 1 FROM work w JOIN account_work a ON a.work_id=w.id JOIN work_origin o USING(uid,work_id)
+        WHERE w.site='pixiv' AND w.external_id=? AND a.uid=? AND a.bookmarked=1 AND o.last_seen>=?)",
+        request.pid, run.uid, request.sent).next())
+    {
+        return false;
+    }
     // WebView2 恢复登录期间也可能换号、取消订阅或暂停。真正提交前再检查一次。
     return run.id == -3 && request.session.uid == run.uid && library_.accounts().active(request.session)
         && setting("pauseAll") != "1" && !limited() && Query(db_, R"(
@@ -37,12 +47,26 @@ Request Tasks::nextArtistBookmark()
             }
             auto request = checkedBookmark_;
             checkedBookmark_ = Request();
-            request.sent = now;
             return request;
         }
         checkedBookmark_ = Request();
     }
-    if (now < setting("artistBookmark.last").toLongLong() + workInterval(downloadSpeed()))
+    if (now < setting("artistBookmark.last").toLongLong() + workInterval(downloadSpeed())
+        || !Query(db_, "SELECT 1 FROM artist_bookmark WHERE state='waiting' AND wake<=?", now).next())
+    {
+        return Request();
+    }
+    // 离线账号可能积压大量作品。一次筛出可用账号，避免每次调度都逐件读取离线队列。
+    QJsonArray active;
+    for (const auto &account : library_.accounts().list())
+    {
+        if (library_.accounts().active(library_.accounts().session(account.uid))
+            && setting("artistBookmark.wait/" + account.uid).toLongLong() <= now)
+        {
+            active.append(account.uid);
+        }
+    }
+    if (active.isEmpty())
     {
         return Request();
     }
@@ -50,7 +74,9 @@ Request Tasks::nextArtistBookmark()
         SELECT b.plan,b.pid,b.uid,b.run,p.artist,json_extract(p.snapshot,'$.autoBookmark'),b.attempts
         FROM artist_bookmark b JOIN task_plan p ON p.id=b.plan JOIN task_run t ON t.id=b.run
         WHERE b.state='waiting' AND b.wake<=? AND p.paused=0 AND p.cancelled=0
-        AND t.paused=0 AND t.phase IN ('queue','done') ORDER BY b.wake,b.run)", now);
+        AND b.uid IN (SELECT value FROM json_each(?))
+        AND t.paused=0 AND t.phase IN ('queue','done') ORDER BY b.wake,b.run)",
+        now, QString::fromUtf8(QJsonDocument(active).toJson(QJsonDocument::Compact)));
     while (rows.next())
     {
         Request request;
@@ -60,10 +86,6 @@ Request Tasks::nextArtistBookmark()
         request.pid = rows.text(1);
         run.uid = rows.text(2);
         request.session = library_.accounts().session(run.uid);
-        if (!library_.accounts().active(request.session) || setting("artistBookmark.wait/" + run.uid).toLongLong() > now)
-        {
-            continue;
-        }
         run.entry = "自动收藏";
         run.options = decode(rows.text(5));
         run.options.insert("query", request.pid);
@@ -94,7 +116,9 @@ void Tasks::receiveArtistBookmark(const Request &request, const QJsonObject &dat
     {
         return;
     }
-    if (status == 401)
+    const auto viewer = data.value("userData");
+    if (status == 401 || viewer.isNull() || (viewer.isObject() && viewer.toObject().contains("id")
+        && viewer.toObject().value("id").toVariant().toString() != run.uid))
     {
         accounts.expire(request.session);
         return;
@@ -107,10 +131,10 @@ void Tasks::receiveArtistBookmark(const Request &request, const QJsonObject &dat
     const auto artist = run.options.value("artist").toString();
     QString message;
     QString visibility;
-    bool retry = !status || status == 408 || status >= 500;
+    const bool transient = !status || status == 408 || status >= 500;
     if (status != 200)
     {
-        message = status == 403 ? "账号无权收藏，已暂停该账号自动收藏 6 小时"
+        message = status == 403 ? "站点拒绝访问"
             : status == 412 ? "网页验证信息不可用，请重新登录" : QString("收藏请求失败（%1）").arg(status);
         if (status == 403)
         {
@@ -140,7 +164,6 @@ void Tasks::receiveArtistBookmark(const Request &request, const QJsonObject &dat
         else if (saved.isNull())
         {
             checkedBookmark_ = request;
-            checkedBookmark_.sent = now;
             checkedBookmark_.addBookmark = true;
             checkedBookmark_.url = QUrl("https://www.pixiv.net/ajax/illusts/bookmarks/add");
             return;
@@ -174,7 +197,7 @@ void Tasks::receiveArtistBookmark(const Request &request, const QJsonObject &dat
     }
     else
     {
-        retry = retry && run.attempts < 3;
+        const bool retry = transient && run.attempts < 3;
         Query(db_, R"(
             UPDATE artist_bookmark SET state=?,message=?,attempts=attempts+1,wake=?
             WHERE plan=? AND pid=? AND uid=? AND run=? AND state='waiting')",

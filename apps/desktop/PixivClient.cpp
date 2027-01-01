@@ -162,7 +162,7 @@ void PixivClient::send(const Request &request)
             return;
         }
         execute(id);
-    });
+    }, Qt::SingleShotConnection);
     connect(view, &LoginView::response, this, [this, id](const QJsonObject &data, int status, int delay)
     {
         finish(id, data, status, delay);
