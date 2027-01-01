@@ -53,7 +53,27 @@ int Tasks::subscribe(Plan plan, const QStringList &artists)
     return added;
 }
 
-qint64 Tasks::addPlan(Plan plan, qint64 now)
+bool Tasks::restoreSubscription(Plan plan)
+{
+    auto &source = plan.source;
+    if (!validPid(source.uid) || !validPid(plan.artist))
+    {
+        throw std::invalid_argument("订阅账号或画师编号无效。");
+    }
+    if (Query(db_, "SELECT 1 FROM task_plan WHERE uid=? AND artist=? AND cancelled=0",
+        source.uid, plan.artist).next())
+    {
+        return false;
+    }
+    Query(db_, "INSERT OR IGNORE INTO account VALUES(?,?,lower(hex(randomblob(16))),0,0)",
+        source.uid, source.uid).next();
+    source.entry = "画师";
+    source.options.insert("query", plan.artist);
+    addPlan(plan, QDateTime::currentSecsSinceEpoch(), true);
+    return true;
+}
+
+qint64 Tasks::addPlan(Plan plan, qint64 now, bool restoring)
 {
     auto &run = plan.source;
     if (!run.id)
@@ -87,7 +107,11 @@ qint64 Tasks::addPlan(Plan plan, qint64 now)
         QString::fromUtf8(schedule.zone), schedule.next(now), plan.monthly ? nextMonth(now, schedule) : 0,
         plan.artist, plan.folder, plan.note).next();
     const auto id = sqlite3_last_insert_rowid(db_.handle());
-    if (run.id)
+    if (restoring)
+    {
+        Query(db_, "UPDATE task_plan SET paused=1 WHERE id=?", id).next();
+    }
+    else if (run.id)
     {
         Query(db_, "INSERT INTO plan_run VALUES(?,?,'原任务')", run.id, id).next();
         if (run.phase == "done" || run.phase == "preview" || run.phase == "queue")

@@ -65,6 +65,7 @@ public:
     bool current(const Session &session, qint64 run, const QString &phase);
     qint64 automate(Plan plan, qint64 now = QDateTime::currentSecsSinceEpoch());
     int subscribe(Plan plan, const QStringList &artists);
+    bool restoreSubscription(Plan plan);
     void revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note);
     void manage(qint64 plan, const QString &action);
     void startup();
@@ -74,7 +75,7 @@ public:
 private:
     bool reviewDue(qint64 now);
     void recordReview(const Request &request, const QDateTime &published, const QString &reason, bool passed);
-    qint64 addPlan(Plan plan, qint64 now);
+    qint64 addPlan(Plan plan, qint64 now, bool restoring = false);
     void reconcile(const Run &run);
     bool outsideHistory(const Request &request, const QDateTime &published);
     qint64 insert(const QString &entry, const QString &uid, qint64 root, QJsonObject options);

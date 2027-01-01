@@ -1,3 +1,4 @@
+#include "archive/Backup.h"
 #include "download/Input.h"
 #include "library/Copies.h"
 #include "library/Availability.h"
@@ -154,6 +155,12 @@ private slots:
         QCOMPARE(library.gallery().cards.size(), 1);
         QCOMPARE(tasks.subscribe(plan, QStringList() << "9" << "10"), 1);
         QCOMPARE(tasks.list(true).first().options.value("history").toString(), "仅未来");
+        const auto path = dir.filePath("personal.json");
+        exportPersonal(library, path);
+        Library other(dir.filePath("other.db"));
+        importPersonal(other, path);
+        QVERIFY(Query(other.database(), "SELECT 1 FROM task_plan WHERE artist='9' AND paused").next());
+        QVERIFY(Tasks(other).list().isEmpty());
     }
 
     void popularity()

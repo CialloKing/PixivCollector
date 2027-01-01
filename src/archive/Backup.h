@@ -8,3 +8,5 @@ QString dailyBackup(Library &library, QDate date);
 QString saveSnapshot(Database &db, const QString &target);
 QString restoreSnapshot(const QString &snapshot, const QString &target);
 QString validateLibrary(Database &db);
+void exportPersonal(Library &library, const QString &target);
+QString importPersonal(Library &library, const QString &source);
