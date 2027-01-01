@@ -8,7 +8,7 @@ if(MSVC)
     add_compile_options(/utf-8 /permissive- /W4 /MP)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Concurrent)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Concurrent Network)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(unofficial-webview2 CONFIG REQUIRED)
 qt_standard_project_setup()
@@ -25,7 +25,7 @@ add_library(collector_core STATIC
     src/library/Search.cpp
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
-target_link_libraries(collector_core PUBLIC Qt6::Gui unofficial::sqlite3::sqlite3)
+target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network unofficial::sqlite3::sqlite3)
 
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp
@@ -53,16 +53,17 @@ target_compile_definitions(PixivCollector PRIVATE APP_VERSION="${PROJECT_VERSION
 target_link_libraries(PixivCollector PRIVATE collector_desktop)
 
 # vcpkg 根据导入表部署 DLL，Qt 运行时按名称加载的平台插件需单独复制。
-function(deploy_platform target plugin)
+function(deploy_plugin target plugin directory)
     if(WIN32)
         add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/platforms"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/${directory}"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::${plugin}>"
-                    "$<TARGET_FILE_DIR:${target}>/platforms"
+                    "$<TARGET_FILE_DIR:${target}>/${directory}"
             VERBATIM)
     endif()
 endfunction()
-deploy_platform(PixivCollector QWindowsIntegrationPlugin)
+deploy_plugin(PixivCollector QWindowsIntegrationPlugin platforms)
+deploy_plugin(PixivCollector QSchannelBackendPlugin tls)
 
 function(deploy_webview target)
     add_custom_command(TARGET ${target} POST_BUILD

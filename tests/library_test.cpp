@@ -378,6 +378,8 @@ private slots:
         Database db(dir.filePath("图库.db"), true);
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
+                  "DROP TABLE task_artist; DROP TABLE task_page; DROP TABLE discovery; DROP TABLE task_run;"
+                  "DROP TABLE original; DROP TABLE manifest; DROP TABLE download_setting;"
                   "DROP TABLE work_origin; DROP TABLE account_work; DROP TABLE account_artist;"
                   "DROP TABLE account; ALTER TABLE work DROP COLUMN artist_id;"
                   "DROP TABLE source_info; DROP TABLE local_work; DROP TABLE dictionary;"

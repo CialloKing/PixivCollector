@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 4;
+constexpr int schemaVersion = 5;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -87,6 +87,37 @@ constexpr auto accountSchema = R"(
         FOREIGN KEY(uid,work_id) REFERENCES account_work);
     CREATE INDEX origins_by_work ON work_origin(work_id,uid);
     ALTER TABLE work ADD COLUMN artist_id TEXT;
+)";
+
+constexpr auto downloadSchema = R"(
+    CREATE TABLE task_run(
+        id INTEGER PRIMARY KEY, uid TEXT NOT NULL REFERENCES account, entry TEXT NOT NULL,
+        root_id INTEGER REFERENCES library_root, snapshot TEXT NOT NULL, created INTEGER NOT NULL,
+        phase TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL,
+        rate INTEGER NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0,
+        message TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, wake INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE discovery(
+        run INTEGER NOT NULL REFERENCES task_run, pid TEXT NOT NULL, position INTEGER NOT NULL,
+        state TEXT NOT NULL DEFAULT 'pending', detail TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(run,pid));
+    CREATE INDEX pending_work ON discovery(run,state,position);
+    CREATE TABLE task_page(
+        id INTEGER PRIMARY KEY, run INTEGER NOT NULL, pid TEXT NOT NULL, page INTEGER NOT NULL,
+        data TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, selected INTEGER NOT NULL,
+        state TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
+        wake INTEGER NOT NULL DEFAULT 0, part TEXT NOT NULL UNIQUE, digest TEXT NOT NULL DEFAULT '',
+        UNIQUE(run,pid,page), FOREIGN KEY(run,pid) REFERENCES discovery);
+    CREATE INDEX pending_page ON task_page(run,state,wake);
+    CREATE TABLE original(
+        work_id INTEGER NOT NULL, page_no INTEGER NOT NULL, version TEXT NOT NULL,
+        file_id INTEGER NOT NULL REFERENCES file_location, content_id INTEGER NOT NULL REFERENCES blob_content,
+        PRIMARY KEY(work_id,page_no,version), FOREIGN KEY(work_id,page_no) REFERENCES page);
+    CREATE TABLE manifest(
+        work_id INTEGER PRIMARY KEY REFERENCES work, root_id INTEGER NOT NULL REFERENCES library_root,
+        path TEXT NOT NULL, hash TEXT NOT NULL DEFAULT '');
+    CREATE TABLE download_setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE task_artist(
+        run INTEGER NOT NULL REFERENCES task_run, uid TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(run,uid));
 )";
 
 qint64 scalar(Database &db, const char *sql)
@@ -198,6 +229,10 @@ void Database::initialize()
         else if (i == 4)
         {
             script(accountSchema);
+        }
+        else if (i == 5)
+        {
+            script(downloadSchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
