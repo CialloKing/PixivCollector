@@ -57,7 +57,7 @@ qint64 Tasks::addPlan(Plan plan, qint64 now)
 {
     auto &run = plan.source;
     const auto &schedule = plan.schedule;
-    if (run.plan || (!run.id && !validPid(plan.artist)))
+    if (run.plan || run.options.contains("reviewOrigin") || (!run.id && !validPid(plan.artist)))
     {
         throw std::invalid_argument("请从独立运行创建计划，或填写有效的画师编号。");
     }
@@ -157,7 +157,7 @@ bool Tasks::tick(qint64 now)
         launch(id, now, false);
         tx.commit();
     }
-    return !due.isEmpty();
+    return reviewDue(now) || !due.isEmpty();
 }
 
 void Tasks::launch(qint64 plan, qint64 now, bool full)

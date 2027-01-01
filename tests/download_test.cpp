@@ -99,6 +99,42 @@ private slots:
         QCOMPARE(tasks.list(true).first().options.value("history").toString(), "仅未来");
     }
 
+    void popularity()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("review.db"));
+        library.accounts().verify(library.accounts().begin(), "42", "甲");
+        QDir(dir.path()).mkdir("images");
+        auto options = decode(R"({"mode":"直接下载","input":{"11":[]},"filter":{"schemaVersion":1,"mode":"任一页",
+            "rule":{"field":"bookmarks","op":"至少","value":"1000"}}})");
+        Tasks tasks(library);
+        tasks.create("作品", "42", library.addRoot(dir.filePath("images")), options);
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        const auto evaluate = [&](int bookmarks)
+        {
+            auto work = decode(R"({"id":"11","userId":"9","pageCount":1})");
+            work.insert("bookmarkCount", bookmarks);
+            work.insert("createDate", QDateTime::fromSecsSinceEpoch(now, QTimeZone::UTC).toString(Qt::ISODate));
+            QJsonObject reply;
+            reply.insert("body", work);
+            tasks.receive(tasks.next(tasks.list(true).first()), reply);
+            tasks.receive(tasks.next(tasks.list(true).first()), decode(
+                R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/11_p0.png"}}]})"));
+            tasks.next(tasks.list(true).first());
+            library.database().script("UPDATE task_run SET phase='done' WHERE NOT EXISTS (SELECT 1 FROM task_page WHERE state='queued')");
+        };
+        evaluate(30);
+        QVERIFY(!tasks.tick(now + 86399));
+        QVERIFY(tasks.tick(now + 86400));
+        QVERIFY(!tasks.tick(now + 86400));
+        evaluate(900);
+        QVERIFY(tasks.tick(now + 3 * 86400));
+        evaluate(1000);
+        QVERIFY(!tasks.tick(now + 30 * 86400));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' GROUP BY pid HAVING count(*)=1").next());
+        QVERIFY(Query(library.database(), "SELECT 1 FROM reevaluation WHERE state='matched'").next());
+    }
+
     void transfer()
     {
         QTemporaryDir dir;

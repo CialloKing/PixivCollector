@@ -68,8 +68,11 @@ public:
     void manage(qint64 plan, const QString &action);
     void startup();
     bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
+    void exclude(qint64 origin, const QString &pid);
 
 private:
+    bool reviewDue(qint64 now);
+    void recordReview(const Request &request, const QDateTime &published, const QString &reason, bool passed);
     qint64 addPlan(Plan plan, qint64 now);
     void reconcile(const Run &run);
     bool outsideHistory(const Request &request, const QDateTime &published);
@@ -83,3 +86,5 @@ private:
 
 QString encode(const QJsonObject &obj);
 QJsonObject decode(const QString &text);
+inline constexpr auto defaultReview = "1,3,7,30";
+QList<int> reviewDays(const QString &text);

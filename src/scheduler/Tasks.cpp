@@ -106,7 +106,7 @@ qint64 Tasks::create(const QString &entry, const QString &uid, qint64 root, QJso
 qint64 Tasks::insert(const QString &entry, const QString &uid, qint64 root, QJsonObject options)
 {
     const auto mode = options.value("mode").toString("预览");
-    const bool manual = entry == "作品" || entry == "清单";
+    const bool manual = entry == "作品" || entry == "清单" || options.contains("reviewOrigin");
     const auto input = options.value("input").toObject();
     if (!validPid(uid) || (manual && input.isEmpty()) || (entry == "搜索" && options.value("query").toString().isEmpty()))
     {
@@ -117,6 +117,7 @@ qint64 Tasks::insert(const QString &entry, const QString &uid, qint64 root, QJso
         throw std::invalid_argument("请先在归档管理中添加目标目录。");
     }
     Rules::validate(options.value("filter").toObject());
+    reviewDays(options.value("reviewDays").toString(defaultReview));
     options.insert("today", QDate::currentDate().toString(Qt::ISODate));
     options.insert("mode", mode);
     const auto priority = options.value("priority").toInt(2);
@@ -319,6 +320,11 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
     }
     const auto decisions = Rules::evaluate(options.value("filter").toObject(), work, enriched);
     const auto previous = options.value("previous").toInteger();
+    const bool ignored = run.plan && Query(db_, R"(
+        SELECT 1 FROM reevaluation r JOIN plan_run h ON h.run=r.origin
+        WHERE h.plan=? AND r.pid=? AND r.state='ignored')", run.plan, pid).next();
+    bool passed = false;
+    QString reviewReason;
     for (int i = 0; i < pages.size(); ++i)
     {
         const auto page = enriched.at(i).toObject();
@@ -327,11 +333,16 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
         const bool excluded = previous && Query(db_, R"(
             SELECT 1 FROM task_page WHERE run=? AND pid=? AND page=? AND selected=0 AND reason LIKE '手动排除%')",
             previous, pid, i).next();
-        if (skipped || excluded)
+        if (skipped || excluded || ignored)
         {
             decision.match = 0;
-            decision.reason = excluded ? "手动排除 · 沿用上次选择" : "清单未选中此页";
+            decision.reason = ignored ? "本计划永久排除" : excluded ? "手动排除 · 沿用上次选择" : "清单未选中此页";
         }
+        else if (decision.match == 0 && decision.mayPass && reviewReason.isEmpty())
+        {
+            reviewReason = decision.reason;
+        }
+        passed |= decision.match == 1;
         if (work.value("aiTag").toBool())
         {
             decision.reason += " · 含 AI 标签，站点标记 " + work.value("ai").toString();
@@ -347,6 +358,10 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
             INSERT INTO task_page(run,pid,page,data,target,reason,selected,state,part)
             VALUES(?,?,?,?,?,?,?,?,?))", run.id, pid, i, encode(page), target, decision.reason,
             decision.match == 1, state, QUuid::createUuid().toString(QUuid::Id128)).next();
+    }
+    if (!archive && !ignored)
+    {
+        recordReview(request, published, reviewReason, passed);
     }
     Query(db_, "UPDATE discovery SET state='ready' WHERE run=? AND pid=?", run.id, pid).next();
 }
@@ -439,16 +454,26 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
             Query(db_, "UPDATE discovery SET state='failed',message=? WHERE run=? AND pid=?",
                 QString::fromUtf8(e.what()), run.id, request.pid).next();
             Query(db_, "UPDATE task_run SET attempts=0,wake=0 WHERE id=?", run.id).next();
+            Query(db_, "UPDATE reevaluation SET state='stopped',active=NULL,reason=? WHERE active=?",
+                QString::fromUtf8(e.what()), run.id).next();
         }
     }
 }
 
 void Tasks::choose(qint64 run, qint64 page, bool selected)
 {
+    Transaction tx(db_);
     Query(db_, R"(
         UPDATE task_page SET selected=?,reason=?
         WHERE run=? AND id=? AND state='preview' AND EXISTS(SELECT 1 FROM task_run WHERE id=? AND phase='preview'))",
         selected, QString(selected ? "手动选中" : "手动排除"), run, page, run).next();
+    if (sqlite3_changes(db_.handle()))
+    {
+        Query(db_, R"(
+            UPDATE reevaluation SET state='stopped',active=NULL WHERE state='waiting'
+            AND (origin=? OR active=?) AND pid=(SELECT pid FROM task_page WHERE id=?))", run, run, page).next();
+    }
+    tx.commit();
 }
 
 void Tasks::control(qint64 run, const QString &action)
@@ -467,6 +492,12 @@ void Tasks::control(qint64 run, const QString &action)
     else if (action == "取消")
     {
         Query(db_, "UPDATE task_run SET phase='cancelled',paused=0 WHERE id=? AND phase!='done'", run).next();
+        Query(db_, R"(
+            UPDATE task_run SET phase='cancelled',paused=0 WHERE phase<>'done' AND id IN
+                (SELECT active FROM reevaluation WHERE origin=? AND state='waiting'))", run).next();
+        Query(db_, R"(
+            UPDATE reevaluation SET state='stopped',active=NULL WHERE state='waiting' AND (origin=? OR active=?))",
+            run, run).next();
     }
     else if (action == "重试失败")
     {
