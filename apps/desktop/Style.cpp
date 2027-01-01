@@ -9,7 +9,8 @@ void Style::apply(QWidget *window, const Appearance &appearance)
 {
     const bool dark = appearance.theme == "dark" || (appearance.theme == "system"
         && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
-    applyTheme(dark, appearance.density, appearance.scale, ":/themes/desktop.qss");
+    applyTheme(dark, appearance.density, appearance.scale, ":/themes/desktop.qss",
+        QColor(appearance.accent), appearance.animations);
     const auto px = [&](int size)
     {
         return qRound(size * appearance.scale / 100.0);

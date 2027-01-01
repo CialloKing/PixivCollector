@@ -353,6 +353,8 @@ private slots:
         QTimer::singleShot(0, &first, [&]()
         {
             auto *dialog = QApplication::activeModalWidget();
+            dialog->findChild<Style::AccentButton *>("accent")->setColor(QColor("#8543df"));
+            dialog->findChild<QCheckBox *>("animations")->click();
             dialog->findChild<QComboBox *>("theme")->setCurrentIndex(2);
             dialog->findChild<QComboBox *>("density")->setCurrentIndex(0);
             dialog->findChild<QComboBox *>("scale")->setCurrentText("110%");
@@ -376,6 +378,8 @@ private slots:
 
         QVERIFY(settings.load().isEmpty());
         QCOMPARE(settings.appearance().theme, "dark");
+        QCOMPARE(settings.appearance().accent, "#8543df");
+        QVERIFY(!settings.appearance().animations);
         QCOMPARE(settings.appearance().scale, 110);
         QCOMPARE(settings.appearance().density, "compact");
         MainWindow second(settings, library);
@@ -384,6 +388,15 @@ private slots:
         panes = second.findChild<QSplitter *>();
         QCOMPARE(panes->sizes()[0], width);
         QVERIFY(panes->widget(2)->isHidden());
+        const auto accent = qApp->palette().highlight().color();
+        QTimer::singleShot(0, &second, []()
+        {
+            auto *dialog = QApplication::activeModalWidget();
+            dialog->findChild<QPushButton *>("resetAppearance")->click();
+            QTest::keyClick(dialog, Qt::Key_Escape);
+        });
+        second.findChild<QPushButton *>("settings")->click();
+        QCOMPARE(qApp->palette().highlight().color(), accent);
         second.resize(1140, 740);
         second.findChild<QPushButton *>("toggleDetails")->click();
         QVERIFY(panes->widget(2)->isVisible());

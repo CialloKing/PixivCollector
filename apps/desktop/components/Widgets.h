@@ -23,6 +23,26 @@ enum class Button
 };
 Q_ENUM_NS(Button)
 
+class AccentButton final : public QPushButton
+{
+    Q_OBJECT
+
+public:
+    AccentButton();
+    QColor color() const;
+    void setColor(const QColor &color);
+
+signals:
+    void colorChanged();
+
+protected:
+    void changeEvent(QEvent *event) override;
+
+private:
+    void updateSwatch();
+    QColor color_;
+};
+
 void setRole(QLabel &label, Text role);
 void setRole(QPushButton &button, Button role);
 QLabel *label(const QString &text, Text role = Text::Body);

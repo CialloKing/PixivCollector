@@ -1,5 +1,6 @@
 #include "Theme.h"
 #include "ControlStyle.h"
+#include "Motion.h"
 #include "Widgets.h"
 
 #include <QAction>
@@ -189,7 +190,8 @@ void setupSearch(QLineEdit &field, const QString &prompt)
     });
 }
 
-void applyTheme(bool dark, const QString &density, int scale, const QString &pageSheet)
+void applyTheme(bool dark, const QString &density, int scale, const QString &pageSheet,
+    const QColor &accentColor, bool animations)
 {
     const int row = density == "compact" ? 30 : density == "relaxed" ? 42 : 36;
     const auto px = [&](int size)
@@ -197,7 +199,8 @@ void applyTheme(bool dark, const QString &density, int scale, const QString &pag
         return qRound(size * scale / 100.0);
     };
     configureControls(scale, row);
-    const auto palette = themePalette(dark, QColor(dark ? "#69b5ff" : "#368ceb"));
+    Motion::configure(animations);
+    const auto palette = themePalette(dark, accentColor.isValid() ? accentColor : QColor(dark ? "#69b5ff" : "#368ceb"));
     QApplication::setPalette(palette);
 
     QFont font;

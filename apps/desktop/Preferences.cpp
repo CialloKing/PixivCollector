@@ -6,20 +6,29 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDialog>
 #include <QFileDialog>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSignalBlocker>
+#include <QScrollArea>
+#include <QScopedValueRollback>
 
 void MainWindow::openSettings()
 {
     QDialog dialog(this);
     dialog.setWindowTitle("设置");
-    auto *column = new QVBoxLayout(&dialog);
-    dialog.resize(570, 420);
-    column->setContentsMargins(24, 20, 24, 20);
+    dialog.resize(620, 526);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    auto *body = new QWidget;
+    scroll->setWidget(body);
+    layout->addWidget(scroll);
+    auto *column = new QVBoxLayout(body);
+    column->setContentsMargins(24, 20, 24, 8);
     column->setSpacing(14);
     auto *form = new Style::SettingsGroup("外观");
     auto *theme = new QComboBox;
@@ -38,15 +47,22 @@ void MainWindow::openSettings()
     {
         scale->addItem(QString::number(i) + "%", i);
     }
+    auto *accent = new Style::AccentButton;
+    accent->setObjectName("accent");
+    accent->setMinimumWidth(184);
+    auto *animations = new QCheckBox;
+    animations->setObjectName("animations");
     form->add("主题", theme);
+    form->add("强调色", accent, "按钮和选中项会自动调整对比度。");
     form->add("界面密度", density);
     form->add("界面缩放", scale);
+    form->add("界面动效", animations, "按钮反馈、开关滑动和标签切换。");
     column->addWidget(form);
 
     auto *actions = new Style::ToolRow;
     auto *load = new QPushButton("导入外观");
     auto *save = new QPushButton("导出外观");
-    auto *reset = new QPushButton("恢复默认外观");
+    auto *reset = Style::button("恢复默认外观", QString(), Style::Button::Link);
     auto *keys = new QPushButton("快捷键");
     auto *accounts = new QPushButton("账号");
     connect(accounts, &QPushButton::clicked, accounts_, &AccountDialog::manage);
@@ -63,7 +79,7 @@ void MainWindow::openSettings()
     actions->trailing->addWidget(keys);
     actions->trailing->addWidget(accounts);
     column->addWidget(actions);
-    column->addWidget(Style::label("当前为预览。保存时仅更新外观和窗口布局。", Style::Text::Note));
+
     auto *about = Style::label("PixivCollector " + QApplication::applicationVersion()
         + "  ·  独立第三方应用，由项目维护者开发和分发，与 pixiv 官方无隶属关系。", Style::Text::Note);
     about->setWordWrap(true);
@@ -75,16 +91,23 @@ void MainWindow::openSettings()
     auto *accept = Style::button("保存", "", Style::Button::Primary);
     accept->setObjectName("saveAppearance");
     accept->setDefault(true);
-    buttons->addStretch();
+    buttons->setContentsMargins(24, 6, 24, 18);
+    auto *hint = Style::label("取消将还原本次预览。", Style::Text::Note);
+    hint->setWordWrap(true);
+    buttons->addWidget(hint, 1);
     buttons->addWidget(cancel);
     buttons->addWidget(accept);
-    column->addLayout(buttons);
+    layout->addLayout(buttons);
 
     const auto previous = appearance_;
     bool imported = false;
+    bool selecting = false;
     const auto select = [&](const Appearance &value)
     {
-        const QSignalBlocker a(theme), b(density), c(scale);
+        // 只暂停页面预览，开关自身仍需响应 toggled 以同步滑块位置。
+        QScopedValueRollback guard(selecting, true);
+        accent->setColor(QColor(value.accent));
+        animations->setChecked(value.animations);
         theme->setCurrentIndex(theme->findData(value.theme));
         density->setCurrentIndex(density->findData(value.density));
         scale->setCurrentIndex(scale->findData(value.scale));
@@ -92,12 +115,23 @@ void MainWindow::openSettings()
     select(previous);
     const auto preview = [&]()
     {
+        if (selecting)
+        {
+            return;
+        }
         Appearance value;
+        value.animations = animations->isChecked();
+        if (accent->color().isValid())
+        {
+            value.accent = accent->color().name();
+        }
         value.theme = theme->currentData().toString();
         value.density = density->currentData().toString();
         value.scale = scale->currentData().toInt();
         applyAppearance(value);
     };
+    connect(accent, &Style::AccentButton::colorChanged, &dialog, preview);
+    connect(animations, &QCheckBox::toggled, &dialog, preview);
     connect(theme, &QComboBox::currentIndexChanged, &dialog, preview);
     connect(density, &QComboBox::currentIndexChanged, &dialog, preview);
     connect(scale, &QComboBox::currentIndexChanged, &dialog, preview);

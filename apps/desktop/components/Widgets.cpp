@@ -1,7 +1,11 @@
 #include "Widgets.h"
 #include "Theme.h"
 
+#include <QApplication>
+#include <QColorDialog>
+#include <QEvent>
 #include <QLayout>
+#include <QPainter>
 #include <QMessageBox>
 #include <QMetaEnum>
 #include <QStyle>
@@ -26,6 +30,62 @@ void assignRole(QWidget &widget, Role role)
 
 namespace Style
 {
+AccentButton::AccentButton()
+{
+    setAccessibleName("强调色");
+    setAutoDefault(false);
+    updateSwatch();
+    connect(this, &QPushButton::clicked, this, [this]()
+    {
+        const auto initial = color_.isValid() ? color_ : qApp->palette().highlight().color();
+        const auto choice = QColorDialog::getColor(initial, this, "选择强调色");
+        if (choice.isValid())
+        {
+            setColor(choice);
+        }
+    });
+}
+
+QColor AccentButton::color() const
+{
+    return color_;
+}
+
+void AccentButton::setColor(const QColor &color)
+{
+    if (color_ != color)
+    {
+        color_ = color;
+        updateSwatch();
+        emit colorChanged();
+    }
+}
+
+void AccentButton::changeEvent(QEvent *event)
+{
+    QPushButton::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && !color_.isValid())
+    {
+        updateSwatch();
+    }
+}
+
+void AccentButton::updateSwatch()
+{
+    // 默认色随主题改变，自定义色保留选择时的原始 RGB 值。
+    QPixmap swatch(48, 48);
+    swatch.setDevicePixelRatio(3);
+    swatch.fill(Qt::transparent);
+    QPainter painter(&swatch);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(color_.isValid() ? color_ : qApp->palette().highlight().color());
+    painter.setPen(qApp->palette().mid().color());
+    painter.drawEllipse(QRectF(1, 1, 14, 14));
+    painter.end();
+    setIcon(QIcon(swatch));
+    setText(color_.isValid() ? color_.name().toUpper() : "默认配色");
+}
+
 void setRole(QLabel &label, Text role)
 {
     assignRole(label, role);
