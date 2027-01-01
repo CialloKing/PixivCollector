@@ -1,4 +1,5 @@
 #include "DownloadForms.h"
+#include "Timing.h"
 #include "download/Input.h"
 #include "library/Recognition.h"
 #include "Style.h"
@@ -106,97 +107,6 @@ public:
 private:
     QCheckBox enabled;
     QComboBox account, visibility;
-};
-
-class Timing
-{
-public:
-    Timing(QFormLayout *form, const Schedule &schedule, bool monthly)
-    {
-        trigger.setObjectName("trigger");
-        trigger.addItems(QStringList() << "手动" << "启动" << "间隔" << "每日" << "每周" << "每月" << "Cron");
-        trigger.setCurrentText(schedule.trigger);
-        zone.setEditable(true);
-        zone.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        for (const auto &name : QTimeZone::availableTimeZoneIds())
-        {
-            zone.addItem(QString::fromUtf8(name));
-        }
-        zone.setCurrentText(QString::fromUtf8(schedule.zone));
-        auto *row = new QHBoxLayout;
-        row->addWidget(&trigger);
-        row->addWidget(&interval);
-        row->addWidget(&weekday);
-        row->addWidget(&day);
-        row->addWidget(&time);
-        row->addWidget(&cron, 1);
-        row->addStretch();
-        form->addRow("触发", row);
-        interval.setRange(1, 525600);
-        interval.setSuffix(" 分钟");
-        interval.setValue(schedule.trigger == "间隔" ? schedule.expression.toInt() : 60);
-        weekday.addItems(QStringList() << "周一" << "周二" << "周三" << "周四" << "周五" << "周六" << "周日");
-        day.setRange(1, 31);
-        day.setSuffix(" 日");
-        day.setToolTip("本月没有该日期时跳过");
-        time.setDisplayFormat("HH:mm");
-        time.setTime(QTime(9, 0));
-        cron.setPlaceholderText("分 时 日 月 星期");
-        cron.setMinimumWidth(180);
-        cron.setText(schedule.trigger == "Cron" ? schedule.expression : "0 9 * * 1-5");
-        const auto fields = schedule.expression.split(' ');
-        if (fields.size() == 5 && schedule.trigger != "Cron")
-        {
-            time.setTime(QTime(fields[1].toInt(), fields[0].toInt()));
-            day.setValue(fields[2].toInt());
-            weekday.setCurrentIndex(qMax(0, fields[4].toInt() - 1));
-        }
-        form->addRow("计划时区", &zone);
-        full.setText("每月额外完整核对一次");
-        full.setChecked(monthly);
-        form->addRow(&full);
-        const auto update = [this]()
-        {
-            const auto mode = trigger.currentText();
-            interval.setVisible(mode == "间隔");
-            weekday.setVisible(mode == "每周");
-            day.setVisible(mode == "每月");
-            time.setVisible(mode.startsWith("每"));
-            cron.setVisible(mode == "Cron");
-        };
-        QObject::connect(&trigger, &QComboBox::currentIndexChanged, &trigger, update);
-        update();
-    }
-
-    void apply(Plan &plan) const
-    {
-        auto &s = plan.schedule;
-        s.trigger = trigger.currentText();
-        s.zone = zone.currentText().trimmed().toUtf8();
-        s.expression.clear();
-        if (s.trigger.startsWith("每"))
-        {
-            s.expression = QString("%1 %2 %3 * %4").arg(time.time().minute()).arg(time.time().hour())
-                .arg(s.trigger == "每月" ? QString::number(day.value()) : "*",
-                    s.trigger == "每周" ? QString::number(weekday.currentIndex() + 1) : "*");
-        }
-        else if (s.trigger == "间隔")
-        {
-            s.expression = QString::number(interval.value());
-        }
-        else if (s.trigger == "Cron")
-        {
-            s.expression = cron.text().simplified();
-        }
-        plan.monthly = full.isChecked();
-    }
-
-private:
-    QComboBox trigger, zone, weekday;
-    QTimeEdit time;
-    QSpinBox interval, day;
-    QLineEdit cron;
-    QCheckBox full;
 };
 
 QHBoxLayout *footer(QDialog &dialog, QVBoxLayout *column)

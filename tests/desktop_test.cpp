@@ -237,6 +237,12 @@ private slots:
             QVERIFY(!enabled->isChecked() && !account->isEnabled());
             QCOMPARE(account->currentIndex(), -1);
             QCOMPARE(visibility->currentText(), "非公开");
+            auto *mode = form->findChild<QComboBox *>("randomMode");
+            QCOMPARE(mode->currentText(), "固定时间");
+            mode->setCurrentText("自定义范围");
+            form->findChild<QSpinBox *>("randomEarly")->setValue(3);
+            form->findChild<QSpinBox *>("randomLate")->setValue(7);
+            form->findChild<QComboBox *>("randomUnit")->setCurrentText("分钟");
             enabled->click();
             account->setCurrentIndex(account->findData("43"));
             visibility->setCurrentText("公开");
@@ -246,12 +252,19 @@ private slots:
         Plan plan;
         plan.source = tasks.list().first();
         plan.artist = "9";
+        Query saved(library.database(), "SELECT snapshot FROM task_plan");
+        QVERIFY(saved.next());
+        plan.schedule.window = TimeWindow::read(decode(saved.text()).value("timeWindow"));
+        QCOMPARE(plan.schedule.window.early, 180);
+        QCOMPARE(plan.schedule.window.late, 420);
         QCOMPARE(plan.source.uid, "42");
         QTimer::singleShot(0, []()
         {
             auto *form = QApplication::activeModalWidget();
             auto *enabled = form->findChild<QCheckBox *>("autoBookmark");
             QVERIFY(enabled->isChecked());
+            QCOMPARE(form->findChild<QComboBox *>("randomUnit")->currentText(), "分钟");
+            QCOMPARE(form->findChild<QSpinBox *>("randomLate")->value(), 7);
             QCOMPARE(form->findChild<QComboBox *>("bookmarkAccount")->currentData().toString(), "43");
             QCOMPARE(form->findChild<QComboBox *>("bookmarkVisibility")->currentText(), "公开");
             enabled->click();

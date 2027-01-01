@@ -104,6 +104,7 @@ add_library(collector_desktop STATIC
     apps/desktop/MainWindow.cpp
     apps/desktop/NewTask.cpp
     apps/desktop/PlanForms.cpp
+    apps/desktop/Timing.cpp
     apps/desktop/Organize.cpp
     apps/desktop/PageCanvas.cpp
     apps/desktop/Preferences.cpp

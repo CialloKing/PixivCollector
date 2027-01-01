@@ -20,7 +20,7 @@ namespace
 {
 QString date(qint64 at, const QTimeZone &zone = QTimeZone::systemTimeZone())
 {
-    return at ? QDateTime::fromSecsSinceEpoch(at, zone).toString("yyyy-MM-dd HH:mm") : "—";
+    return at ? QDateTime::fromSecsSinceEpoch(at, zone).toString("yyyy-MM-dd HH:mm:ss") : "—";
 }
 
 QString period(const Schedule &schedule)
@@ -39,7 +39,8 @@ QString period(const Schedule &schedule)
     {
         return mode;
     }
-    const auto time = QTime(fields[1].toInt(), fields[0].toInt()).toString("HH:mm");
+    const auto time = schedule.window.whole ? QString("当天随机")
+        : QTime(fields[1].toInt(), fields[0].toInt()).toString("HH:mm");
     if (mode == "每周")
     {
         return "每" + QLocale(QLocale::Chinese).dayName(fields[4].toInt(), QLocale::ShortFormat) + " " + time;
@@ -269,7 +270,7 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     tree.setColumnWidth(1, 106);
     tree.setColumnWidth(2, 110);
     tree.setColumnWidth(3, 150);
-    tree.setColumnWidth(4, 160);
+    tree.setColumnWidth(4, 185);
     column->addWidget(&tree, 1);
     auto *detail = Style::label("", Style::Text::Note);
     detail->setTextFormat(Qt::PlainText);
@@ -321,6 +322,7 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                 plan.schedule.trigger = rows.text(4);
                 plan.schedule.expression = rows.text(5);
                 plan.schedule.zone = rows.text(6).toUtf8();
+                plan.schedule.window = TimeWindow::read(plan.source.options.value("timeWindow"));
                 plan.monthly = rows.number(8) != 0;
                 plan.artist = rows.text(10);
                 plan.folder = rows.text(16);
@@ -335,7 +337,8 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                         : "画师 " + plan.artist);
                 const auto live = library.accounts().active(library.accounts().session(plan.source.uid));
                 auto *item = new QTreeWidgetItem(&tree, QStringList() << title << plan.source.uid
-                    << (rows.number(9) ? "已暂停" : plan.schedule.trigger) << rows.text(6)
+                    << (rows.number(9) ? "已暂停" : plan.schedule.trigger
+                        + (plan.schedule.window == TimeWindow() ? "" : " · 随机")) << rows.text(6)
                     << (rows.number(9) ? "—" : date(next, zone)) << outcome(rows, live));
                 item->setData(0, Qt::UserRole, rows.number());
                 auto history = options.value("history").toString();
@@ -347,6 +350,15 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                     << (preset.isEmpty() ? "无筛选" : "规则 v1 · " + preset.value("mode").toString())
                     << period(plan.schedule)
                     << "下次触发 " + date(due, zone) << "完整核对 " + date(full, zone) << plan.note << rows.text(14);
+                const auto &window = plan.schedule.window;
+                if (window.early || window.late)
+                {
+                    notes << QString("最多提前 %1、延后 %2").arg(duration(window.early * 1000LL), duration(window.late * 1000LL));
+                }
+                else if (window.whole && !plan.schedule.trigger.startsWith("每"))
+                {
+                    notes << (plan.schedule.trigger == "手动" ? "核对当天随机" : "周期内随机");
+                }
                 if (rows.number(18))
                 {
                     notes << QString("清单未见 %1 项，待核查").arg(rows.number(18));
