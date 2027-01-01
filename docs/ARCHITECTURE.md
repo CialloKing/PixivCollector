@@ -154,7 +154,7 @@ PixivCollector/
 
 ## 构建与维护
 
-采用 C++20、CMake、CMakePresets 和带版本基线的 [vcpkg 清单](../vcpkg.json)。v0.1.0 使用 Qt 6 Widgets 和 SVG，具体版本见[首次独立构建记录](VALIDATION-v0.1.0.md)。按后续工单引入 Qt Network、启用 FTS5 的 SQLite、libvips、libarchive、FFmpeg、WebView2 SDK 和 Windows CNG/DPAPI。网页登录计划使用系统 WebView2 Evergreen。各依赖通过正式安装包或固定的来源解析，禁止引用另一仓库的构建目录。
+采用 C++20、CMake、CMakePresets 和带版本基线的 [vcpkg 清单](../vcpkg.json)。桌面使用 Qt 6 Widgets 和 SVG，图库使用启用 FTS5 的 SQLite。[v0.4.0](VALIDATION-v0.4.0.md) 使用 WebView2 SDK、系统 Evergreen 运行时和当前用户范围的 DPAPI。按后续工单接入 Qt Network、libvips、libarchive 和 FFmpeg。各依赖通过正式安装包或固定的来源解析，禁止引用另一仓库的构建目录。
 
 - C/C++ 的左花括号另起一行，`if` 显式使用花括号。必要注释解释约束和原因。
 - 复用同一套配置、筛选、命名和错误分类逻辑。关注模块输入输出，按职责拆分，避免引入无实际使用者的抽象。

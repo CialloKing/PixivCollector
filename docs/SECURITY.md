@@ -21,6 +21,8 @@ PixivCollector 供个人在同一 Windows 用户下管理多个账号。图库�
 
 ## 登录与退出
 
+[v0.4.0 实现和实测范围](VALIDATION-v0.4.0.md)覆盖下列能力的本地部分。当前版本将 WebView2 用户数据目录按随机标识分开。DPAPI 保护的是当前用户允许下次复查的 UID 和配置目录绑定。重启后仍要从网页核实身份，程序不导出 Cookie。退出时移除本机恢复绑定，单独报告浏览数据清理和远端撤销状态。尚未接入远端撤销接口。
+
 1. 用户选择添加账号，创建与站点和本地随机账号标识绑定的 WebView2 配置，在官方网页上由用户完成登录和验证。显示当前站点域名。禁止向非预期网页暴露本地文件或高权限宿主接口。
 2. 明确指定 WebView2 的用户数据目录和每个账号的配置，避免浏览器数据随程序目录复制。重新打开账号时复用该配置。未识别身份前不启动该账号任务。[用户数据目录](https://learn.microsoft.com/zh-cn/microsoft-edge/webview2/concepts/user-data-folder) · [多配置文件](https://learn.microsoft.com/zh-cn/microsoft-edge/webview2/concepts/multi-profile-support)
 3. 通过允许的身份信息确认账号后绑定稳定站点用户 ID。若实际身份发生变化，提示选择正确账号，不将旧账号任务、私有收藏或会话关联到新身份。登录成功只代表网页会话可用，下载模块的访问能力单独验证。
