@@ -62,6 +62,16 @@ struct TagEntry
     QStringList aliases;
 };
 
+struct Origin
+{
+    QString uid;
+    QString name;
+    QString entry;
+    qint64 lastSeen = 0;
+    std::optional<bool> bookmarked;
+    std::optional<bool> following;
+};
+
 struct Card
 {
     qint64 id = 0;
@@ -82,6 +92,7 @@ struct Card
     QStringList translations;
     QStringList aliases;
     QStringList pastTags;
+    QList<Origin> origins;
 
     int total() const;
     bool incomplete() const;

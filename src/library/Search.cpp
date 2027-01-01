@@ -1,4 +1,5 @@
 #include "Search.h"
+#include "Recognition.h"
 
 #include <QDate>
 #include <QRegularExpression>
@@ -39,7 +40,8 @@ const QMap<QString, QString> &Search::fields()
         {"artist","画师"}, {"tag","精确标签"}, {"rating","评分"}, {"pages","总页数"},
         {"width","封面宽度"}, {"height","封面高度"}, {"bookmarks","站点收藏数"},
         {"date","投稿日期"}, {"type","作品类型"}, {"ai","AI"}, {"status","收录状态"},
-        {"category","分类"}, {"color","颜色"}, {"note","备注"}, {"favorite","本地收藏"}
+        {"category","分类"}, {"color","颜色"}, {"note","备注"}, {"favorite","本地收藏"},
+        {"account","来源账号 UID"}
     };
     return names;
 }
@@ -218,6 +220,20 @@ Search::Predicate Search::term(const Rule &rule)
                 : card.source.value("bookmarks").toInteger(-1);
             return actual >= 0 && (op == ">=" ? actual >= n : op == "<=" ? actual <= n :
                 op == ">" ? actual > n : op == "<" ? actual < n : actual == n);
+        };
+    }
+    if (field == "account")
+    {
+        if (!validPid(value))
+        {
+            invalid(rule.offset, "请输入来源账号的数字 UID");
+        }
+        return [value](const Card &card)
+        {
+            return std::any_of(card.origins.cbegin(), card.origins.cend(), [&](const Origin &origin)
+            {
+                return origin.uid == value;
+            });
         };
     }
     if (field == "date")

@@ -2,6 +2,7 @@
 #include "Style.h"
 
 #include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QIntValidator>
 #include <QLabel>
@@ -151,6 +152,14 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     field("颜色", card.marks.color);
     field("简介", card.source.value("description").toString());
     field("来源", card.link());
+    for (const auto &origin : card.origins)
+    {
+        const auto time = QDateTime::fromMSecsSinceEpoch(origin.lastSeen).toString("yyyy-MM-dd HH:mm");
+        info << "" << "Pixiv · " + origin.name + " (UID " + origin.uid + ")";
+        field("最近取得", origin.entry + " · " + time);
+        field("站点收藏", !origin.bookmarked ? "未知" : *origin.bookmarked ? "已收藏" : "未收藏");
+        field("关注画师", !origin.following ? "未知" : *origin.following ? "已关注" : "未关注");
+    }
     info_ = info.join('\n');
     summary_->setText(summary.join('\n'));
     for (const auto &file : files)

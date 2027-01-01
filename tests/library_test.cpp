@@ -29,6 +29,25 @@ private slots:
             auto a = accounts.session("11");
             auto b = accounts.session("22");
             QVERIFY(accounts.active(a) && accounts.active(b));
+            QImage image(30, 30, QImage::Format_RGB32);
+            image.fill(Qt::red);
+            QVERIFY(QDir(dir.path()).mkdir("作品") && image.save(dir.filePath("作品/123_p0.png")));
+            ScanControl scan;
+            scanRoot(path, library.addRoot(dir.filePath("作品")), false, scan);
+            const auto work = library.gallery().cards.first().id;
+            Observation source;
+            source.entry = "搜索";
+            source.artist = "777";
+            source.bookmarked = true;
+            source.following = false;
+            accounts.observe(a, work, source);
+            source.bookmarked = false;
+            source.following = true;
+            accounts.observe(b, work, source);
+            accounts.observe(b, work, source);
+            Marks marks;
+            marks.rating = 5;
+            library.setMarks(work, marks);
             accounts.expire(a);
             QVERIFY(!accounts.active(a) && accounts.active(b));
             QVERIFY_THROWS_EXCEPTION(std::runtime_error, accounts.verify(accounts.begin("11"), "22", "乙"));
@@ -45,6 +64,14 @@ private slots:
         QCOMPARE(accounts.list().size(), 2);
         QVERIFY(accounts.list().last().selected);
         QVERIFY(!accounts.active(accounts.session("22")));
+        const auto gallery = reopened.gallery();
+        QCOMPARE(gallery.files, 1);
+        QCOMPARE(gallery.cards.size(), 1);
+        const auto &card = gallery.cards.first();
+        QCOMPARE(card.origins.size(), 2);
+        QVERIFY(Search("account:11 account:22 rating:5").matches(card) && !Search("account:1").matches(card));
+        QVERIFY(card.origins.first().bookmarked == true && card.origins.first().following == false);
+        QVERIFY(card.origins.last().bookmarked == false && card.origins.last().following == true);
     }
 
     void fileChanges()

@@ -346,6 +346,31 @@ Gallery Library::gallery(bool pendingOnly)
     }
     const auto words = dictionary();
     const auto groups = aliasGroups(words);
+    // 先聚合来源，避免同一作品被多个账号取得时放大文件数或产生重复卡片。
+    QHash<qint64, QList<Origin>> origins;
+    Query sources(*db_, R"(
+        SELECT o.work_id,o.uid,a.name,o.kind,o.last_seen,coalesce(aw.bookmarked,-1),coalesce(aa.following,-1)
+        FROM work_origin o JOIN account a USING(uid) JOIN account_work aw USING(uid,work_id)
+        JOIN work w ON w.id=o.work_id
+        LEFT JOIN account_artist aa ON aa.uid=o.uid AND aa.artist=w.artist_id
+        ORDER BY o.work_id,o.uid,o.kind)");
+    while (sources.next())
+    {
+        Origin origin;
+        origin.uid = sources.text(1);
+        origin.name = sources.text(2);
+        origin.entry = sources.text(3);
+        origin.lastSeen = sources.number(4);
+        if (sources.number(5) >= 0)
+        {
+            origin.bookmarked = sources.number(5) != 0;
+        }
+        if (sources.number(6) >= 0)
+        {
+            origin.following = sources.number(6) != 0;
+        }
+        origins[sources.number()].append(origin);
+    }
     Query rows(*db_, R"(
         WITH groups AS (
             SELECT work_id, count(*) AS count_files, count(DISTINCT nullif(page,-1)) AS pages,
@@ -367,6 +392,7 @@ Gallery Library::gallery(bool pendingOnly)
         Card card;
         card.cover = readFile(rows);
         card.id = rows.number(11);
+        card.origins = origins.take(card.id);
         card.pid = rows.text(12);
         card.title = rows.text(13);
         card.artist = rows.text(14);
