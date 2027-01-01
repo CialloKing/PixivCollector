@@ -173,7 +173,14 @@ QJsonObject result(const QJsonObject &work, int page)
     };
     for (const auto &field : urls)
     {
-        data.insert(field, urlForPage(work.value(field), id, page));
+        auto url = urlForPage(work.value(field), id, page);
+        if (field == "thumb" && count > 1)
+        {
+            // 自定义封面只对应作品首页。下载器用方形缩略图地址逐页展开。
+            url.replace("/250x250_80_a2/custom-thumb/", "/250x250_80_a2/img-master/");
+            url.replace("_custom1200.", "_square1200.");
+        }
+        data.insert(field, url);
     }
     const auto file = QUrl(data.value("original").toString()).fileName();
     data.insert("ext", file.isEmpty() ? work.value("ext").toString() : file.section('.', -1).toLower());

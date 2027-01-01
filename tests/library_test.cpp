@@ -564,6 +564,7 @@ private slots:
         QVERIFY(json.open(QIODevice::WriteOnly));
         json.write(R"({"idNum":123,"id":"123_p0","index":0,"type":1,"pageCount":3,"user":"画师","userId":"98",
             "original":"https:\/\/i.pximg.net/img-original/img/123_p0.png","ext":"png",
+            "thumb":"https:\/\/i.pximg.net/c/250x250_80_a2/custom-thumb/img/123_p0_custom1200.jpg",
             "title":"花","tags":["花束"],"tagsTranslOnly":["bouquet"],"bmk":12,"aiType":2,"bookmarkTags":["私有"]})");
         json.close();
         Library library(dir.filePath("test.db"));
@@ -586,6 +587,8 @@ private slots:
         QCOMPARE(rows.size(), 3);
         QCOMPARE(rows.last().toObject().value("id").toString(), "123_p2");
         QCOMPARE(rows.last().toObject().value("original").toString(), "https://i.pximg.net/img-original/img/123_p2.png");
+        QCOMPARE(rows.last().toObject().value("thumb").toString(),
+            "https://i.pximg.net/c/250x250_80_a2/img-master/img/123_p2_square1200.jpg");
         QVERIFY(!rows.first().toObject().contains("personal"));
         output.close();
         QVERIFY(json.remove());
