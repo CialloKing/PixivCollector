@@ -300,7 +300,7 @@ void network(QWidget *parent, Engine &engine, const Run &run)
     form->addRow("作品下载频率", pace);
     form->addRow(Style::label("所有账号合计，读取详情和下载原图分别计时。多页只算一件，复用原图不占下载名额。", Style::Text::Note));
     auto *parallel = number("并行任务", tasks.networkValue("parallelTasks", 2), 1, 8);
-    auto *files = number("并行原图", tasks.networkValue("parallelFiles", 1), 1, 12);
+    auto *files = number("并行原图", tasks.parallelFiles(), 1, 12);
     auto *interval = number("资料请求间隔（秒）", tasks.networkValue("requestInterval", 3), 1, 3600);
     auto *fileInterval = number("原图启动间隔（秒）", tasks.networkValue("fileInterval", 5), 1, 3600);
     const auto recalculate = [&]()

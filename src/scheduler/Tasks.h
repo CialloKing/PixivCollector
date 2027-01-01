@@ -67,6 +67,7 @@ public:
     int networkValue(const QString &key, int fallback);
     bool reserveRequest(const QString &detailPid = QString(), qint64 *workDue = nullptr);
     double downloadSpeed();
+    int parallelFiles();
     static qint64 reserveDownload(Database &db, qint64 run, const QString &pid);
     void throttle(int seconds);
     bool limited();

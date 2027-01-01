@@ -38,6 +38,8 @@ Engine::Engine(Library &library, QObject *parent, bool standalone)
     }
     connect(&timer_, &QTimer::timeout, this, &Engine::schedule);
     timer_.start(500);
+    refillTimer_.setSingleShot(true);
+    connect(&refillTimer_, &QTimer::timeout, this, &Engine::schedule);
     sample_.start();
 }
 
@@ -81,6 +83,7 @@ void Engine::stop()
 {
     stopped_ = true;
     timer_.stop();
+    refillTimer_.stop();
     requests_.clear();
     for (const auto &job : std::as_const(jobs_))
     {
@@ -296,7 +299,7 @@ void Engine::dispatch()
     {
         return;
     }
-    const auto fileLimit = qBound(1, tasks.networkValue("parallelFiles", 1), 12);
+    const auto fileLimit = tasks.parallelFiles();
     pool_.setMaxThreadCount(fileLimit);
     // 同级任务轮流领取一个文件，避免先枚举的大画师占满所有空位。
     const auto last = std::find_if(runs.begin(), runs.end(), [&](const Run &run)
@@ -311,6 +314,7 @@ void Engine::dispatch()
             return a.priority > b.priority;
         });
     }
+    QList<Run> refill;
     for (const auto &run : std::as_const(runs))
     {
         if ((!busy.contains(run.id) && busy.size() >= taskLimit) || requests_.contains(run.id) || downloadDue_.contains(run.id)
@@ -348,6 +352,16 @@ void Engine::dispatch()
         else if (run.phase == "queue" && jobs_.size() < fileLimit && start(run))
         {
             busy.insert(run.id);
+            refill.append(run);
+        }
+    }
+    // 每轮先给其他任务一次机会。还有空位时，优先并行核验已有原图和断点，缺失时仍需申请联网名额。
+    while (!refill.isEmpty() && jobs_.size() < fileLimit)
+    {
+        auto run = refill.takeFirst();
+        if (start(run, true))
+        {
+            refill.append(std::move(run));
         }
     }
     if (foregroundFirst)
@@ -356,27 +370,39 @@ void Engine::dispatch()
     }
 }
 
-bool Engine::start(const Run &run)
+bool Engine::start(const Run &run, bool preferLocal)
 {
     auto &db = library_.database();
-    Query rows(db, R"(
-        SELECT id,pid,page FROM task_page INDEXED BY queued_page
-        WHERE run=? AND state='queued' AND wake<=? ORDER BY id)",
-        run.id, QDateTime::currentSecsSinceEpoch());
-    while (rows.next())
+    Job job;
     {
-        Job job;
-        job.id = rows.number();
-        job.pid = rows.text(1);
-        job.page = int(rows.number(2));
-        const bool duplicate = std::any_of(jobs_.cbegin(), jobs_.cend(), [&](const Job &other)
+        // 派发后其他线程可能立即写入，先结束读快照再确认目录或启动工作线程。
+        Query rows(db, R"(
+            SELECT id,pid,page,digest FROM task_page INDEXED BY queued_page
+            WHERE run=? AND state='queued' AND wake<=? ORDER BY id)",
+            run.id, QDateTime::currentSecsSinceEpoch());
+        while (rows.next())
         {
-            return other.pid == job.pid && other.page == job.page;
-        });
-        if (duplicate)
-        {
-            continue;
+            job.pid = rows.text(1);
+            job.page = int(rows.number(2));
+            if (std::any_of(jobs_.cbegin(), jobs_.cend(), [&](const Job &other)
+                {
+                    return other.pid == job.pid && other.page == job.page;
+                }))
+            {
+                continue;
+            }
+            if (preferLocal && rows.text(3).isEmpty() && !Query(db, R"(
+                SELECT 1 FROM work w JOIN original o ON o.work_id=w.id
+                WHERE w.site='pixiv' AND w.external_id=? AND o.page_no=?)", job.pid, job.page).next())
+            {
+                return false;
+            }
+            job.id = rows.number();
+            break;
         }
+    }
+    if (job.id)
+    {
         // 命令行、恢复的计划和热度重评也必须经过首次目录确认。
         if (tasks.needsConfirmation(run))
         {
@@ -416,6 +442,11 @@ bool Engine::start(const Run &run)
             try
             {
                 finish(job, watcher->result());
+                // 合并同时完成的通知，下一次事件循环就补位，避免每页额外等待一次轮询。
+                if (!stopped_)
+                {
+                    refillTimer_.start(0);
+                }
                 emit changed();
             }
             catch (const std::exception &e)
@@ -425,6 +456,13 @@ bool Engine::start(const Run &run)
         });
         watcher->setFuture(QtConcurrent::run(&pool_, archive, job, transfer));
         return true;
+    }
+    if (preferLocal || std::any_of(jobs_.cbegin(), jobs_.cend(), [&](const Job &other)
+        {
+            return other.run.id == run.id;
+        }))
+    {
+        return false;
     }
     if (!Query(db, "SELECT 1 FROM task_page WHERE run=? AND state='queued'", run.id).next())
     {
@@ -460,6 +498,7 @@ void Engine::finish(const Job &job, const Network::Result &result)
     Query attempts(db, "SELECT attempts FROM task_page WHERE id=?", job.id);
     attempts.next();
     const int count = int(attempts.number());
+    attempts.next();
     const bool failed = result.state == Result::Failed || result.state == Result::Restart || (retry && count >= 3);
     if (result.state == Result::Limited)
     {

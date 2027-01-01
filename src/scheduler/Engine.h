@@ -38,13 +38,14 @@ signals:
 
 private:
     void dispatch();
-    bool start(const Run &run);
+    bool start(const Run &run, bool preferLocal = false);
     void finish(const Job &job, const Network::Result &result);
     void balance();
     void report(const Run &run);
 
     Library &library_;
     QTimer timer_;
+    QTimer refillTimer_;
     QThreadPool pool_;
     QHash<qint64, Request> requests_;
     QHash<qint64, Job> jobs_;

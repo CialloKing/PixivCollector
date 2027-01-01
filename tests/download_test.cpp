@@ -525,6 +525,8 @@ private slots:
         QCOMPARE(run.phase, "preview");
         tasks.save(tasks.namingKey(run.root, defaultPattern), "1");
         tasks.save("fileInterval", "1");
+        tasks.save("parallelFiles", "2");
+        QCOMPARE(tasks.parallelFiles(), 2);
         tasks.control(run.id, "确认");
         engine.schedule();
         QTRY_VERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE page=0 AND state='stored'").next());
@@ -532,6 +534,7 @@ private slots:
         QCOMPARE(decode(started).value("pid").toString(), "11");
         QTRY_COMPARE(tasks.list().first().phase, "done");
         QCOMPARE(tasks.setting("pixiv.lastWork"), started);
+        QVERIFY(tasks.setting("pixiv.lastFile").toLongLong() - decode(started).value("time").toInteger() >= 1000);
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE page=1 AND state='stored' AND attempts=0").next());
         const auto stem = dir.filePath("images/pixiv/甲-9/甲_pid11_海p0");
         QVERIFY(QFile::exists(stem + ".png"));

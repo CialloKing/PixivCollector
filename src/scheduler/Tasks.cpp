@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QJsonDocument>
+#include <QThread>
 #include <cmath>
 
 namespace
@@ -140,6 +141,13 @@ bool Tasks::reserveRequest(const QString &detailPid, qint64 *workDue)
 double Tasks::downloadSpeed()
 {
     return readDownloadSpeed(db_);
+}
+
+int Tasks::parallelFiles()
+{
+    // 并发只允许慢传输和本地校验重叠，作品和文件的启动间隔仍由 reserveDownload 统一控制。
+    const auto automatic = qBound(1, QThread::idealThreadCount() - 1, 3);
+    return qBound(1, networkValue("parallelFiles", automatic), 12);
 }
 
 qint64 Tasks::reserveDownload(Database &db, qint64 run, const QString &pid)
