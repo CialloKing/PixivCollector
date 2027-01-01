@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "library/BatchDownloader.h"
 #include "ArchiveDialog.h"
 #include "GalleryView.h"
 #include "Style.h"
@@ -265,6 +266,7 @@ QPushButton *MainWindow::makeOrganize()
     add(menu, "移动到目录");
     add(menu, "复制到目录");
     add(menu, "导出 JSON 清单");
+    add(menu, "导出 PixivBatchDownloader 抓取结果");
     menu->addSeparator();
     add(menu, "撤销");
     return button;
@@ -276,6 +278,16 @@ void MainWindow::organize(const QString &action)
     if (action != "撤销" && cards.isEmpty())
     {
         progress_->setText("请先选择作品");
+        return;
+    }
+    if (action == "导出 PixivBatchDownloader 抓取结果")
+    {
+        const auto target = QFileDialog::getSaveFileName(this, action, "result.json", "JSON (*.json)",
+            nullptr, QFileDialog::DontConfirmOverwrite);
+        if (!target.isEmpty())
+        {
+            progress_->setText(BatchDownloader::exportResults(cards, target));
+        }
         return;
     }
     if (action == "复制 PID" || action == "复制链接" || action == "复制文件")

@@ -1,6 +1,9 @@
 #include "database/Database.h"
 #include "accounts/Profiles.h"
 #include "library/Recognition.h"
+#include "library/BatchDownloader.h"
+#include <QJsonDocument>
+#include <QJsonArray>
 #include "library/Library.h"
 #include "library/Statistics.h"
 #include "library/Copies.h"
@@ -555,6 +558,7 @@ private slots:
         QFile json(root.filePath("123-花-meta.json"));
         QVERIFY(json.open(QIODevice::WriteOnly));
         json.write(R"({"idNum":123,"id":"123_p0","index":0,"type":1,"pageCount":3,"user":"画师","userId":"98",
+            "original":"https:\/\/i.pximg.net/img-original/img/123_p0.png","ext":"png",
             "title":"花","tags":["花束"],"tagsTranslOnly":["bouquet"],"bmk":12,"aiType":2,"bookmarkTags":["私有"]})");
         json.close();
         Library library(dir.filePath("test.db"));
@@ -570,6 +574,14 @@ private slots:
         QCOMPARE(card.source.value("bookmarks").toInt(), 12);
         QVERIFY(card.tags.contains("花束") && card.translations.contains("bouquet"));
         QVERIFY(!card.source.contains("bookmarkTags"));
+        QFile output(dir.filePath("result.json"));
+        BatchDownloader::exportResults(library.gallery().cards, output.fileName());
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        const auto rows = QJsonDocument::fromJson(output.readAll()).array();
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows.last().toObject().value("id").toString(), "123_p2");
+        QCOMPARE(rows.last().toObject().value("original").toString(), "https://i.pximg.net/img-original/img/123_p2.png");
+        QVERIFY(!rows.first().toObject().contains("personal"));
         QVERIFY(!Query(library.database(), "SELECT 1 FROM original").next());
     }
 

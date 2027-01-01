@@ -1,7 +1,11 @@
 #include "BatchDownloader.h"
 #include "Recognition.h"
+#include "Library.h"
 #include "image/Ugoira.h"
 #include "providers/Pixiv.h"
+
+#include <QJsonDocument>
+#include <QTemporaryFile>
 
 namespace BatchDownloader
 {
@@ -173,5 +177,59 @@ QJsonObject result(const QJsonObject &work, int page)
     const auto file = QUrl(data.value("original").toString()).fileName();
     data.insert("ext", file.isEmpty() ? work.value("ext").toString() : file.section('.', -1).toLower());
     return data;
+}
+
+QString exportResults(const QList<Card> &cards, const QString &target)
+{
+    QTemporaryFile file(target + ".XXXXXX");
+    if (!file.open())
+    {
+        throw std::runtime_error("无法创建抓取结果文件。");
+    }
+    const auto write = [&](const QByteArray &bytes)
+    {
+        if (file.write(bytes) != bytes.size())
+        {
+            throw std::runtime_error("写入抓取结果失败。");
+        }
+    };
+    write("[\n");
+    int works = 0;
+    qint64 pages = 0;
+    for (const auto &card : cards)
+    {
+        const auto first = result(card.source);
+        const QUrl url(first.value("original").toString());
+        const bool animated = first.value("type") == 2;
+        // 扩展按作品去重，再用第一条记录展开所有页。不能导出仅有本地路径的占位项。
+        if (card.pid.isEmpty() || card.pid != card.source.value("id") || first.isEmpty()
+            || (animated ? !url.path().startsWith("/img-zip-ugoira/") || !url.fileName().endsWith(".zip")
+                    || first.value("ugoiraInfo").toObject().value("frames").toArray().isEmpty()
+                : !url.path().startsWith("/img-original/") || !url.fileName().startsWith(card.pid + "_p0.")))
+        {
+            continue;
+        }
+        ++works;
+        const auto count = first.value("pageCount").toInt();
+        for (int page = 0; page < count; ++page)
+        {
+            if (pages++)
+            {
+                write(",\n");
+            }
+            write(QJsonDocument(page ? result(card.source, page) : first).toJson(QJsonDocument::Compact));
+        }
+    }
+    if (!works)
+    {
+        throw std::runtime_error("所选作品缺少原图地址或动图帧表，请先获取作品资料。");
+    }
+    write("\n]\n");
+    if (!file.flush() || !file.rename(target))
+    {
+        throw std::runtime_error("无法保存抓取结果，请选择尚不存在的文件名。");
+    }
+    file.setAutoRemove(false);
+    return QString("已导出 %1 件作品 · %2 页 · 跳过 %3 件资料不全的作品").arg(works).arg(pages).arg(cards.size() - works);
 }
 }
