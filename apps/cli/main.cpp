@@ -260,6 +260,8 @@ QJsonObject execute(QStringList args)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    // 两个入口共用同一应用数据目录，避免 Qt 按可执行文件名另选目录。
+    QApplication::setApplicationName("PixivCollector");
     app.setQuitOnLastWindowClosed(false);
     SetConsoleCtrlHandler(cancel, TRUE);
     auto args = app.arguments().mid(1);
