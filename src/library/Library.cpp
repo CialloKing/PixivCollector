@@ -529,7 +529,8 @@ Gallery Library::gallery(bool pendingOnly)
                     WHEN scan.state NOT IN ('ready','new') AND f.seen<>scan.generation THEN 'unchecked'
                     ELSE f.status END,b.sha256,b.width,b.height,b.bytes,g.page,
                w.id,CASE WHEN w.site='pixiv' THEN w.external_id END,g.title,g.artist,
-               g.pages,g.count_files,g.pending,g.total,w.added_at,g.highest,g.present,l.data,l.revision,s.data,s.past_tags
+               g.pages,g.count_files,g.pending,g.total,w.added_at,g.highest,g.present,l.data,l.revision,s.data,
+               nullif(s.past_tags,'[]')
         FROM work w LEFT JOIN gallery_group g ON w.id=g.work_id
         LEFT JOIN local_work l ON w.id=l.work_id LEFT JOIN source_info s ON w.id=s.work_id
         LEFT JOIN file_location f ON f.id=g.cover LEFT JOIN library_root r ON r.id=f.root_id
@@ -540,9 +541,16 @@ Gallery Library::gallery(bool pendingOnly)
             OR EXISTS(SELECT 1 FROM media WHERE work_id=w.id))
         ORDER BY w.added_at DESC,w.id DESC)", pendingOnly);
     Gallery result;
+    if (!pendingOnly)
+    {
+        // 已有汇总的作品占大多数，预留空间以免多次搬移带有完整资料的卡片。
+        Query count(*db_, "SELECT count(*) FROM gallery_group");
+        count.next();
+        result.cards.reserve(count.number());
+    }
     while (rows.next())
     {
-        Card card;
+        auto &card = result.cards.emplaceBack();
         card.cover = readLocation(rows);
         card.id = rows.number(11);
         card.origins = origins.take(card.id);
@@ -562,7 +570,7 @@ Gallery Library::gallery(bool pendingOnly)
         }
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
-        card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
+        card.source = rows.json(24).object();
         if (card.source.value("type") == "ugoira")
         {
             // 单张预览图不能代替原帧和时间表。
@@ -613,7 +621,7 @@ Gallery Library::gallery(bool pendingOnly)
                 card.translations << word;
             }
         }
-        card.pastTags = QJsonDocument::fromJson(rows.text(25).toUtf8()).toVariant().toStringList();
+        card.pastTags = rows.json(25).toVariant().toStringList();
         for (const auto &tag : std::as_const(card.tags))
         {
             for (const auto &name : groups.value(tag))
@@ -629,7 +637,6 @@ Gallery Library::gallery(bool pendingOnly)
                 }
             }
         }
-        result.cards.append(card);
     }
     // 只携带重复的文件身份。筛选后仍能计算实际文件数，独立副本按各自占用计入。
     Query shared(*db_, R"(

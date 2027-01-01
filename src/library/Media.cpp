@@ -123,7 +123,7 @@ QList<Media> versions(Database &db, qint64 work)
         media.id = -media.file.id;
         media.work = rows.number(11);
         media.kind = rows.text(12);
-        media.details = QJsonDocument::fromJson(rows.text(13).toUtf8()).object();
+        media.details = rows.json(13).object();
         media.preferred = rows.number(14);
         media.parent = rows.number(15);
         media.pid = rows.text(16);

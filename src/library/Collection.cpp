@@ -72,8 +72,8 @@ void saveSource(Database &db, qint64 work, const QString &pid, const QJsonObject
     {
         return;
     }
-    auto past = QJsonDocument::fromJson(row.text(1).toUtf8()).array().toVariantList();
-    const auto old = QJsonDocument::fromJson(row.text().toUtf8()).object().value("tags").toArray();
+    auto past = row.json(1).array().toVariantList();
+    const auto old = row.json().object().value("tags").toArray();
     const auto current = source.value("tags").toArray();
     for (const auto &tag : old)
     {
@@ -101,8 +101,13 @@ QString Marks::encode() const
 
 Marks Marks::decode(const QString &data, qint64 revision)
 {
-    const auto json = QJsonDocument::fromJson(data.toUtf8()).object();
     Marks value;
+    value.revision = revision;
+    if (data.isEmpty())
+    {
+        return value;
+    }
+    const auto json = QJsonDocument::fromJson(data.toUtf8()).object();
     value.favorite = json.value("favorite").toBool();
     value.hidden = json.value("hidden").toBool();
     value.rating = json.value("rating").toInt();
@@ -110,7 +115,6 @@ Marks Marks::decode(const QString &data, qint64 revision)
     value.color = json.value("color").toString();
     value.tags = json.value("tags").toVariant().toStringList();
     value.categories = json.value("categories").toVariant().toStringList();
-    value.revision = revision;
     return value;
 }
 
@@ -182,7 +186,7 @@ QMap<QString, TagEntry> Library::dictionary()
     {
         auto &entry = result[row.text()];
         entry.translation = row.text(1);
-        entry.aliases = QJsonDocument::fromJson(row.text(2).toUtf8()).toVariant().toStringList();
+        entry.aliases = row.json(2).toVariant().toStringList();
     }
     return result;
 }

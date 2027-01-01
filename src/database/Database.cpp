@@ -1,6 +1,7 @@
 #include "Database.h"
 
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QUuid>
 #include <cstring>
 
@@ -469,6 +470,17 @@ qint64 Query::number(int column) const
 QString Query::text(int column) const
 {
     return QString::fromUtf8(reinterpret_cast<const char *>(sqlite3_column_text(stmt_.get(), column)));
+}
+
+QJsonDocument Query::json(int column) const
+{
+    // SQLite 的 UTF-8 缓冲区只在当前行有效。就地解析，避免经 QString 来回转码。
+    const auto data = reinterpret_cast<const char *>(sqlite3_column_text(stmt_.get(), column));
+    if (!data)
+    {
+        return QJsonDocument();
+    }
+    return QJsonDocument::fromJson(QByteArray::fromRawData(data, sqlite3_column_bytes(stmt_.get(), column)));
 }
 
 Transaction::Transaction(Database &db) : db_(db)

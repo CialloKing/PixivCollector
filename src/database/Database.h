@@ -6,6 +6,8 @@
 #include <vector>
 #include <sqlite3.h>
 
+class QJsonDocument;
+
 class Database
 {
 public:
@@ -52,6 +54,7 @@ public:
     bool next();
     qint64 number(int column = 0) const;
     QString text(int column = 0) const;
+    QJsonDocument json(int column = 0) const;
 
 private:
     void bind(qint64 value);
