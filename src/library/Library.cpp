@@ -197,7 +197,10 @@ Library::Library(const QString &path, const Settings *settings, Backup mode)
             SELECT s.root_id,o.root_id IS NOT NULL AS offline,s.state,s.generation
             FROM scan_run s LEFT JOIN offline o USING(root_id);
         CREATE TEMP VIEW changed_root AS
-            SELECT * FROM root_state EXCEPT SELECT * FROM gallery_root;
+            -- 完整扫描之间仅轮次变化，不影响可读页和封面。暂停或未完成时仍要按轮次检查。
+            SELECT s.* FROM root_state s LEFT JOIN gallery_root g USING(root_id)
+            WHERE g.root_id IS NULL OR s.offline<>g.offline OR s.state<>g.state
+                OR (s.state NOT IN ('ready','new') AND s.generation<>g.generation);
         -- 与图库一致，避免把人工改归属后留下的旧 PID 重新抓回。按主键顺序续跑。
         CREATE TEMP VIEW refresh_work AS
             SELECT id,external_id FROM work w NOT INDEXED WHERE w.site='pixiv' AND (

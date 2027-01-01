@@ -538,6 +538,10 @@ private slots:
         QVERIFY(resume.skipped >= 5);
         GalleryIndex index(library);
         QCOMPARE(index.select("all", "", 0).cards.first().pages, 80);
+        ScanControl unchanged;
+        QCOMPARE(scanRoot(db, id, false, unchanged).state, "ready");
+        QCOMPARE(unchanged.skipped.load(), 80);
+        QVERIFY(!Query(library.database(), "SELECT 1 FROM gallery_dirty UNION ALL SELECT 1 FROM changed_root").next());
         QVERIFY(tree.rename("原图", "暂离"));
         ScanControl offline;
         QCOMPARE(scanRoot(db, id, false, offline).state, "offline");

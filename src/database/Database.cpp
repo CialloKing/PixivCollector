@@ -219,11 +219,6 @@ R"(
     CREATE TRIGGER ref_update AFTER UPDATE ON file_ref BEGIN
         INSERT INTO gallery_dirty VALUES(old.work_id),(new.work_id) ON CONFLICT DO NOTHING;
     END;
-    CREATE TRIGGER location_update AFTER UPDATE OF title,artist,status,seen,root_id,content_id ON file_location
-    WHEN old.title<>new.title OR old.artist<>new.artist OR old.status<>new.status
-        OR old.seen<>new.seen OR old.root_id<>new.root_id OR old.content_id<>new.content_id BEGIN
-        INSERT INTO gallery_dirty SELECT work_id FROM file_ref WHERE file_id=new.id ON CONFLICT DO NOTHING;
-    END;
     CREATE TRIGGER original_insert AFTER INSERT ON original WHEN new.preferred BEGIN
         INSERT INTO gallery_dirty VALUES(new.work_id) ON CONFLICT DO NOTHING;
     END;
@@ -271,6 +266,18 @@ void verify(Database &db)
 
 void trackGallery(Database &db)
 {
+    // 仅当上次汇总区分「未核实」时，单独推进 seen 才会改变可用性。目录状态变化由 changed_root 处理。
+    db.script(R"(
+        DROP TRIGGER IF EXISTS location_update;
+        CREATE TRIGGER IF NOT EXISTS location_summary AFTER UPDATE OF title,artist,status,seen,root_id,content_id
+        ON file_location WHEN old.title<>new.title OR old.artist<>new.artist OR old.status<>new.status
+            OR old.root_id<>new.root_id OR old.content_id<>new.content_id
+            OR (old.seen<>new.seen AND EXISTS(
+                SELECT 1 FROM gallery_root WHERE root_id=new.root_id AND state NOT IN ('ready','new')))
+        BEGIN
+            INSERT INTO gallery_dirty SELECT work_id FROM file_ref WHERE file_id=new.id ON CONFLICT DO NOTHING;
+        END;
+    )");
     // 连接间共享同一个版本号，和业务事务一起提交或回滚。浏览历史、队列进度和设置不影响卡片。
     db.script(R"(
         CREATE TABLE IF NOT EXISTS gallery_revision(id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL);
