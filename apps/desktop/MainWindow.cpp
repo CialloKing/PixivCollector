@@ -71,7 +71,7 @@ QWidget *navigation()
     enabled("画师订阅", "follow");
     enabled("自动任务", "auto");
     rows->addWidget(label("整理与维护", "group"));
-    item("重复图片", "copies");
+    enabled("重复图片", "copies");
     item("失效作品", "alert");
     auto *manage = button("归档管理", "archive", "nav");
     manage->setObjectName("archive");
@@ -328,6 +328,11 @@ MainWindow::MainWindow(Settings &settings, Library &library)
     connect(findChild<QPushButton *>("smart"), &QPushButton::clicked, this, &MainWindow::showCollections);
     connect(findChild<QPushButton *>("tag"), &QPushButton::clicked, this, &MainWindow::showTags);
     connect(findChild<QPushButton *>("folder"), &QPushButton::clicked, this, &MainWindow::browseCategory);
+    connect(findChild<QPushButton *>("copies"), &QPushButton::clicked, this, [this]()
+    {
+        showCopies();
+    });
+    connect(inspector_, &Inspector::manage, this, &MainWindow::showCopies);
     connect(gallery_, &GalleryView::selectionChanged, this, [this](int count)
     {
         if (!count)

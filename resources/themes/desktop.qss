@@ -53,10 +53,12 @@ QDialog#subscribe QAbstractSpinBox, QDialog#schedule QAbstractSpinBox,
 QDialog#downloadNetwork QLineEdit, QDialog#downloadNetwork QSpinBox, QDialog#newTask QSpinBox {
     background: @panel; color: @text; border: 1px solid @line; border-radius: 6px;
 }
+QTreeWidget#copyList, QTreeWidget#exclusions,
 QTreeWidget#taskPages, QDialog#downloadFilters QTreeWidget, QTreeWidget#plans, QTreeWidget#reviews {
     background: @panel; color: @text; border: 1px solid @line;
     selection-background-color: @selected; selection-color: @text;
 }
+QTreeWidget#copyList::item, QTreeWidget#exclusions::item,
 QTreeWidget#taskPages::item, QDialog#downloadFilters QTreeWidget::item,
 QTreeWidget#plans::item, QTreeWidget#reviews::item { padding: 4px; }
 QScrollBar:vertical { background: @panel; width: 8px; }

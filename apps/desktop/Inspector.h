@@ -20,12 +20,14 @@ public:
     void enableEditing(bool enabled);
 
 signals:
+    void manage(qint64 file, qint64 work, int page);
     void confirm(qint64 file, const QString &pid, int page);
 
 private:
     void select(int row);
 
     QList<Location> files_;
+    qint64 work_ = 0;
     QString pid_;
     QString info_;
     QLabel *summary_;

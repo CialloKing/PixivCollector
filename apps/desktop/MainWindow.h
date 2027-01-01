@@ -46,6 +46,7 @@ private:
     void editRules();
     void showCollections();
     void showTags();
+    void showCopies(qint64 file = 0, qint64 work = 0, int page = -1);
     void browseCategory();
     void applyAppearance(const Appearance &value);
     void arrange();

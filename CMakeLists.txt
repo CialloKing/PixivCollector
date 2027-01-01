@@ -49,12 +49,14 @@ add_library(collector_desktop STATIC
     apps/desktop/Browse.cpp
     apps/desktop/DownloadForms.cpp
     apps/desktop/Downloads.cpp
+    apps/desktop/Duplicates.cpp
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp
     apps/desktop/Keys.cpp
     apps/desktop/LoginView.cpp
     apps/desktop/PixivClient.cpp
     apps/desktop/Reader.cpp
+    apps/desktop/Review.cpp
     apps/desktop/Tray.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/NewTask.cpp

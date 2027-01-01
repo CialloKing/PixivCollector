@@ -8,6 +8,7 @@
 #include "library/Scan.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QJsonDocument>
@@ -119,6 +120,24 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto *view = window.findChild<GalleryView *>();
         QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
+        QTimer::singleShot(0, &window, []()
+        {
+            auto *files = QApplication::activeModalWidget();
+            files->findChild<QComboBox *>("copyActions")->setCurrentText("删除本地文件");
+            QTimer::singleShot(0, files, []()
+            {
+                auto *preview = QApplication::activeModalWidget();
+                auto *apply = preview->findChild<QPushButton *>("applyCopy");
+                QVERIFY(!apply->isEnabled());
+                preview->findChild<QCheckBox *>("lastOriginal")->click();
+                QVERIFY(apply->isEnabled());
+                preview->close();
+            });
+            files->findChild<QPushButton *>("previewCopy")->click();
+            files->close();
+        });
+        window.findChild<QPushButton *>("manageFile")->click();
+        QVERIFY(view->cards().first().cover.available());
         QTest::keyClick(view, Qt::Key_D, Qt::ControlModifier);
         QTest::keyClick(view, Qt::Key_4);
         QVERIFY(view->cards().first().marks.favorite);

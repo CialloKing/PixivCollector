@@ -63,6 +63,14 @@ Inspector::Inspector()
     layout->addWidget(details_, 1);
     locate_ = Style::button("定位文件", "folder", "outline");
     layout->addWidget(locate_);
+    auto *manage = new QPushButton("管理文件与副本");
+    manage->setObjectName("manageFile");
+    layout->addWidget(manage);
+    connect(manage, &QPushButton::clicked, this, [this]()
+    {
+        const auto &file = files_.at(pages_->currentIndex());
+        emit this->manage(file.id, work_, file.page);
+    });
     layout->addWidget(Style::label("确认当前文件的归属", "section"));
     pidEdit_ = new QLineEdit;
     pidEdit_->setObjectName("pid");
@@ -107,6 +115,7 @@ void Inspector::display(const Card &card, const QList<Location> &files)
 {
     pages_->clear();
     files_ = files;
+    work_ = card.id;
     pid_ = card.pid;
     form_->setVisible(!files.isEmpty());
     if (!card.id)
