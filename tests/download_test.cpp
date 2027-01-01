@@ -1,6 +1,7 @@
 #include "download/Input.h"
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
+#include "scheduler/Tasks.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -10,6 +11,45 @@ class DownloadTest : public QObject
     Q_OBJECT
 
 private slots:
+    void preview()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("test.db");
+        QJsonObject options;
+        options.insert("input", parseInput("11\n12").pages);
+        const auto detail = QJsonDocument::fromJson(R"({"body":{"id":"11","userId":"9","userName":"甲","title":"测试","pageCount":1,"tags":{"tags":[{"tag":"猫"}]}}})").object();
+        {
+            Library library(path);
+            auto &accounts = library.accounts();
+            accounts.verify(accounts.begin(), "42", "乙");
+            Tasks tasks(library);
+            QDir(dir.path()).mkdir("images");
+            const auto root = library.addRoot(dir.filePath("images"));
+            const auto run = tasks.create("作品", "42", root, options);
+            const auto next = [&]()
+            {
+                return tasks.next(tasks.list().first());
+            };
+            tasks.receive(next(), detail);
+            tasks.receive(next(), QJsonDocument::fromJson(R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/11_p0.png"}}]})").object());
+            tasks.receive(next(), QJsonObject(), 403);
+            next();
+            QCOMPARE(tasks.list().first().phase, "preview");
+            tasks.choose(run, 1, false);
+        }
+        Library library(path);
+        Tasks tasks(library);
+        QCOMPARE(tasks.list().first().phase, "preview");
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE selected=0").next());
+        tasks.control(1, "确认");
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='skipped'").next());
+        const auto card = library.gallery().cards.first();
+        QCOMPARE(card.pid, "11");
+        QCOMPARE(card.files, 0);
+        QCOMPARE(card.tags.first(), "猫");
+        QCOMPARE(card.origins.first().uid, "42");
+    }
+
     void sources()
     {
         QJsonObject options;

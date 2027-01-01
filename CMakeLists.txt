@@ -19,6 +19,7 @@ add_library(collector_core STATIC
     src/download/Input.cpp
     src/filter/Rules.cpp
     src/providers/Pixiv.cpp
+    src/scheduler/Tasks.cpp
     src/image/Tile.cpp
     src/database/Database.cpp
     src/library/Library.cpp
