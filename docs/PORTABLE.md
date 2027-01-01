@@ -8,6 +8,8 @@
 2. 解压全部文件到有写权限的新目录，保留 DLL 和插件子目录。启动 `PixivCollector.exe`，点「添加已有目录」，完成索引后搜索 PID、标签或短词。双击作品读图。命令行可运行 `.\PixivCollectorCLI.exe task list --json`。两者都不需要 Python 或浏览器扩展。
 3. 默认配置写入 `config/settings.json`，数据库为 `data/library.db`。相对路径从程序根目录计算。请在归档管理中核对自定义路径、默认写入盘和备份位置。原图继续保存在所选目录。详见同目录 README。
 
+桌面端和命令行共用一份 `PixivCollectorRuntime.dll`。升级前请退出托盘程序并结束命令行任务。将同一包中的 `PixivCollector.exe`、`PixivCollectorCLI.exe` 和运行库放在同一目录，避免混用不同版本。
+
 ```powershell
 $file = 'PixivCollector-v1.0.0-windows-x64.zip'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]

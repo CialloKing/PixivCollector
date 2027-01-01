@@ -95,7 +95,7 @@
 
 ## 命令行
 
-在程序目录用 PowerShell 执行。默认使用桌面端配置。桌面端已打开同一图库时，由持锁实例执行。
+在程序目录用 PowerShell 执行。命令行和桌面端共用同目录的 `PixivCollectorRuntime.dll`，升级时请一起替换两个 EXE 和运行库。命令行默认使用桌面端配置。桌面端已打开同一图库时，由持锁实例执行。
 
 ```powershell
 .\PixivCollectorCLI.exe library scan --root "D:\插画"

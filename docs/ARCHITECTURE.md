@@ -68,6 +68,10 @@ flowchart TD
 
 ## GUI 与 CLI 共享核心
 
+Windows 发行版将图库、调度、界面和 MCP 实现及其 Qt 资源链接到同一份 `PixivCollectorRuntime.dll`。两个 EXE 通过 [Runtime.h](../apps/Runtime.h) 声明的 `runDesktop` 和 `runCli` 传入启动参数并返回退出码。运行库只导出这两个 C 入口，Qt 对象都在库内管理。内部静态库仍可单独用于测试和组件预览。
+
+两个程序各自运行在独立进程中，依靠图库锁和命名管道协调操作。
+
 1. 解析配置并规范化图库路径，按路径获取单实例锁。持锁后校验图库格式。
 2. 仅在获取锁失败时，CLI 才尝试通过本机用户范围的命名管道发送版本、请求 ID、命令和参数。管道名由固定前缀和规范化图库路径的摘要组成。接收方验证调用者、协议及图库标识。扫描、巡检和任务控制返回操作编号。持锁端显示进度，远程命令等待最终响应。
 3. 没有实例时，GUI 或 CLI 自行持有锁并启动核心。独立 CLI 默认等到所提交的操作结束，遇到需网页登录或人工确认的操作时说明原因并返回，保留可恢复状态。
@@ -119,6 +123,7 @@ PixivCollectorCLI.exe archive verify --json
 PixivCollector/
   PixivCollector.exe
   PixivCollectorCLI.exe
+  PixivCollectorRuntime.dll
   config/
     settings.json
     shortcuts.json
