@@ -2,6 +2,7 @@
 #include "accounts/Profiles.h"
 #include "library/Recognition.h"
 #include "library/Library.h"
+#include "library/Statistics.h"
 #include "library/Copies.h"
 #include "library/Scan.h"
 #include "archive/Inspection.h"
@@ -132,18 +133,33 @@ private slots:
         const auto original = group.first().file;
         QVERIFY(original.stamp != group.last().file.stamp);
         QCOMPARE(library.gallery().bytes, original.bytes * 2);
+        auto stats = statistics(library);
+        QCOMPARE(stats.works, 2);
+        QCOMPARE(stats.pages, 2);
+        QCOMPARE(stats.redundant, original.bytes);
+        QCOMPARE(stats.ratios.value("6 : 5"), 2);
+        QCOMPARE(stats.formats.value("PNG"), 2);
+        QCOMPARE(stats.days.first(), 2);
         const auto stale = planCopy(group, CopyAction::Unify, 1, 0, 0);
         applyCopy(db, planCopy(group, CopyAction::Link, 1, 0, 0));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, applyCopy(db, stale));
         group = copies(db, content);
         QCOMPARE(group.first().file.stamp, group.last().file.stamp);
         QCOMPARE(library.gallery().bytes, original.bytes);
+        stats = statistics(library);
+        QCOMPARE(stats.bytes, original.bytes);
+        QCOMPARE(stats.volumes.first(), original.bytes);
+        QCOMPARE(stats.redundant, 0);
         applyCopy(db, planCopy(group, CopyAction::Unify, 1, 0, 0));
         scanRoot(library.databasePath(), root, true, scan);
         const auto cards = library.gallery().cards;
         QCOMPARE(cards.size(), 2);
         QCOMPARE(cards.last().cover.id, cards.first().cover.id);
         QCOMPARE(library.gallery().files, 1);
+        recordVisit(db, cards.first().id);
+        stats = statistics(library);
+        QCOMPARE(stats.files, 1);
+        QCOMPARE(stats.viewed.first().first, cards.first().id);
         group = copies(db, content);
         QCOMPARE(group.first().activeCount(), 2);
         const auto shared = planCopy(group, CopyAction::Ignore, 0, 0);

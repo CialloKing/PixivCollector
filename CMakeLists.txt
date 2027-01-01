@@ -51,6 +51,7 @@ add_library(collector_core STATIC
     src/library/FileChanges.cpp
     src/library/Scan.cpp
     src/library/Search.cpp
+    src/library/Statistics.cpp
     src/library/Similarity.cpp
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
