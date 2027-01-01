@@ -556,7 +556,18 @@ private slots:
         QVERIFY(next(tasks).url.isEmpty());
 
         // 首项和总数未变时只读首屏，不能据此取消第二页的收藏。
+        TimeWindow check, audit;
+        check.late = 10;
+        audit.whole = true;
+        tasks.setBookmarkWindows("42", check, audit);
         auto state = tasks.bookmarkStatus("42");
+        const auto delta = state.value("next").toInteger() - state.value("checked").toInteger();
+        QVERIFY(delta >= 1799001 && delta <= 1810000);
+        const auto full = state.value("auditDue").toInteger();
+        QVERIFY(full > state.value("verified").toInteger() && full <= state.value("verified").toInteger() + 604800000);
+        QVERIFY(!tasks.bookmarkStatus("43").contains("checkWindow"));
+        tasks.setBookmarkWindows("42", check, audit);
+        QCOMPARE(tasks.bookmarkStatus("42"), state);
         state.remove("next");
         tasks.save("bookmarks/42", encode(state));
         tasks.receive(next(tasks), page);

@@ -2,11 +2,13 @@
 #include "AccountDialog.h"
 #include "GalleryView.h"
 #include "Style.h"
+#include "Timing.h"
 #include "components/Layouts.h"
 #include "components/Views.h"
 #include "scheduler/Engine.h"
 
 #include <QComboBox>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QMessageBox>
 #include <QTableWidget>
@@ -43,7 +45,34 @@ QString bookmarkProgress(Tasks &tasks, const QJsonObject &state, bool active)
 
 QString timeText(qint64 time)
 {
-    return time ? QDateTime::fromMSecsSinceEpoch(time).toString("MM-dd HH:mm") : QString("—");
+    return time ? QDateTime::fromMSecsSinceEpoch(time).toString("MM-dd HH:mm:ss") : QString("—");
+}
+
+void syncTiming(QWidget *parent, Tasks &tasks, const QString &uid)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle("收藏同步时间 · " + uid);
+    dialog.setMinimumWidth(540);
+    auto *form = new QFormLayout(&dialog);
+    const auto state = tasks.bookmarkStatus(uid);
+    WindowField check(TimeWindow::read(state.value("checkWindow")));
+    WindowField audit(TimeWindow::read(state.value("auditWindow")));
+    form->addRow("每 30 分钟检查", &check);
+    form->addRow("每 7 天完整核对", &audit);
+    form->addRow(Style::label("仅调整本账号的定时同步。首次同步、分页和异常复核沿用原有规则。", Style::Text::Note));
+    auto *buttons = new QHBoxLayout;
+    form->addRow(buttons);
+    buttons->addStretch();
+    Style::action(buttons, "取消", [&]()
+    {
+        dialog.reject();
+    });
+    Style::action(buttons, "保存时间", [&]()
+    {
+        tasks.setBookmarkWindows(uid, check.value(), audit.value());
+        dialog.accept();
+    }, Style::Button::Primary);
+    dialog.exec();
 }
 }
 
@@ -167,15 +196,16 @@ void MainWindow::manageBookmarks()
     auto &tasks = engine->tasks;
     QDialog dialog(this);
     dialog.setWindowTitle("作品收藏 · 账号与同步");
-    dialog.resize(810, 430);
+    dialog.resize(940, 430);
     auto *column = new QVBoxLayout(&dialog);
     auto *help = Style::label("勾选要一起显示的账号。选中一行可暂停、恢复或核对该账号。同步仅读取收藏清单，不上传本地星标或下载原图。", Style::Text::Muted);
     help->setWordWrap(true);
     column->addWidget(help);
-    QTableWidget table(int(accounts.size()), 4);
+    QTableWidget table(int(accounts.size()), 6);
     table.setObjectName("bookmarkList");
     Style::setupPreview(table, QAbstractItemView::SingleSelection);
-    table.setHorizontalHeaderLabels(QStringList() << "显示账号" << "已缓存" << "同步状态" << "上次检查");
+    table.setHorizontalHeaderLabels(QStringList() << "显示账号" << "已缓存" << "同步状态" << "上次检查"
+        << "下次检查" << "定期完整核对");
     table.horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table.horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table.verticalHeader()->hide();
@@ -206,15 +236,18 @@ void MainWindow::manageBookmarks()
     column->addLayout(row);
     auto *pause = Style::button("暂停同步");
     auto *audit = Style::button("完整核对");
+    auto *timing = Style::button("同步时间");
     auto *apply = Style::button("显示勾选账号", "", Style::Button::Primary);
     apply->setObjectName("applyBookmarkAccounts");
     row->addWidget(pause);
     row->addWidget(audit);
+    row->addWidget(timing);
     row->addStretch();
     row->addWidget(apply);
     const auto actions = [&]()
     {
         const int i = table.currentRow();
+        timing->setEnabled(i >= 0);
         if (i < 0)
         {
             pause->setEnabled(false);
@@ -241,6 +274,8 @@ void MainWindow::manageBookmarks()
             table.item(i, 2)->setText(bookmarkProgress(tasks, state, active));
             table.item(i, 3)->setText(timeText(state.value("checked").toInteger()));
             table.item(i, 3)->setToolTip("上次完整核对 " + timeText(state.value("verified").toInteger()));
+            table.item(i, 4)->setText(state.contains("pass") ? "本轮进行中" : timeText(state.value("next").toInteger()));
+            table.item(i, 5)->setText(timeText(state.value("auditDue").toInteger()));
         }
         actions();
     };
@@ -265,6 +300,11 @@ void MainWindow::manageBookmarks()
     connect(audit, &QPushButton::clicked, &dialog, [&]()
     {
         change(true);
+    });
+    connect(timing, &QPushButton::clicked, &dialog, [&]()
+    {
+        syncTiming(&dialog, tasks, accounts.at(table.currentRow()).uid);
+        reload();
     });
     connect(engine, &Engine::changed, &dialog, reload);
     connect(&table, &QTableWidget::currentCellChanged, &dialog, actions);

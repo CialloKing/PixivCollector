@@ -12,6 +12,31 @@ QString syncKey(const QString &uid)
     return "bookmarks/" + uid;
 }
 
+void reserveSync(QJsonObject &state, bool full, qint64 now, bool reset = false)
+{
+    const auto window = TimeWindow::read(state.value(full ? "auditWindow" : "checkWindow"));
+    const auto step = full ? auditInterval : checkInterval;
+    const auto due = full ? "auditDue" : "next";
+    const auto anchor = full ? "auditNominal" : "checkNominal";
+    if (window == TimeWindow())
+    {
+        state.remove(anchor);
+        state.insert(due, now + step);
+        return;
+    }
+    // 手工核对可能早于原预约，不能把尚未到期的基准再往后推一个周期。
+    const bool consumed = state.contains(due) && state.value(due).toInteger() <= now;
+    const auto previous = !reset && consumed ? state.value(anchor).toInteger() : 0;
+    const auto slot = window.interval(now / 1000, step / 1000, previous);
+    state.insert(anchor, slot.nominal);
+    state.insert(due, slot.due * 1000);
+}
+
+bool auditDue(const QJsonObject &state, qint64 now)
+{
+    return now >= state.value("auditDue").toInteger(state.value("verified").toInteger() + auditInterval);
+}
+
 bool recordBookmark(Library &library, const Request &request, const QJsonObject &item, const QString &cycle)
 {
     auto &db = library.database();
@@ -82,6 +107,33 @@ void Tasks::setBookmarkSync(const QString &uid, bool enabled, bool full)
     save(syncKey(uid), encode(state));
 }
 
+void Tasks::setBookmarkWindows(const QString &uid, const TimeWindow &check, const TimeWindow &audit)
+{
+    if (!Query(db_, "SELECT 1 FROM account WHERE uid=?", uid).next())
+    {
+        throw std::invalid_argument("请选择已登记的账号。");
+    }
+    auto state = bookmarkStatus(uid);
+    const auto change = [&](const TimeWindow &window, bool full)
+    {
+        const auto key = full ? "auditWindow" : "checkWindow";
+        if (TimeWindow::read(state.value(key)) == window)
+        {
+            return;
+        }
+        state.insert(key, window.json());
+        const auto last = state.value(full ? "verified" : "checked").toInteger();
+        // 不动在途分页、异常复核和手动请求，只调整正常的周期预约。
+        if (last && (full || !state.value("audit").toBool()))
+        {
+            reserveSync(state, full, last, true);
+        }
+    };
+    change(check, false);
+    change(audit, true);
+    save(syncKey(uid), encode(state));
+}
+
 Request Tasks::nextBookmarks()
 {
     const auto now = QDateTime::currentMSecsSinceEpoch();
@@ -100,7 +152,10 @@ Request Tasks::nextBookmarks()
             continue;
         }
         const auto candidate = bookmarkStatus(account.uid);
-        if (candidate.value("paused").toBool() || candidate.value("next").toInteger() > now
+        const bool waiting = candidate.value("pass").toObject().isEmpty()
+            && candidate.value("next").toInteger() > now
+            && (candidate.value("audit").toBool() || !auditDue(candidate, now));
+        if (candidate.value("paused").toBool() || waiting
             || candidate.value("retry").toInteger() > now
             || (!request.run.uid.isEmpty() && state.value("last").toInteger() <= candidate.value("last").toInteger()))
         {
@@ -120,7 +175,7 @@ Request Tasks::nextBookmarks()
     {
         pass.insert("cycle", QUuid::createUuid().toString(QUuid::Id128));
         pass.insert("start", now);
-        pass.insert("full", state.value("audit").toBool() || now - state.value("verified").toInteger() >= auditInterval);
+        pass.insert("full", state.value("audit").toBool() || auditDue(state, now));
         pass.insert("visibility", "show");
     }
     request.run.id = -2;
@@ -294,6 +349,11 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
                 AND o.kind='自动收藏' AND o.last_seen>=?))",
             run.uid, pass.value("cycle").toString(), pass.value("start").toInteger()).next();
         state.insert("verified", now);
+        // 短清单增量时也能读完，两次正式完整核对之间保留原来的随机预约。
+        if (pass.value("full").toBool() || !state.contains("auditNominal"))
+        {
+            reserveSync(state, true, now);
+        }
         state.remove("audit");
     }
     else if (pass.value("audit").toBool())
@@ -304,7 +364,14 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
     state.insert("show", pass.value("show"));
     state.insert("hide", pass.value("hide"));
     state.insert("checked", now);
-    state.insert("next", audit ? now : now + checkInterval);
+    if (audit)
+    {
+        state.insert("next", now);
+    }
+    else
+    {
+        reserveSync(state, false, now);
+    }
     state.insert("message", audit ? "清单有变化，等待完整核对" : "已同步");
     state.remove("pass");
 }

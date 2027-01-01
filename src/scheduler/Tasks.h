@@ -82,6 +82,7 @@ public:
     Request nextRefresh();
     QJsonObject bookmarkStatus(const QString &uid);
     void setBookmarkSync(const QString &uid, bool enabled, bool full = false);
+    void setBookmarkWindows(const QString &uid, const TimeWindow &check, const TimeWindow &audit);
     Request nextBookmarks();
     Request nextArtistBookmark();
     bool canBookmark(const Request &request);
