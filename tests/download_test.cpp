@@ -34,6 +34,40 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(std::invalid_argument, clock.next(now));
     }
 
+    void schedules()
+    {
+        QTemporaryDir dir;
+        const auto file = dir.filePath("plan.db");
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        {
+            Library library(file);
+            library.accounts().verify(library.accounts().begin(), "42", "甲");
+            Tasks tasks(library);
+            tasks.create("收藏", "42", 0, decode(R"({"mode":"仅建档"})"));
+            Plan plan;
+            plan.source = tasks.list().first();
+            plan.schedule.trigger = "间隔";
+            plan.schedule.expression = "5";
+            tasks.automate(plan, now);
+            tasks.control(1, "暂停");
+            QVERIFY(!tasks.tick(now + 3600));
+        }
+        Library library(file);
+        Tasks tasks(library);
+        QVERIFY(tasks.list().first().paused);
+        tasks.control(1, "取消");
+        tasks.manage(1, "暂停");
+        QVERIFY(!tasks.tick(now + 3600));
+        tasks.manage(1, "继续");
+        QVERIFY(tasks.tick(now + 3600));
+        QVERIFY(!tasks.tick(now + 7200));
+        QCOMPARE(tasks.list().size(), 2);
+        tasks.control(2, "取消");
+        QVERIFY(tasks.tick(now + 7200));
+        tasks.manage(1, "取消");
+        QVERIFY(tasks.list(true).isEmpty());
+    }
+
     void transfer()
     {
         QTemporaryDir dir;

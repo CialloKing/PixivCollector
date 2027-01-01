@@ -46,10 +46,17 @@ bool Tasks::limited()
 
 QList<Run> Tasks::list(bool activeOnly)
 {
+    const bool suspended = setting("pauseAll") == "1";
+    if (activeOnly && suspended)
+    {
+        return QList<Run>();
+    }
     Query rows(db_, R"(
-        SELECT id,uid,entry,root_id,snapshot,phase,paused,priority,rate,cursor,complete,message,attempts,wake
-        FROM task_run WHERE ?=0 OR (phase IN ('discover','queue') AND paused=0)
-        ORDER BY priority DESC,id DESC)", activeOnly);
+        SELECT t.id,t.uid,t.entry,t.root_id,t.snapshot,phase,t.paused,priority,rate,cursor,complete,message,attempts,wake,
+               h.plan,h.kind,p.paused
+        FROM task_run t LEFT JOIN plan_run h ON h.run=t.id LEFT JOIN task_plan p ON p.id=h.plan
+        WHERE ?=0 OR (phase IN ('discover','queue') AND t.paused=0 AND coalesce(p.paused,0)=0)
+        ORDER BY priority DESC,t.id DESC)", activeOnly);
     QList<Run> result;
     while (rows.next())
     {
@@ -68,6 +75,9 @@ QList<Run> Tasks::list(bool activeOnly)
         run.message = rows.text(11);
         run.attempts = int(rows.number(12));
         run.wake = rows.number(13);
+        run.plan = rows.number(14);
+        run.kind = rows.text(15);
+        run.held = suspended || rows.number(16);
         if (!activeOnly)
         {
             Query stats(db_, R"(
@@ -87,6 +97,14 @@ QList<Run> Tasks::list(bool activeOnly)
 
 qint64 Tasks::create(const QString &entry, const QString &uid, qint64 root, QJsonObject options)
 {
+    Transaction tx(db_);
+    const auto run = insert(entry, uid, root, options);
+    tx.commit();
+    return run;
+}
+
+qint64 Tasks::insert(const QString &entry, const QString &uid, qint64 root, QJsonObject options)
+{
     const auto mode = options.value("mode").toString("预览");
     const bool manual = entry == "作品" || entry == "清单";
     const auto input = options.value("input").toObject();
@@ -102,7 +120,6 @@ qint64 Tasks::create(const QString &entry, const QString &uid, qint64 root, QJso
     options.insert("today", QDate::currentDate().toString(Qt::ISODate));
     options.insert("mode", mode);
     const auto priority = options.value("priority").toInt(2);
-    Transaction tx(db_);
     Query(db_, R"(
         INSERT INTO task_run(uid,entry,root_id,snapshot,created,phase,priority,rate,complete)
         VALUES(?,?,nullif(?,0),?,?,'discover',?,?,?))",
@@ -135,14 +152,15 @@ qint64 Tasks::create(const QString &entry, const QString &uid, qint64 root, QJso
             save(key, encode(input));
         }
     }
-    tx.commit();
     return run;
 }
 
 bool Tasks::current(const Session &session, qint64 run, const QString &phase)
 {
-    return library_.accounts().active(session) && Query(db_,
-        "SELECT 1 FROM task_run WHERE id=? AND uid=? AND phase=? AND paused=0", run, session.uid, phase).next();
+    return library_.accounts().active(session) && setting("pauseAll") != "1" && Query(db_, R"(
+        SELECT 1 FROM task_run t LEFT JOIN plan_run h ON h.run=t.id LEFT JOIN task_plan p ON p.id=h.plan
+        WHERE t.id=? AND t.uid=? AND phase=? AND t.paused=0 AND coalesce(p.paused,0)=0)",
+        run, session.uid, phase).next();
 }
 
 Request Tasks::next(const Run &run)
@@ -435,6 +453,13 @@ void Tasks::control(qint64 run, const QString &action)
     }
     else if (action == "重试失败")
     {
+        if (Query(db_, R"(
+            SELECT 1 FROM plan_run a JOIN plan_run b USING(plan) JOIN task_run t ON t.id=b.run
+            JOIN task_plan p ON p.id=b.plan
+            WHERE a.run=? AND (p.cancelled OR t.phase NOT IN ('done','cancelled')))", run).next())
+        {
+            throw std::invalid_argument("关联计划已取消或正在执行。");
+        }
         Query(db_, R"(
             UPDATE task_run SET phase='discover',complete=max(complete,0),wake=0,attempts=0,message=''
             WHERE id=? AND phase='done')", run).next();

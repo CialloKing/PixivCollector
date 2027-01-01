@@ -1,6 +1,8 @@
 #pragma once
 
 #include "library/Library.h"
+#include "Schedule.h"
+#include <QDateTime>
 #include <QUrl>
 
 struct Run
@@ -20,6 +22,19 @@ struct Run
     int attempts = 0;
     qint64 wake = 0;
     QString stats;
+    qint64 plan = 0;
+    QString kind;
+    bool held = false;
+};
+
+struct Plan
+{
+    Run source;
+    Schedule schedule;
+    QString artist;
+    QString folder;
+    QString note;
+    bool monthly = true;
 };
 
 struct Request
@@ -47,8 +62,15 @@ public:
     void throttle(int seconds);
     bool limited();
     bool current(const Session &session, qint64 run, const QString &phase);
+    qint64 automate(Plan plan, qint64 now = QDateTime::currentSecsSinceEpoch());
+    void revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note);
+    void manage(qint64 plan, const QString &action);
+    void startup();
+    bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
 
 private:
+    qint64 insert(const QString &entry, const QString &uid, qint64 root, QJsonObject options);
+    void launch(qint64 plan, qint64 now, bool full);
     void expand(const Request &request, const QJsonObject &data);
     void plan(const Request &request, const QJsonArray &pages);
     Library &library_;

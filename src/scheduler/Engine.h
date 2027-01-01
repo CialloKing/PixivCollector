@@ -39,6 +39,7 @@ private:
     QHash<qint64, Job> jobs_;
     QHash<qint64, Session> sessions_;
     qint64 last_ = 0;
+    qint64 tick_ = 0;
     QElapsedTimer sample_;
     qint64 finishedBytes_ = 0;
     qint64 sampledBytes_ = 0;

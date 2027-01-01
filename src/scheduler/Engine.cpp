@@ -31,6 +31,7 @@ Engine::Engine(Library &library, QObject *parent)
 {
     globalProxy = loadProxy(tasks.setting("globalProxy"));
     pixivProxy = loadProxy(tasks.setting("pixivProxy"));
+    tasks.startup();
     connect(&timer_, &QTimer::timeout, this, &Engine::schedule);
     timer_.start(500);
     sample_.start();
@@ -102,6 +103,15 @@ void Engine::balance()
 
 void Engine::dispatch()
 {
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (now != tick_)
+    {
+        tick_ = now;
+        if (tasks.tick(now))
+        {
+            emit changed();
+        }
+    }
     auto runs = tasks.list(true);
     timer_.setInterval(runs.isEmpty() ? 1200 : 200);
     QSet<qint64> busy;
