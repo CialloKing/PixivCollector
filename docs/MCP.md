@@ -58,7 +58,7 @@ args = ["mcp", "serve"]
 | `work_update` | 指定 `id`、`if_revision` 和 `rating` 或 `favorite`。评分为 0 到 5，0 清除。只影响本地 |
 | `library_scan` | 用 `root_list` 的 `id` 扫描已登记目录，`full: true` 全量扫描 |
 | `archive_verify`、`archive_pause` | 发起巡检，或请求暂停另一进程正在进行的扫描或巡检。结果中的 `findings` 为待核实数量 |
-| `task_create` | 传 `uid`、`input`、`request_id`。每行一个 PID 或作品链接。可选 `mode` 为“预览”“仅建档”“直接下载” |
+| `task_create` | 传 `uid`、`input`、`request_id`。每行一个 PID 或作品链接。可选 `mode` 为“预览”“仅建档”“直接下载”。`pattern` 设置相对命名模板，`sidecar` 和 `description` 分别控制 JSON 和 TXT。新目录或模板首次下载需在桌面确认 |
 | `task_run`、`task_pause`、`task_resume`、`task_cancel` | 按任务 `id` 执行、暂停、继续或取消。取消同时停止关联重评，保留已下载文件 |
 
 修改前先读作品。例如 `work_get` 返回 `id=7`、`revision=2`，则 `work_update` 可传 `{"id":7,"if_revision":2,"rating":5}`。遇到修订冲突先重读，再核对用户意图。创建下载的示例参数如下。
