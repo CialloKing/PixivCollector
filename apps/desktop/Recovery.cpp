@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "ArchiveDialog.h"
 #include "Style.h"
 #include "archive/Backup.h"
@@ -42,9 +43,8 @@ void ArchiveDialog::transfer(RootAction action)
     {
         prompt = "按相对路径和摘要核对目标副本，全部通过后切换图库引用，保留旧文件。";
     }
-    if (QMessageBox::question(this, "确认目录操作",
-        prompt + "\n\n" + source.path + "\n→ " + target.path, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        != QMessageBox::Yes)
+    if (!Style::confirm(this, "确认目录操作",
+        prompt + "\n\n" + source.path + "\n→ " + target.path))
     {
         return;
     }
@@ -107,8 +107,7 @@ QWidget *ArchiveDialog::backupPage()
             }
             roots << path;
         }
-        while (QMessageBox::question(this, "重建范围", roots.join('\n') + "\n\n继续添加其他目录？",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes);
+        while (Style::confirm(this, "重建范围", roots.join('\n') + "\n\n继续添加其他目录？"));
         const auto target = newDatabase(this);
         if (!target.isEmpty())
         {
@@ -138,9 +137,8 @@ QWidget *ArchiveDialog::backupPage()
     Style::action(personal, "导入个人数据", [this]()
     {
         const auto source = QFileDialog::getOpenFileName(this, "选择个人数据", QString(), "JSON (*.json)");
-        if (!source.isEmpty() && QMessageBox::question(this, "导入前将创建快照",
-            "同名词典、智能分类与筛选会更新。新增订阅默认暂停。确认导入？",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+        if (!source.isEmpty() && Style::confirm(this, "导入前将创建快照",
+            "同名词典、智能分类与筛选会更新。新增订阅默认暂停。确认导入？"))
         {
             report(importPersonal(library_, source));
             emit indexChanged();
@@ -194,8 +192,7 @@ void ArchiveDialog::storage(Settings &settings)
     form->addRow(buttons);
     Style::action(buttons, "清理并重建当前缩略图", [this, &dialog]()
     {
-        if (QMessageBox::question(&dialog, "重建缩略图", "离线目录的缩略图需要等磁盘重新连接后才能生成。继续？",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+        if (Style::confirm(&dialog, "重建缩略图", "离线目录的缩略图需要等磁盘重新连接后才能生成。继续？"))
         {
             emit rebuildCache();
         }
@@ -217,8 +214,7 @@ void ArchiveDialog::storage(Settings &settings)
         changes.insert("cache", cache);
         changes.insert("library", library);
         if (library.value("database") != settings.values().value("library").toObject().value("database").toString("data/library.db")
-            && QMessageBox::question(&dialog, "下次启动切换图库", "当前数据库保留。目标不存在时会创建空库。确认切换？",
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            && !Style::confirm(&dialog, "下次启动切换图库", "当前数据库保留。目标不存在时会创建空库。确认切换？"))
         {
             return;
         }

@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "components/Views.h"
 #include "MainWindow.h"
 #include "library/BatchDownloader.h"
@@ -293,7 +294,12 @@ void MainWindow::organize(const QString &action)
     }
     if (action == "复制 PID" || action == "复制链接" || action == "复制文件")
     {
-        progress_->setText(copySelection(library_, cards, action));
+        const auto result = copySelection(library_, cards, action);
+        Style::notify(this, result);
+        if (!archive_->busy())
+        {
+            progress_->setText(result);
+        }
         return;
     }
     if (archive_->busy())

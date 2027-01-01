@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "components/Views.h"
 #include "Review.h"
 #include "Style.h"
@@ -263,10 +264,9 @@ void Review::backups(QWidget *parent, Library &library, const QStringList &ids)
             throw std::invalid_argument("请选择有文件地址的候选并核实页号。");
         }
         const auto path = writableRoot(library).path;
-        if (QMessageBox::question(&dialog, "确认保存权限与关联",
+        if (!Style::confirm(&dialog, "确认保存权限与关联",
             QString("确认有权保存 %1 帖子 %2 的文件，关联至 PID %3 p%4？\n独立副本保存在 %5")
-                .arg(c.site, c.post, c.pid).arg(index).arg(path),
-            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+                .arg(c.site, c.post, c.pid).arg(index).arg(path), QMessageBox::Cancel))
         {
             return;
         }

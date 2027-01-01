@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "components/Views.h"
 #include "MainWindow.h"
 #include "GalleryView.h"
@@ -284,7 +285,7 @@ void MainWindow::showCollections()
         {
             const auto key = name->text().trimmed();
             if (saved.contains(key) && saved.value(key) != expression->text()
-                && QMessageBox::question(&dialog, "更新分类", "替换已保存的查询条件？") != QMessageBox::Yes)
+                && !Style::confirm(&dialog, "更新分类", "替换已保存的查询条件？"))
             {
                 return;
             }
@@ -301,7 +302,7 @@ void MainWindow::showCollections()
     });
     connect(remove, &QPushButton::clicked, &dialog, [&]()
     {
-        if (list->currentItem() && QMessageBox::question(&dialog, "删除智能分类", "只删除当前分类条件，保留全部作品。") == QMessageBox::Yes)
+        if (list->currentItem() && Style::confirm(&dialog, "删除智能分类", "只删除当前分类条件，保留全部作品。", QMessageBox::No, Style::Button::Danger))
         {
             try
             {

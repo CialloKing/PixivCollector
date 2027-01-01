@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "components/Views.h"
 #include "DownloadForms.h"
 #include "Style.h"
@@ -81,8 +82,8 @@ void reviews(QWidget *parent, Database &db, Tasks &tasks)
     DownloadForms::action(buttons, "永久排除所选作品", [&]()
     {
         auto *item = list.currentItem();
-        if (item && QMessageBox::question(&dialog, "停止重评",
-            "从本任务及其关联计划排除此作品？其他任务和已有文件不受影响。") == QMessageBox::Yes)
+        if (item && Style::confirm(&dialog, "停止重评",
+            "从本任务及其关联计划排除此作品？其他任务和已有文件不受影响。"))
         {
             tasks.exclude(item->data(0, Qt::UserRole).toLongLong(), item->text(1));
             reload();
@@ -277,8 +278,8 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                 return;
             }
             const bool cancel = name == "取消计划";
-            if (cancel && QMessageBox::question(&dialog, name,
-                "取消此计划及其未完成的运行和重评？历史记录与文件将保留。") != QMessageBox::Yes)
+            if (cancel && !Style::confirm(&dialog, name,
+                "取消此计划及其未完成的运行和重评？历史记录与文件将保留。", QMessageBox::No, Style::Button::Danger))
             {
                 return;
             }

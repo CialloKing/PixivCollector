@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "DownloadForms.h"
 #include "download/Input.h"
 #include "Style.h"
@@ -53,9 +54,9 @@ public:
             {
                 throw std::invalid_argument("未找到可导入的 PixivBatchDownloader 图像作品。");
             }
-            if (!parsed.messages.isEmpty() && QMessageBox::question(this, "检查抓取结果",
+            if (!parsed.messages.isEmpty() && !Style::confirm(this, "检查抓取结果",
                 parsed.messages.mid(0, 5).join('\n') + QString("\n跳过 %1 项，导入 %2 件作品？")
-                    .arg(parsed.messages.size()).arg(parsed.pages.size())) != QMessageBox::Yes)
+                    .arg(parsed.messages.size()).arg(parsed.pages.size())))
             {
                 return;
             }

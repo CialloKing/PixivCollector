@@ -60,6 +60,7 @@ target_link_libraries(collector_core PUBLIC Qt6::Gui Qt6::Network Qt6::Concurren
 target_link_libraries(collector_core PRIVATE LibArchive::LibArchive)
 
 add_library(collector_widgets STATIC
+    apps/desktop/components/Feedback.cpp
     apps/desktop/components/Theme.cpp
     apps/desktop/components/Views.cpp
     apps/desktop/components/Widgets.cpp)

@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "components/Views.h"
 #include "AccountDialog.h"
 #include "LoginView.h"
@@ -224,9 +225,8 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
         run([this]()
         {
             const auto item = selected();
-            if (QMessageBox::question(this, "退出本机账号",
-                    "将清理此账号在本机的浏览数据，保留图库与作品来源。" + remote,
-                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+            if (Style::confirm(this, "退出本机账号",
+                    "将清理此账号在本机的浏览数据，保留图库与作品来源。" + remote, QMessageBox::No, Style::Button::Danger))
             {
                 background(item, true);
             }

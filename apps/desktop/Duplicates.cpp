@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "components/Views.h"
 #include "MainWindow.h"
 #include "ArchiveDialog.h"
@@ -42,8 +43,7 @@ void exclusions(QWidget *parent, Database &db)
     Style::action(buttons, "撤销所选规则", [&]()
     {
         auto *item = list.currentItem();
-        if (item && QMessageBox::question(&dialog, "撤销排除", "允许后续任务重新匹配所选范围？",
-            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
+        if (item && Style::confirm(&dialog, "撤销排除", "允许后续任务重新匹配所选范围？", QMessageBox::Cancel))
         {
             Query(db, "DELETE FROM exclusion WHERE kind=? AND value=? AND page=?",
                 item->text(0), item->text(1), item->data(2, Qt::UserRole).toLongLong()).next();

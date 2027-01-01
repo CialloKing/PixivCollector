@@ -1,3 +1,4 @@
+#include "components/Feedback.h"
 #include "Review.h"
 #include "Style.h"
 
@@ -90,7 +91,7 @@ bool Review::confirm(QWidget *parent, Database &db, const CopyPlan &plan)
     auto *apply = Style::action(row, plan.physical ? "继续删除…" : "确认执行", [&]()
     {
         dialog.accept();
-    });
+    }, plan.physical ? Style::Button::Danger : Style::Button::Primary);
     apply->setObjectName("applyCopy");
     apply->setEnabled(!plan.last);
     QObject::connect(last, &QCheckBox::toggled, apply, &QPushButton::setEnabled);
@@ -98,9 +99,8 @@ bool Review::confirm(QWidget *parent, Database &db, const CopyPlan &plan)
     {
         return false;
     }
-    if (plan.physical && QMessageBox::warning(parent, "确认移入回收站",
-        "移入回收站后请从 Windows 回收站恢复文件。\n\n" + QDir::toNativeSeparators(plan.item().file.path()),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+    if (plan.physical && !Style::confirm(parent, "确认移入回收站",
+        "移入回收站后请从 Windows 回收站恢复文件。\n\n" + QDir::toNativeSeparators(plan.item().file.path()), QMessageBox::Cancel, Style::Button::Danger))
     {
         return false;
     }
