@@ -48,6 +48,10 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto *view = window.findChild<GalleryView *>();
         QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
+        QTest::keyClick(view, Qt::Key_D, Qt::ControlModifier);
+        QTest::keyClick(view, Qt::Key_4);
+        QVERIFY(view->cards().first().marks.favorite);
+        QCOMPARE(view->cards().first().marks.rating, 4);
         const auto selected = view->selected();
         QVERIFY(selected);
         auto *search = window.findChild<QLineEdit *>("search");
@@ -57,6 +61,7 @@ private slots:
         QCOMPARE(search->text(), "123");
         QTest::keyClick(search, Qt::Key_Return);
         QCOMPARE(view->cards().size(), 1);
+        QCOMPARE(view->cards().first().marks.rating, 4);
         QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
         const Qt::Key keysToTest[] =
         {

@@ -197,6 +197,7 @@ QWidget *MainWindow::makeCanvas()
     row->addWidget(count_, 0, Qt::AlignVCenter);
     row->addStretch();
     buildTools(row);
+    row->addWidget(makeOrganize());
     auto *manage = button("图库目录", "folder", "icon");
     row->addWidget(manage);
     connect(manage, &QPushButton::clicked, archive_, &ArchiveDialog::manage);
@@ -440,6 +441,17 @@ void MainWindow::command(const QString &action)
     else if (action == "设置")
     {
         openSettings();
+    }
+    else
+    {
+        try
+        {
+            organize(action);
+        }
+        catch (const std::exception &e)
+        {
+            QMessageBox::warning(this, "整理未完成", QString::fromUtf8(e.what()));
+        }
     }
 }
 

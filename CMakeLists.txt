@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.2)
-project(PixivCollector VERSION 0.2.0 LANGUAGES CXX)
+project(PixivCollector VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,6 +32,7 @@ add_library(collector_desktop STATIC
     apps/desktop/Keys.cpp
     apps/desktop/Reader.cpp
     apps/desktop/MainWindow.cpp
+    apps/desktop/Organize.cpp
     apps/desktop/PageCanvas.cpp
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)

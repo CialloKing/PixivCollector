@@ -35,6 +35,9 @@ private:
     void command(const QString &action);
     void chooseScope(const QString &scope, const QString &expression = QString());
     void buildTools(QHBoxLayout *row);
+    QPushButton *makeOrganize();
+    void organize(const QString &action);
+    void review(const QString &action, const QList<Change> &plans);
     void editRules();
     void showCollections();
     void showTags();
@@ -47,6 +50,7 @@ private:
     Settings &settings_;
     QJsonObject reading_;
     QJsonObject bindings_;
+    QList<Change> undo_;
     Library &library_;
     ArchiveDialog *archive_;
     GalleryView *gallery_;

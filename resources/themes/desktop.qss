@@ -26,6 +26,12 @@ QListWidget { border: 1px solid @line; border-radius: 8px; background: @panel; c
 QListWidget::item { border-radius: 6px; padding: 12px; }
 QListWidget::item:selected { background: @selected; color: @accent; }
 QCheckBox { color: @text; }
+QMenu, QTableWidget { color: @text; background: @panel; border: 1px solid @line; }
+QMenu::item { padding: 7px 24px; }
+QMenu::item:selected { color: @accent; background: @selected; }
+QHeaderView::section { background: @background; color: @secondary; padding: 6px; border: none; }
+QTableWidget { gridline-color: @line; selection-background-color: @selected; selection-color: @text; }
+QPushButton::menu-indicator { width: 0; height: 0; }
 QPushButton[role="icon"], QPushButton[role="flat"], QPushButton[role="nav"] {
     background: transparent; border-color: transparent; padding: 0 8px;
 }
