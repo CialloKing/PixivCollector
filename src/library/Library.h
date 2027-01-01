@@ -1,6 +1,7 @@
 #pragma once
 
 #include "database/Database.h"
+#include "accounts/Accounts.h"
 
 #include <QLockFile>
 #include <QJsonObject>
@@ -129,6 +130,10 @@ public:
     ~Library();
 
     QString databasePath() const;
+    Accounts &accounts()
+    {
+        return *accounts_;
+    }
     QString thumbnailPath() const;
     QList<Root> roots();
     qint64 addRoot(const QString &path, const QString &pattern = QString());
@@ -151,4 +156,5 @@ private:
     QString path_;
     QLockFile lock_;
     std::unique_ptr<Database> db_;
+    std::unique_ptr<Accounts> accounts_;
 };

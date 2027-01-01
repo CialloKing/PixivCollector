@@ -168,6 +168,7 @@ Library::Library(const QString &path) : path_(QFileInfo(path).absoluteFilePath()
     }
     db_ = std::make_unique<Database>(path_, true);
     db_->initialize();
+    accounts_ = std::make_unique<Accounts>(*db_);
     db_->script(R"(
         CREATE TEMP TABLE offline(root_id INTEGER PRIMARY KEY);
         CREATE TEMP VIEW files AS

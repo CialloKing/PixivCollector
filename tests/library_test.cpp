@@ -15,6 +15,38 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void accounts()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("图库.db");
+        {
+            Library library(path);
+            auto &accounts = library.accounts();
+            auto first = accounts.verify(accounts.begin(), "11", "甲");
+            auto second = accounts.verify(accounts.begin(), "22", "乙");
+            QVERIFY(first.profile != second.profile);
+            accounts.select("22");
+            auto a = accounts.session("11");
+            auto b = accounts.session("22");
+            QVERIFY(accounts.active(a) && accounts.active(b));
+            accounts.expire(a);
+            QVERIFY(!accounts.active(a) && accounts.active(b));
+            QVERIFY_THROWS_EXCEPTION(std::runtime_error, accounts.verify(accounts.begin("11"), "22", "乙"));
+            auto late = accounts.begin("11");
+            accounts.signOut("11");
+            QVERIFY_THROWS_EXCEPTION(std::runtime_error, accounts.verify(late, "11", "甲"));
+            QCOMPARE(accounts.verify(accounts.begin("11"), "11", "甲").profile, first.profile);
+            accounts.expire(a);
+            QVERIFY(accounts.active(accounts.session("11")) && !accounts.active(accounts.session("11", true)));
+            QVERIFY_THROWS_EXCEPTION(std::runtime_error, accounts.observe(a, 1, Observation()));
+        }
+        Library reopened(path);
+        auto &accounts = reopened.accounts();
+        QCOMPARE(accounts.list().size(), 2);
+        QVERIFY(accounts.list().last().selected);
+        QVERIFY(!accounts.active(accounts.session("22")));
+    }
+
     void fileChanges()
     {
         QTemporaryDir dir;
@@ -309,6 +341,8 @@ private slots:
         Database db(dir.filePath("图库.db"), true);
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
+                  "DROP TABLE work_origin; DROP TABLE account_work; DROP TABLE account_artist;"
+                  "DROP TABLE account; ALTER TABLE work DROP COLUMN artist_id;"
                   "DROP TABLE source_info; DROP TABLE local_work; DROP TABLE dictionary;"
                   "DROP TABLE smart_collection; DROP TABLE file_operation;"
                   "DROP TABLE scan_run; DROP TABLE hash_candidate; DROP TRIGGER release_local;"

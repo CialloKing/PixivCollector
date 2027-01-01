@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 3;
+constexpr int schemaVersion = 4;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -67,6 +67,26 @@ constexpr auto collectionSchema = R"(
     CREATE TABLE file_operation(
         id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL REFERENCES file_location,
         source TEXT NOT NULL,target TEXT NOT NULL,hash TEXT NOT NULL,state TEXT NOT NULL);
+)";
+
+constexpr auto accountSchema = R"(
+    -- 便携库只保存身份和选择。登录状态必须在本机重新验证。
+    CREATE TABLE account(
+        uid TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, profile TEXT NOT NULL UNIQUE,
+        verified_at INTEGER NOT NULL, selected INTEGER NOT NULL DEFAULT 0);
+    CREATE UNIQUE INDEX current_account ON account(selected) WHERE selected=1;
+    CREATE TABLE account_work(
+        uid TEXT NOT NULL REFERENCES account, work_id INTEGER NOT NULL REFERENCES work,
+        bookmarked INTEGER, PRIMARY KEY(uid,work_id));
+    CREATE TABLE account_artist(
+        uid TEXT NOT NULL REFERENCES account, artist TEXT NOT NULL, following INTEGER NOT NULL,
+        PRIMARY KEY(uid,artist));
+    CREATE TABLE work_origin(
+        uid TEXT NOT NULL, work_id INTEGER NOT NULL, kind TEXT NOT NULL,
+        first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY(uid,work_id,kind),
+        FOREIGN KEY(uid,work_id) REFERENCES account_work);
+    CREATE INDEX origins_by_work ON work_origin(work_id,uid);
+    ALTER TABLE work ADD COLUMN artist_id TEXT;
 )";
 
 qint64 scalar(Database &db, const char *sql)
@@ -171,9 +191,13 @@ void Database::initialize()
         {
             script(scanSchema);
         }
-        else
+        else if (i == 3)
         {
             script(collectionSchema);
+        }
+        else if (i == 4)
+        {
+            script(accountSchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());

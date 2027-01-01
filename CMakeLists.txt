@@ -13,6 +13,7 @@ find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(unofficial-webview2 CONFIG REQUIRED)
 qt_standard_project_setup()
 add_library(collector_core STATIC
+    src/accounts/Accounts.cpp
     src/core/Settings.cpp
     src/image/Tile.cpp
     src/database/Database.cpp
