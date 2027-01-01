@@ -395,6 +395,8 @@ void Database::initialize()
             run INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', attempts INTEGER NOT NULL DEFAULT 0,
             wake INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
             PRIMARY KEY(plan,pid), FOREIGN KEY(run,pid) REFERENCES discovery);
+        -- 按入队顺序取下一页，避免每填补一个空位就按 id 重排整批待下载页。
+        CREATE INDEX IF NOT EXISTS queued_page ON task_page(run,id) WHERE state='queued';
         CREATE INDEX IF NOT EXISTS pending_artist_bookmark ON artist_bookmark(wake,run) WHERE state='waiting';
     )");
     trackGallery(*this);

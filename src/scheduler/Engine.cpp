@@ -360,7 +360,8 @@ bool Engine::start(const Run &run)
 {
     auto &db = library_.database();
     Query rows(db, R"(
-        SELECT id,pid,page FROM task_page WHERE run=? AND state='queued' AND wake<=? ORDER BY id)",
+        SELECT id,pid,page FROM task_page INDEXED BY queued_page
+        WHERE run=? AND state='queued' AND wake<=? ORDER BY id)",
         run.id, QDateTime::currentSecsSinceEpoch());
     while (rows.next())
     {
