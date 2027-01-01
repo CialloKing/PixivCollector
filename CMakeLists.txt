@@ -14,6 +14,7 @@ qt_standard_project_setup()
 add_library(collector_core STATIC
     src/core/Settings.cpp
     src/database/Database.cpp
+    src/library/Library.cpp
     src/library/Recognition.cpp)
 target_include_directories(collector_core PUBLIC src)
 target_link_libraries(collector_core PUBLIC Qt6::Gui unofficial::sqlite3::sqlite3)

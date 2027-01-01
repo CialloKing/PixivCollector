@@ -1,5 +1,6 @@
 #include "database/Database.h"
 #include "library/Recognition.h"
+#include "library/Library.h"
 
 #include <QImageReader>
 #include <QTemporaryDir>
@@ -10,6 +11,27 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void roots()
+    {
+        QTemporaryDir dir;
+        QDir tree(dir.path());
+        QVERIFY(tree.mkpath("照片/子目录") && tree.mkpath("漫画"));
+        Library library(dir.filePath("data/index.db"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, Library(library.databasePath()));
+        const auto id = library.addRoot(tree.filePath("照片"));
+        library.setDefault(id);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, library.addRoot(tree.filePath("照片/子目录")));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, library.addRoot(tree.filePath("照片")));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, library.relocate(id, tree.filePath("漫画")));
+        library.setDefault(library.addRoot(tree.filePath("漫画")));
+        QVERIFY(tree.rename("照片", "新路径"));
+        QVERIFY(!library.roots().first().online);
+        library.relocate(id, tree.filePath("新路径"));
+        const auto roots = library.roots();
+        QVERIFY(roots.first().online && !roots.first().writable && roots.last().writable);
+        QVERIFY(library.gallery().cards.isEmpty());
+    }
+
     void recognition()
     {
         QVERIFY(QImageReader::supportedImageFormats().contains("jpeg"));

@@ -1,0 +1,335 @@
+#include "Library.h"
+#include "Recognition.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QUuid>
+#include <qt_windows.h>
+
+namespace
+{
+// 盘符、卷标和路径都可被复用。目录和文件使用同卷稳定的文件编号辨别。
+QString identity(const QString &path, bool directory)
+{
+    const auto native = QDir::toNativeSeparators(path).toStdWString();
+    const auto handle = CreateFileW(native.c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        return QString();
+    }
+    BY_HANDLE_FILE_INFORMATION info;
+    const bool success = GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    if (!success || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        || bool(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != directory
+        || !(info.nFileIndexHigh || info.nFileIndexLow))
+    {
+        return QString();
+    }
+    const QString key = QString("%1:%2:%3").arg(info.dwVolumeSerialNumber)
+        .arg(info.nFileIndexHigh).arg(info.nFileIndexLow);
+    if (directory)
+    {
+        return key;
+    }
+    return key + QString(":%1:%2:%3:%4").arg(info.nFileSizeHigh).arg(info.nFileSizeLow)
+        .arg(info.ftLastWriteTime.dwHighDateTime).arg(info.ftLastWriteTime.dwLowDateTime);
+}
+
+bool containsPath(QString parent, const QString &path)
+{
+    if (!parent.endsWith('/'))
+    {
+        parent += '/';
+    }
+    return path.startsWith(parent, Qt::CaseInsensitive);
+}
+
+bool ancestor(const QString &key, const QString &path)
+{
+    auto dir = QDir(path);
+    while (dir.cdUp())
+    {
+        if (directoryIdentity(dir.absolutePath()) == key)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+Location readFile(const Query &row)
+{
+    Location file;
+    file.id = row.number();
+    file.root = row.text(1);
+    file.identity = row.text(2);
+    file.relative = row.text(3);
+    file.stamp = row.text(4);
+    file.status = row.text(5);
+    file.hash = row.text(6);
+    file.size = QSize(int(row.number(7)), int(row.number(8)));
+    file.bytes = row.number(9);
+    file.page = int(row.number(10));
+    return file;
+}
+}
+
+QString fileStamp(const QString &path)
+{
+    return identity(path, false);
+}
+
+QString directoryIdentity(const QString &path)
+{
+    return identity(path, true);
+}
+
+QString Location::path() const
+{
+    return QDir(root).filePath(relative);
+}
+
+bool Location::available() const
+{
+    if (status != "ok" || QDir::isAbsolutePath(relative) || relative.split('/').contains("..")
+        || directoryIdentity(root) != identity || fileStamp(path()) != stamp)
+    {
+        return false;
+    }
+    // 扫描结束后子目录也可能换成联接点，打开前再查一次路径。
+    auto parent = QFileInfo(path()).absoluteDir();
+    while (parent.absolutePath() != root)
+    {
+        if (directoryIdentity(parent.absolutePath()).isEmpty() || !parent.cdUp())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+Library::Library(const QString &path) : path_(QFileInfo(path).absoluteFilePath()), lock_(path_ + ".lock")
+{
+    if (!QFileInfo(path_).absoluteDir().mkpath("."))
+    {
+        throw std::runtime_error("无法创建图库目录。");
+    }
+    lock_.setStaleLockTime(0);
+    if (!lock_.tryLock())
+    {
+        throw std::runtime_error("图库正在使用或锁文件不可写。");
+    }
+    db_ = std::make_unique<Database>(path_, true);
+    db_->initialize();
+    db_->script(R"(
+        CREATE TEMP TABLE offline(root_id INTEGER PRIMARY KEY);
+        CREATE TEMP VIEW files AS
+            SELECT f.id,r.path AS root,r.identity,f.path,f.stamp,
+                CASE WHEN o.root_id IS NOT NULL THEN 'offline'
+                     WHEN s.state NOT IN ('ready','new') AND f.seen<>s.generation THEN 'unchecked'
+                     ELSE f.status END AS availability,
+                b.sha256,b.width,b.height,b.bytes,coalesce(f.page_no,-1) AS page,
+                f.work_id,f.title,f.artist,f.evidence,f.manual,f.metadata
+            FROM file_location f JOIN library_root r ON f.root_id=r.id
+            JOIN scan_run s ON r.id=s.root_id JOIN blob_content b ON f.content_id=b.id
+            LEFT JOIN offline o ON f.root_id=o.root_id;
+    )");
+}
+
+Library::~Library()
+{
+    // 标记失败时保留未正常退出状态，下一次打开会重新校验。
+    sqlite3_exec(db_->handle(), "UPDATE library SET clean_exit=1", nullptr, nullptr, nullptr);
+}
+
+QString Library::databasePath() const
+{
+    return path_;
+}
+
+QList<Root> Library::roots()
+{
+    Query rows(*db_, R"(
+        SELECT r.id,r.path,r.identity,r.pattern,r.writable,s.state,s.message
+        FROM library_root r JOIN scan_run s ON r.id=s.root_id ORDER BY r.id)");
+    QList<Root> result;
+    while (rows.next())
+    {
+        Root root;
+        root.id = rows.number();
+        root.path = rows.text(1);
+        root.identity = rows.text(2);
+        root.pattern = rows.text(3);
+        root.writable = rows.number(4);
+        root.state = rows.text(5);
+        root.message = rows.text(6);
+        root.online = directoryIdentity(root.path) == root.identity;
+        result.append(root);
+    }
+    return result;
+}
+
+QString Library::validateRoot(const QString &path, qint64 except)
+{
+    const auto canonical = QFileInfo(path).canonicalFilePath();
+    const auto key = directoryIdentity(canonical);
+    if (canonical.isEmpty() || key.isEmpty() || directoryIdentity(path) != key)
+    {
+        throw std::runtime_error("无法核实目录身份，请选择可访问的实际目录。");
+    }
+    if (containsPath(canonical, path_) || ancestor(key, QFileInfo(path_).absolutePath())
+        || directoryIdentity(QFileInfo(path_).absolutePath()) == key)
+    {
+        throw std::runtime_error("图片目录不能包含当前图库数据库。");
+    }
+    for (const Root &root : roots())
+    {
+        if (root.id != except && (root.identity == key || !root.path.compare(canonical, Qt::CaseInsensitive)
+            || containsPath(canonical, root.path) || containsPath(root.path, canonical)
+            || ancestor(root.identity, canonical) || (root.online && ancestor(key, root.path))))
+        {
+            throw std::runtime_error("此目录与已有目录重复或嵌套。换盘符请使用重新定位。");
+        }
+    }
+    return canonical;
+}
+
+qint64 Library::addRoot(const QString &path, const QString &pattern)
+{
+    compilePattern(pattern);
+    const auto canonical = validateRoot(path);
+    Transaction tx(*db_);
+    Query(*db_, "INSERT INTO library_root(path,identity,pattern) VALUES(?,?,?)",
+          canonical, directoryIdentity(canonical), pattern).next();
+    const auto id = sqlite3_last_insert_rowid(db_->handle());
+    Query(*db_, "INSERT INTO scan_run(root_id,generation,state) VALUES(?,0,'new')", id).next();
+    tx.commit();
+    return id;
+}
+
+void Library::relocate(qint64 root, const QString &path)
+{
+    const auto canonical = validateRoot(path, root);
+    Query(*db_, "UPDATE library_root SET path=? WHERE id=? AND identity=?",
+        canonical, root, directoryIdentity(canonical)).next();
+    if (!sqlite3_changes(db_->handle()))
+    {
+        throw std::runtime_error("卷或目录身份不符，已保留原关联。");
+    }
+}
+
+void Library::setDefault(qint64 root)
+{
+    for (const auto &item : roots())
+    {
+        if (item.id == root && item.online && QFileInfo(item.path).isWritable())
+        {
+            Transaction tx(*db_);
+            db_->script("UPDATE library_root SET writable=0 WHERE writable=1");
+            Query(*db_, "UPDATE library_root SET writable=1 WHERE id=?", root).next();
+            tx.commit();
+            return;
+        }
+    }
+    throw std::runtime_error("该目录离线或不可写，无法设为默认归档位置。");
+}
+
+qint64 assignWork(Database &db, const QString &pid, int page, qint64 localId)
+{
+    if (pid.isEmpty() && localId)
+    {
+        return localId;
+    }
+    const QString site = pid.isEmpty() ? "local" : "pixiv";
+    const auto key = pid.isEmpty() ? QUuid::createUuid().toString(QUuid::Id128) : pid;
+    Query(db, "INSERT OR IGNORE INTO work(site,external_id,added_at) VALUES(?,?,?)",
+        site, key, QDateTime::currentMSecsSinceEpoch()).next();
+    Query row(db, "SELECT id FROM work WHERE site=? AND external_id=?", site, key);
+    row.next();
+    const auto work = row.number();
+    if (page >= 0)
+    {
+        Query(db, "INSERT OR IGNORE INTO page VALUES(?,?)", work, page).next();
+    }
+    return work;
+}
+
+qint64 Library::confirm(qint64 file, const QString &pid, int page)
+{
+    if (!validPid(pid) || page < -1)
+    {
+        throw std::runtime_error("请填写有效的 PID。页号可留空。");
+    }
+    Transaction tx(*db_);
+    const auto work = assignWork(*db_, pid, page);
+    Query(*db_, "UPDATE file_location SET work_id=?,page_no=nullif(?,-1),manual=1 WHERE id=?",
+        work, page, file).next();
+    if (!sqlite3_changes(db_->handle()))
+    {
+        throw std::runtime_error("找不到此文件记录。");
+    }
+    tx.commit();
+    return work;
+}
+
+Gallery Library::gallery(bool pendingOnly)
+{
+    db_->script("DELETE FROM offline");
+    for (const Root &root : roots())
+    {
+        if (!root.online)
+        {
+            Query(*db_, "INSERT INTO offline VALUES(?)", root.id).next();
+        }
+    }
+    Query rows(*db_, R"(
+        WITH groups AS (
+            SELECT work_id, count(*) AS count_files, count(DISTINCT page_no) AS pages,
+                   max(page_no IS NULL) AS pending, sum(b.bytes) AS total,
+                   max(title) AS title,max(artist) AS artist
+            FROM file_location JOIN blob_content b ON b.id=content_id
+            GROUP BY work_id HAVING ?=0 OR max(page_no IS NULL))
+        SELECT f.id,f.root,f.identity,f.path,f.stamp,f.availability,f.sha256,f.width,f.height,f.bytes,f.page,
+               w.id,CASE WHEN w.site='pixiv' THEN w.external_id END,g.title,g.artist,
+               g.pages,g.count_files,g.pending,g.total
+        FROM groups g JOIN work w ON w.id=g.work_id
+        JOIN files f ON f.id=(SELECT id FROM files WHERE work_id=w.id
+                              ORDER BY availability!='ok',page=-1,page,id LIMIT 1)
+        ORDER BY w.added_at DESC,w.id DESC)", pendingOnly);
+    Gallery result;
+    while (rows.next())
+    {
+        Card card;
+        card.cover = readFile(rows);
+        card.id = rows.number(11);
+        card.pid = rows.text(12);
+        card.title = rows.text(13);
+        card.artist = rows.text(14);
+        card.pages = int(rows.number(15));
+        card.files = int(rows.number(16));
+        card.pending = rows.number(17);
+        result.files += card.files;
+        result.bytes += rows.number(18);
+        result.cards.append(card);
+    }
+    return result;
+}
+
+QList<Location> Library::locations(qint64 work)
+{
+    Query rows(*db_, R"(
+        SELECT id,root,identity,path,stamp,availability,sha256,width,height,bytes,page,evidence,manual,metadata
+        FROM files WHERE work_id=? ORDER BY page=-1,page,id)", work);
+    QList<Location> result;
+    while (rows.next())
+    {
+        auto file = readFile(rows);
+        file.evidence = (rows.number(12) ? "人工确认\n" : QString()) + rows.text(11);
+        file.metadata = rows.text(13);
+        result.append(file);
+    }
+    return result;
+}
