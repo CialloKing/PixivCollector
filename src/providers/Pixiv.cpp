@@ -1,5 +1,9 @@
 #include "Pixiv.h"
 #include "library/Recognition.h"
+#include "image/Ugoira.h"
+#include <QJsonDocument>
+#include <QCryptographicHash>
+#include <QRegularExpression>
 
 #include <QDateTime>
 #include <QUrlQuery>
@@ -95,7 +99,7 @@ QUrl request(const QString &entry, const QString &uid, const QJsonObject &option
     }
     else
     {
-        path = "/ajax/illust/" + id(word) + (entry == "页" ? "/pages" : "");
+        path = "/ajax/illust/" + id(word) + (entry == "页" ? "/pages" : entry == "动图" ? "/ugoira_meta" : "");
     }
     QUrl url("https://www.pixiv.net" + path, QUrl::StrictMode);
     url.setQuery(args);
@@ -272,6 +276,31 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
 
 QJsonArray pages(const QJsonObject &work, const QJsonObject &reply)
 {
+    if (work.value("type") == "ugoira")
+    {
+        const auto meta = body(reply).toObject();
+        const auto original = media(meta.value("originalSrc"));
+        const QUrl url(original);
+        const auto frames = meta.value("frames").toArray();
+        Ugoira::schedule(frames);
+        const QRegularExpression filename("^" + id(work.value("id")) + "_ugoira[0-9]+x[0-9]+\\.zip$");
+        if (work.value("pageCount") != 1 || !url.path().startsWith("/img-zip-ugoira/")
+            || !filename.match(url.fileName()).hasMatch())
+        {
+            throw std::runtime_error("动图缺少匹配 PID 的原始 ZIP 地址。");
+        }
+        QJsonObject page;
+        page.insert("page", 0);
+        page.insert("url", original);
+        page.insert("ext", "zip");
+        page.insert("version", url.path());
+        page.insert("frames", frames);
+        const auto table = QJsonDocument(frames).toJson(QJsonDocument::Compact);
+        page.insert("timelineHash", QString::fromLatin1(QCryptographicHash::hash(table, QCryptographicHash::Sha256).toHex()));
+        QJsonArray result;
+        result.append(page);
+        return result;
+    }
     const auto values = body(reply).toArray();
     if (values.isEmpty() || values.size() != work.value("pageCount").toInt())
     {

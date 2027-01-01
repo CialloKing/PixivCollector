@@ -1,5 +1,5 @@
-#include "library/Media.h"
 #include "Archive.h"
+#include "library/Animation.h"
 #include "download/Input.h"
 #include "library/Content.h"
 #include "image/Tile.h"
@@ -80,6 +80,33 @@ void sidecar(Database &db, const Root &root, qint64 work, const QString &target,
         pages.append(page);
     }
     info.insert("pages", pages);
+    QJsonArray assets;
+    for (const auto &item : ::versions(db, work))
+    {
+        auto details = item.details;
+        details.remove("coverStamp");
+        details.remove("timelineStamp");
+        details.insert("role", item.kind);
+        details.insert("id", item.id);
+        details.insert("page", item.file.page);
+        details.insert("sha256", item.file.hash);
+        details.insert("bytes", item.file.bytes);
+        details.insert("preferred", item.preferred);
+        if (item.parent)
+        {
+            details.insert("parent", item.parent);
+        }
+        if (item.kind == "ugoira")
+        {
+            details.insert("timeline", Ugoira::table(item).relative);
+        }
+        details.insert("relativePath", item.file.relative);
+        assets.append(details);
+    }
+    if (!assets.isEmpty())
+    {
+        info.insert("media", assets);
+    }
     const auto data = QJsonDocument(info).toJson();
     const auto hash = sha(data);
     const bool exists = QFileInfo::exists(dest);
@@ -214,6 +241,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         return result;
     }
     const auto version = page.value("version").toString();
+    const bool animated = info.value("type") == "ugoira";
     if (!Pixiv::image(url) || url.path() != version || !QRegularExpression("^[a-f0-9]{32}$").match(part).hasMatch()
         || relative != targetName(job.run.options.value("pattern").toString(defaultPattern), info, page,
             job.run.options.value("today").toString()))
@@ -221,6 +249,34 @@ Result process(const Job &job, Transfer transfer, Database &db)
         throw std::runtime_error("原图路径或来源与快照不符。");
     }
     bool reuse = false;
+    qint64 package = 0;
+    QByteArray timeline;
+    if (animated)
+    {
+        QJsonObject meta;
+        meta.insert("originalSrc", page.value("url"));
+        meta.insert("frames", page.value("frames"));
+        QJsonObject reply;
+        reply.insert("body", meta);
+        const auto validated = Pixiv::pages(info, reply).first().toObject();
+        if (page.value("ext") != "zip" || validated.value("timelineHash") != page.value("timelineHash"))
+        {
+            throw std::runtime_error("动图时间表或目标扩展名与快照不符。");
+        }
+        timeline = QJsonDocument(page.value("frames").toArray()).toJson(QJsonDocument::Compact);
+        for (const auto &asset : versions(db, work))
+        {
+            if (asset.kind == "ugoira" && asset.details.value("source") == version
+                && asset.details.value("timelineHash") == page.value("timelineHash")
+                && verified(asset.file) && verified(Ugoira::table(asset)))
+            {
+                package = asset.id;
+                reuse = true;
+                break;
+            }
+        }
+    }
+    else
     {
         Query known(db, R"(
             SELECT r.path,r.identity,f.path,f.stamp,b.sha256 FROM original o
@@ -275,8 +331,8 @@ Result process(const Job &job, Transfer transfer, Database &db)
         const auto format = QString::fromLatin1(reader.format()).replace("jpeg", "jpg");
         const auto size = orientedSize(reader);
         const auto expected = page.value("bytes").toInteger(-1);
-        if (stamp.isEmpty() || size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
-            || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull()
+        if (stamp.isEmpty() || (!animated && (size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
+            || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull()))
             || fileStamp(path) != stamp || fileDigest(path) != hash)
         {
             Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
@@ -310,27 +366,48 @@ Result process(const Job &job, Transfer transfer, Database &db)
         {
             throw std::runtime_error("同名文件内容不同，已保留，请更改模板。");
         }
-        reuse = shareFile(db, work, job.page, version, hash, QFileInfo(path).size(), exists ? dest : QString());
-        if (!reuse)
+        if (animated)
         {
-            if (!exists && (!staged || fileStamp(temp) != stamp
-                || !MoveFileW(QDir::toNativeSeparators(temp).toStdWString().c_str(),
-                              QDir::toNativeSeparators(dest).toStdWString().c_str())))
+            tx.commit();
+            const auto zip = Ugoira::read(path);
+            if (Ugoira::hash(zip) != hash)
             {
-                throw std::runtime_error("移动原图失败，已保留临时文件。");
+                throw std::runtime_error("动图原包已变化。");
             }
-            registerFile(db, job, root, work, relative, hash, version, size, format);
-            reuse = staged && exists;
+            Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop);
+        }
+        else
+        {
+            reuse = shareFile(db, work, job.page, version, hash, QFileInfo(path).size(), exists ? dest : QString());
+            if (!reuse)
+            {
+                if (!exists && (!staged || fileStamp(temp) != stamp
+                    || !MoveFileW(QDir::toNativeSeparators(temp).toStdWString().c_str(),
+                                  QDir::toNativeSeparators(dest).toStdWString().c_str())))
+                {
+                    throw std::runtime_error("移动原图失败，已保留临时文件。");
+                }
+                registerFile(db, job, root, work, relative, hash, version, size, format);
+                reuse = staged && exists;
+            }
+            tx.commit();
         }
         Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
-        tx.commit();
-        if (staged && reuse && fileStamp(temp) == stamp)
+        if (staged && (reuse || animated) && fileStamp(temp) == stamp)
         {
             QFile::remove(temp);
         }
     }
     QMutexLocker lock(&writer);
     // 只有经过磁盘校验的版本才能成为当前版本，也允许站点恢复先前的原图。
+    if (package)
+    {
+        Transaction tx(db);
+        Query(db, "UPDATE media SET preferred=0 WHERE work_id=? AND kind='ugoira'", work).next();
+        Query(db, "UPDATE media SET preferred=1 WHERE id=?", package).next();
+        tx.commit();
+    }
+    else if (!animated)
     {
         Transaction tx(db);
         Query(db, "UPDATE original SET preferred=0 WHERE work_id=? AND page_no=? AND preferred=1",

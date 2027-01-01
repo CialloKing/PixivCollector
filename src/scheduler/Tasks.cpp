@@ -4,6 +4,7 @@
 #include "providers/Pixiv.h"
 #include "library/Recognition.h"
 #include "library/Content.h"
+#include "library/Animation.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -187,7 +188,8 @@ Request Tasks::next(const Run &run)
         request.work = decode(pending.text(1));
         QJsonObject options;
         options.insert("query", request.pid);
-        request.url = Pixiv::request(request.work.isEmpty() ? "作品" : "页", run.uid, options, 0);
+        const auto kind = request.work.isEmpty() ? "作品" : request.work.value("type") == "ugoira" ? "动图" : "页";
+        request.url = Pixiv::request(kind, run.uid, options, 0);
     }
     else if (!run.complete)
     {
@@ -323,6 +325,25 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
                 {
                     break;
                 }
+            }
+        }
+        if (page.contains("frames"))
+        {
+            for (const auto &asset : versions(db_, id))
+            {
+                if (asset.kind != "ugoira")
+                {
+                    continue;
+                }
+                const bool same = asset.details.value("source") == page.value("version")
+                    && asset.details.value("timelineHash") == page.value("timelineHash");
+                if (same)
+                {
+                    state = asset.file.available() && Ugoira::table(asset).available() ? "已下载" : "缺页";
+                    break;
+                }
+                state = "旧版本";
+                page.insert("revision", true);
             }
         }
         page.insert("local", state);

@@ -1,4 +1,9 @@
 #include "image/Ugoira.h"
+#include "library/Animation.h"
+#include "download/Archive.h"
+#include <QDir>
+#include <QTemporaryDir>
+#include <QJsonDocument>
 #include <archive.h>
 #include <archive_entry.h>
 #include <QBuffer>
@@ -44,6 +49,54 @@ class MediaTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void archiveFrames()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkdir("原件");
+        Library library(dir.filePath("media.db"));
+        library.accounts().verify(library.accounts().begin(), "42", "甲");
+        Tasks tasks(library);
+        tasks.create("作品", "42", library.addRoot(dir.filePath("原件")),
+            decode(R"({"input":{"11":[]},"mode":"直接下载","pattern":"{pid}.{ext}"})"));
+        const auto next = [&]()
+        {
+            return tasks.next(tasks.list().first());
+        };
+        tasks.receive(next(), decode(R"({"body":{"id":"11","userId":"9","illustType":2,"pageCount":1}})"));
+        const auto request = next();
+        QVERIFY(request.url.path().endsWith("/ugoira_meta"));
+        QJsonObject meta;
+        meta.insert("originalSrc", "https://i.pximg.net/img-zip-ugoira/img/11_ugoira63x49.zip");
+        meta.insert("frames", QJsonDocument::fromJson(timeline).array());
+        QJsonObject response;
+        response.insert("body", meta);
+        tasks.receive(request, response);
+        next();
+        Job job;
+        job.pid = "11";
+        job.id = 1;
+        job.run = tasks.list().first();
+        job.database = library.databasePath();
+        const auto transfer = [](const QUrl &, const QString &path, const QNetworkProxy &, Network::Budget &,
+            const QByteArray &, const std::function<void(const QByteArray &)> &)
+        {
+            storeBytes(path, bundle());
+            return Network::Result();
+        };
+        const auto result = archive(job, transfer);
+        QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
+        const auto card = library.gallery().cards.first();
+        QVERIFY(card.animated && !card.incomplete() && card.cover.available());
+        const auto asset = versions(library.database()).first();
+        QCOMPARE(Ugoira::load(asset).duration, 400);
+        QVERIFY(QFileInfo::exists(dir.filePath("原件/11.json")));
+        library.database().script("UPDATE task_page SET state='queued'");
+        QCOMPARE(archive(job, transfer).state, Network::Result::Success);
+        QCOMPARE(versions(library.database()).size(), 1);
+        QVERIFY(QFile::remove(Ugoira::table(asset).path()));
+        QVERIFY(library.gallery().cards.first().incomplete());
+    }
+
     void frames()
     {
         const auto zip = bundle();

@@ -34,6 +34,7 @@ add_library(collector_core STATIC
     src/database/Database.cpp
     src/library/Library.cpp
     src/library/Media.cpp
+    src/library/Animation.cpp
     src/library/Availability.cpp
     src/library/Collection.cpp
     src/library/Content.cpp

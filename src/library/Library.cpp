@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "Media.h"
+#include "Animation.h"
 #include "Recognition.h"
 
 #include <QDateTime>
@@ -455,14 +456,29 @@ Gallery Library::gallery(bool pendingOnly)
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
         card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
+        card.animated = card.source.value("type") == "ugoira";
         for (const auto &asset : assets.take(card.id))
         {
             card.versions << asset.label();
+            if (asset.kind == "ugoira" && asset.preferred)
+            {
+                card.animated = true;
+                card.cover = Ugoira::cover(asset);
+                card.present = asset.file.available() && Ugoira::table(asset).available() ? 1 : 0;
+                card.pages = card.present;
+                card.highest = 0;
+                card.bytes += asset.file.bytes + Ugoira::table(asset).bytes;
+                ++card.files;
+            }
             if (asset.kind == "backup" && asset.file.available()
                 && (card.cover.status != "ok" || (asset.preferred && card.cover.page == asset.file.page)))
             {
                 card.cover = asset.file;
             }
+        }
+        if (card.animated && card.cover.id >= 0)
+        {
+            card.present = 0;
         }
         if (card.title.isEmpty() || !card.origins.isEmpty())
         {
