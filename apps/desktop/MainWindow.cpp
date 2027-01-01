@@ -169,8 +169,8 @@ QWidget *MainWindow::makeHeader()
     connect(account, &QPushButton::clicked, accounts_, &AccountDialog::manage);
     connect(accounts_, &AccountDialog::currentChanged, account, [account](const QString &name, const QString &description)
     {
-        account->setText(account->fontMetrics().elidedText(name, Qt::ElideRight, 88));
-        account->setToolTip(description);
+        account->setText(account->fontMetrics().elidedText(name, Qt::ElideRight, 88).replace("&", "&&"));
+        account->setToolTip(description.toHtmlEscaped());
     });
     connect(accounts_, &AccountDialog::filter, this, [this](const QString &uid)
     {

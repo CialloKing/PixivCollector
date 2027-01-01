@@ -24,6 +24,7 @@ signals:
     void currentChanged(const QString &name, const QString &description);
 
 private:
+    void done(int result) override;
     void reload(const QString &select = QString());
     void updateActions();
     void login(const QString &uid);
@@ -36,6 +37,7 @@ private:
     QList<Account> rows_;
     QHash<QString, QString> messages_;
     QSet<QString> pending_;
+    int clearing_ = 0;
     QTableWidget *table_;
     QLabel *notice_;
     QLabel *runtime_;

@@ -79,6 +79,7 @@ struct LoginView::Browser
     quint64 navigation = 0;
     bool clearing = false;
     bool ready = false;
+    bool initialized = false;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     ~Browser()
@@ -157,6 +158,16 @@ struct LoginView::Browser
 
     void navigate(LPCWSTR page)
     {
+        // 清理全部浏览数据也会重置配置，在首次加载页面前重新禁用自动保存。
+        ComPtr<ICoreWebView2Settings> settings;
+        ComPtr<ICoreWebView2Settings4> privacy;
+        if (mode != Logout && (FAILED(web->get_Settings(&settings)) || FAILED(settings.As(&privacy))
+            || FAILED(privacy->put_IsPasswordAutosaveEnabled(FALSE))
+            || FAILED(privacy->put_IsGeneralAutofillEnabled(FALSE))))
+        {
+            failure("无法关闭浏览器的自动填充，请更新 WebView2 后重试。");
+            return;
+        }
         ready = true;
         if (FAILED(web->Navigate(page)))
         {
@@ -243,14 +254,11 @@ struct LoginView::Browser
         ComPtr<ICoreWebView2> base;
         ComPtr<ICoreWebView2Controller4> drag;
         ComPtr<ICoreWebView2Settings> settings;
-        ComPtr<ICoreWebView2Settings4> privacy;
         ComPtr<ICoreWebView2Profile> current;
         if (FAILED(controller->get_CoreWebView2(&base)) || FAILED(base.As(&web))
             || FAILED(controller.As(&drag)) || FAILED(drag->put_AllowExternalDrop(FALSE))
             || FAILED(web->get_Profile(&current)) || FAILED(current.As(&profile))
-            || FAILED(web->get_Settings(&settings)) || FAILED(settings.As(&privacy))
-            || FAILED(privacy->put_IsPasswordAutosaveEnabled(FALSE))
-            || FAILED(privacy->put_IsGeneralAutofillEnabled(FALSE))
+            || FAILED(web->get_Settings(&settings))
             || FAILED(settings->put_AreHostObjectsAllowed(FALSE))
             || FAILED(settings->put_IsWebMessageEnabled(FALSE))
             || FAILED(settings->put_AreDevToolsEnabled(FALSE))
@@ -348,6 +356,7 @@ void LoginView::start(const QString &folder, Mode mode)
             browser.failure();
             return S_OK;
         }
+        browser.initialized = true;
         browser.resize();
         control->put_IsVisible(browser.mode == Login);
         if (browser.mode == Restore)
@@ -405,9 +414,10 @@ void LoginView::discard()
 {
     auto &browser = *browser_;
     browser.mode = Logout;
-    if (!browser.web)
+    if (!browser.initialized)
     {
-        emit cleared(true);
+        // 还没有加载登录页，不宣称已清空此目录中可能存在的旧数据。
+        emit cleared(false);
     }
     else if (!browser.clearing)
     {

@@ -29,6 +29,7 @@ public:
         resize(760, 720);
         auto *column = new QVBoxLayout(this);
         status_ = Style::label("accounts.pixiv.net · 正在准备独立的浏览器配置…", "muted");
+        status_->setTextFormat(Qt::PlainText);
         status_->setWordWrap(true);
         column->addWidget(status_);
         view_ = new LoginView(this);
@@ -36,7 +37,9 @@ public:
         auto *actions = new QHBoxLayout;
         if (!login.expectedUid.isEmpty())
         {
-            actions->addWidget(Style::label("请登录 UID " + login.expectedUid, "note"));
+            auto *expected = Style::label("请登录 UID " + login.expectedUid, "note");
+            expected->setTextFormat(Qt::PlainText);
+            actions->addWidget(expected);
         }
         actions->addStretch();
         auto *cancel = new QPushButton("取消");
@@ -260,6 +263,17 @@ void AccountDialog::run(const std::function<void()> &operation)
     }
 }
 
+void AccountDialog::done(int result)
+{
+    // 关闭主窗口会销毁浏览器，必须先等退出操作返回明确的清理结果。
+    if (clearing_)
+    {
+        notice_->setText("正在清理本机浏览数据，请稍候。");
+        return;
+    }
+    QDialog::done(result);
+}
+
 void AccountDialog::manage()
 {
     available_ = LoginView::available();
@@ -284,7 +298,7 @@ void AccountDialog::updateActions()
     const bool live = accounts_.active(accounts_.session(item.uid));
     const bool idle = exists && !pending_.contains(item.uid);
     switch_->setEnabled(exists && !item.selected);
-    filter_->setEnabled(exists);
+    filter_->setEnabled(exists && !clearing_);
     login_->setText(live ? "核对会话" : "重新登录");
     login_->setEnabled(available_ && idle);
     const auto folder = profiles_.folder(item.profile);
@@ -357,6 +371,7 @@ void AccountDialog::background(const Account &account, bool logout)
     {
         accounts_.signOut(uid);
         forgotten = profiles_.forget(account.profile);
+        ++clearing_;
     }
     else
     {
@@ -365,7 +380,10 @@ void AccountDialog::background(const Account &account, bool logout)
     const auto folder = profiles_.folder(account.profile);
     pending_.insert(uid);
     messages_[uid] = logout ? "正在清理本机登录数据…" : "正在核对网页身份…";
-    reload();
+    run([this]()
+    {
+        reload();
+    });
     auto *view = new LoginView(this);
     view->hide();
     auto *timer = new QTimer(view);
@@ -381,6 +399,7 @@ void AccountDialog::background(const Account &account, bool logout)
         pending_.remove(uid);
         if (logout)
         {
+            --clearing_;
             if (!forgotten)
             {
                 reason += " 恢复绑定清理失败。";

@@ -16,6 +16,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QSplitter>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -64,6 +65,25 @@ private slots:
         QTest::keyClick(view, Qt::Key_4);
         QVERIFY(view->cards().first().marks.favorite);
         QCOMPARE(view->cards().first().marks.rating, 4);
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "11", "甲");
+        accounts.verify(accounts.begin(), "22", "乙");
+        Observation source;
+        source.entry = "搜索";
+        accounts.observe(accounts.session("22"), view->selected(), source);
+        QTimer::singleShot(0, &window, []()
+        {
+            auto *dialog = QApplication::activeModalWidget();
+            dialog->findChild<QTableWidget *>("accountList")->selectRow(1);
+            dialog->findChild<QPushButton *>("switchAccount")->click();
+            dialog->findChild<QPushButton *>("filterAccount")->click();
+        });
+        window.findChild<QPushButton *>("account")->click();
+        QVERIFY(accounts.list().last().selected);
+        QCOMPARE(window.findChild<QLineEdit *>("search")->text(), "account:22");
+        QCOMPARE(view->cards().size(), 1);
+        window.findChild<QPushButton *>("all")->click();
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 55));
         const auto selected = view->selected();
         QVERIFY(selected);
         auto *search = window.findChild<QLineEdit *>("search");
