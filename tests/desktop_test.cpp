@@ -219,6 +219,55 @@ private slots:
         QVERIFY(tasks.needsConfirmation(run));
     }
 
+    void artistBookmarkForm()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("artist.db"));
+        library.accounts().verify(library.accounts().begin(), "42", "下载");
+        library.accounts().verify(library.accounts().begin(), "43", "收藏");
+        Tasks tasks(library);
+        QDir(dir.path()).mkdir("images");
+        tasks.save(tasks.namingKey(library.addRoot(dir.filePath("images")), defaultPattern), "1");
+        QTimer::singleShot(0, []()
+        {
+            auto *form = QApplication::activeModalWidget();
+            auto *enabled = form->findChild<QCheckBox *>("autoBookmark");
+            auto *account = form->findChild<QComboBox *>("bookmarkAccount");
+            auto *visibility = form->findChild<QComboBox *>("bookmarkVisibility");
+            QVERIFY(!enabled->isChecked() && !account->isEnabled());
+            QCOMPARE(account->currentIndex(), -1);
+            QCOMPARE(visibility->currentText(), "非公开");
+            enabled->click();
+            account->setCurrentIndex(account->findData("43"));
+            visibility->setCurrentText("公开");
+            form->findChild<QPushButton *>("saveSubscription")->click();
+        });
+        DownloadForms::subscribe(nullptr, library, tasks, "42", QStringList() << "9");
+        Plan plan;
+        plan.source = tasks.list().first();
+        plan.artist = "9";
+        QCOMPARE(plan.source.uid, "42");
+        QTimer::singleShot(0, []()
+        {
+            auto *form = QApplication::activeModalWidget();
+            auto *enabled = form->findChild<QCheckBox *>("autoBookmark");
+            QVERIFY(enabled->isChecked());
+            QCOMPARE(form->findChild<QComboBox *>("bookmarkAccount")->currentData().toString(), "43");
+            QCOMPARE(form->findChild<QComboBox *>("bookmarkVisibility")->currentText(), "公开");
+            enabled->click();
+            for (auto *button : form->findChildren<QPushButton *>())
+            {
+                if (button->text() == "保存计划")
+                {
+                    button->click();
+                    break;
+                }
+            }
+        });
+        DownloadForms::schedule(nullptr, library, tasks, plan, plan.source.plan);
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_plan WHERE json_extract(snapshot,'$.autoBookmark') IS NULL").next());
+    }
+
     void downloads()
     {
         QTemporaryDir dir;
@@ -260,6 +309,7 @@ private slots:
                 ids->setPlainText("7\n8");
                 QCOMPARE(scope->currentText(), "仅未来");
                 scope->setCurrentText("仅建档");
+                QVERIFY(!form->findChild<QCheckBox *>("autoBookmark")->isVisible());
                 form->findChild<QPushButton *>("saveSubscription")->click();
             });
             for (auto *button : plans->findChildren<QPushButton *>())

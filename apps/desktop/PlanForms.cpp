@@ -13,6 +13,8 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSpinBox>
 
 namespace DownloadForms
@@ -29,6 +31,83 @@ QLineEdit *reviewField(QFormLayout *form, const QJsonObject &options)
 
 namespace
 {
+class BookmarkFields final : public QWidget
+{
+public:
+    BookmarkFields(Library &library, const QJsonObject &saved)
+    {
+        auto *column = new QVBoxLayout(this);
+        column->setContentsMargins(0, 0, 0, 0);
+        auto *row = new QHBoxLayout;
+        column->addLayout(row);
+        enabled.setObjectName("autoBookmark");
+        enabled.setText("收藏并下载");
+        enabled.setChecked(!saved.isEmpty());
+        account.setObjectName("bookmarkAccount");
+        account.setAccessibleName("收藏账号");
+        account.setToolTip("只用这个账号在 Pixiv 上收藏新作，下载仍按原分工执行。");
+        account.setPlaceholderText("选择收藏账号");
+        account.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        account.setMinimumContentsLength(10);
+        for (const auto &item : library.accounts().list())
+        {
+            const bool live = library.accounts().active(library.accounts().session(item.uid));
+            account.addItem(item.label() + (live ? "" : " · 等待登录"), item.uid);
+        }
+        // 远端写入必须显式选择账号，不跟随绑定账号或下载分工的变化。
+        account.setCurrentIndex(account.findData(saved.value("uid").toString()));
+        visibility.setObjectName("bookmarkVisibility");
+        visibility.addItem("非公开", true);
+        visibility.addItem("公开", false);
+        visibility.setCurrentIndex(saved.value("private").toBool(true) ? 0 : 1);
+        row->addWidget(&enabled);
+        row->addWidget(&account, 1);
+        row->addWidget(&visibility);
+        auto *hint = Style::label("", Style::Text::Note);
+        hint->setWordWrap(true);
+        column->addWidget(hint);
+        const auto update = [this, hint, saved]()
+        {
+            account.setEnabled(enabled.isChecked());
+            visibility.setEnabled(enabled.isChecked());
+            if (!saved.isEmpty() && (!enabled.isChecked() || saved.value("uid") != account.currentData().toString()
+                || saved.value("private") != visibility.currentData().toBool()))
+            {
+                hint->setText("保存后取消尚未提交的收藏。已有收藏保持不变，新设置只适用于之后的投稿。");
+            }
+            else
+            {
+                hint->setText("仅在 Pixiv 收藏开启后投稿且选入下载的新作。已有收藏保持不变。");
+            }
+            hint->setVisible(enabled.isChecked() || !saved.isEmpty());
+        };
+        connect(&enabled, &QCheckBox::toggled, this, update);
+        connect(&account, &QComboBox::currentIndexChanged, this, update);
+        connect(&visibility, &QComboBox::currentIndexChanged, this, update);
+        update();
+    }
+
+    QJsonObject choice() const
+    {
+        QJsonObject result;
+        if (enabled.isChecked())
+        {
+            const auto uid = account.currentData().toString();
+            if (!validPid(uid))
+            {
+                throw std::invalid_argument("请指定在 Pixiv 上收藏新作的账号。");
+            }
+            result.insert("uid", uid);
+            result.insert("private", visibility.currentData().toBool());
+        }
+        return result;
+    }
+
+private:
+    QCheckBox enabled;
+    QComboBox account, visibility;
+};
+
 class Timing
 {
 public:
@@ -134,7 +213,7 @@ QHBoxLayout *footer(QDialog &dialog, QVBoxLayout *column)
 }
 }
 
-void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
+void schedule(QWidget *parent, Library &library, Tasks &tasks, Plan plan, qint64 id)
 {
     QDialog dialog(parent);
     dialog.setObjectName("schedule");
@@ -149,10 +228,16 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
         plan.source.options.value("mode") == "仅建档" ? "仅建档" : "直接下载", plan.source.uid));
     form->addRow(summary);
     QLineEdit folder(plan.folder), note(plan.note);
+    BookmarkFields *bookmark = nullptr;
     if (!plan.artist.isEmpty())
     {
         form->addRow("分组", &folder);
         form->addRow("备注", &note);
+        if (plan.source.options.value("mode") != "仅建档")
+        {
+            bookmark = new BookmarkFields(library, plan.source.options.value("autoBookmark").toObject());
+            form->addRow("新作处理", bookmark);
+        }
     }
     Timing timing(form, plan.schedule, plan.monthly);
     form->addRow(Style::label("沿用原范围与规则。错过多个时点只执行一次。", Style::Text::Note));
@@ -162,7 +247,7 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
         if (id)
         {
             tasks.revise(id, plan.schedule, plan.monthly, folder.text().trimmed(), note.text().trimmed(),
-                plan.source.options.value("autoBookmark").toObject());
+                bookmark ? bookmark->choice() : QJsonObject());
         }
         else
         {
@@ -248,10 +333,17 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
     QDialog dialog(parent);
     dialog.setWindowTitle("订阅画师");
     dialog.setObjectName("subscribe");
-    dialog.resize(620, 580);
+    dialog.resize(QSize(670, 720).boundedTo(dialog.screen()->availableSize() - QSize(32, 72)));
     auto *column = new QVBoxLayout(&dialog);
-    auto *form = new QFormLayout;
-    column->addLayout(form);
+    // 大字号或小屏幕下让表单单独滚动，保留底部操作区。
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto *body = new QWidget;
+    auto *form = new QFormLayout(body);
+    form->setContentsMargins(0, 0, 8, 0);
+    scroll->setWidget(body);
+    column->addWidget(scroll, 1);
     QComboBox account, root, scope;
     for (const auto &item : library.accounts().list())
     {
@@ -291,6 +383,8 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
     range->addWidget(&begin);
     range->addWidget(&end);
     form->addRow("首次范围", range);
+    BookmarkFields bookmark(library, QJsonObject());
+    form->addRow("新作处理", &bookmark);
     for (const auto &item : library.roots())
     {
         root.addItem(item.path + (item.online ? "" : " · 离线"), item.id);
@@ -319,6 +413,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         count.setVisible(history == "最新 N 件");
         begin.setVisible(history == "日期范围");
         end.setVisible(history == "日期范围");
+        form->setRowVisible(&bookmark, !catalog);
         form->setRowVisible(&root, !catalog);
         output.enable(!catalog);
         form->setRowVisible(days, !catalog);
@@ -374,6 +469,11 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         options.insert("history", history);
         options.insert("latest", count.value());
         options.insert("mode", history == "仅建档" ? "仅建档" : "直接下载");
+        options.remove("autoBookmark");
+        if (history != "仅建档")
+        {
+            options.insert("autoBookmark", bookmark.choice());
+        }
         options.insert("reviewDays", history != "仅建档" ? days->text().trimmed() : QString(""));
         if (history == "日期范围")
         {

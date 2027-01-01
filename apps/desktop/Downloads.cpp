@@ -155,7 +155,7 @@ public:
             Plan plan;
             plan.source = selected();
             plan.schedule.trigger = "每日";
-            DownloadForms::schedule(this, tasks_, plan);
+            DownloadForms::schedule(this, library_, tasks_, plan);
             reload();
         });
         const auto artistSelection = [this]()

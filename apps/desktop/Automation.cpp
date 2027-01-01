@@ -280,12 +280,17 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     auto *actions = new QHBoxLayout;
     column->addLayout(actions);
     QMap<qint64, Plan> plans;
+    QPushButton *retryBookmark = nullptr;
     const auto selected = [&]()
     {
         return tree.currentItem() ? tree.currentItem()->data(0, Qt::UserRole).toLongLong() : qint64(0);
     };
     const auto show = [&]()
     {
+        if (retryBookmark)
+        {
+            retryBookmark->setVisible(tree.currentItem() && tree.currentItem()->data(0, Qt::UserRole + 1).toBool());
+        }
         detail->setText(tree.currentItem() ? tree.currentItem()->toolTip(0)
             : artists ? "可直接填写画师 UID。导入关注列表请在下载管理中创建关注任务，再勾选画师。"
                       : "在下载管理中选择已有运行，点「设为计划」。这里也会列出画师订阅。");
@@ -345,6 +350,32 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                 if (rows.number(18))
                 {
                     notes << QString("清单未见 %1 项，待核查").arg(rows.number(18));
+                }
+                const auto bookmark = options.value("autoBookmark").toObject();
+                if (!bookmark.isEmpty())
+                {
+                    const auto uid = bookmark.value("uid").toString();
+                    const auto visibility = bookmark.value("private").toBool(true) ? "非公开" : "公开";
+                    notes << QString("新作收藏并下载 · 收藏账号 %1（%2）").arg(uid, visibility);
+                    Query progress(db, R"(
+                        SELECT sum(state='done'),sum(state='waiting'),sum(state='failed'),
+                            (SELECT 'PID '||pid||' '||message FROM artist_bookmark
+                             WHERE plan=? AND uid=? AND state='failed' ORDER BY run DESC LIMIT 1)
+                        FROM artist_bookmark WHERE plan=? AND uid=?)", rows.number(), uid, rows.number(), uid);
+                    progress.next();
+                    notes << QString("收藏已确认 %1 · 待处理 %2 · 失败 %3")
+                        .arg(progress.number()).arg(progress.number(1)).arg(progress.number(2));
+                    if (!library.accounts().active(library.accounts().session(uid)))
+                    {
+                        notes << "收藏账号等待登录";
+                        item->setText(5, item->text(5) + " · 收藏待登录");
+                    }
+                    if (progress.number(2))
+                    {
+                        notes << progress.text(3);
+                        item->setText(5, item->text(5) + " · 收藏失败");
+                        item->setData(0, Qt::UserRole + 1, true);
+                    }
                 }
                 notes.removeAll(QString());
                 item->setToolTip(0, notes.join("  ·  "));
@@ -409,7 +440,7 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     {
         if (selected())
         {
-            schedule(&dialog, tasks, plans.value(selected()), selected());
+            schedule(&dialog, library, tasks, plans.value(selected()), selected());
             reload();
         }
     });
@@ -437,6 +468,15 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
             reload();
         });
     }
+    retryBookmark = action(actions, "重试收藏", [&]()
+    {
+        if (selected())
+        {
+            tasks.manage(selected(), "重试收藏");
+            engine.schedule();
+            reload();
+        }
+    });
     actions->addStretch();
     action(actions, "关闭", [&]()
     {
