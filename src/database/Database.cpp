@@ -8,7 +8,7 @@
 namespace
 {
 constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 5;
+constexpr int schemaVersion = 6;
 constexpr auto initialSchema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
     CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -118,6 +118,31 @@ constexpr auto downloadSchema = R"(
     CREATE TABLE download_setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE task_artist(
         run INTEGER NOT NULL REFERENCES task_run, uid TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(run,uid));
+)";
+
+constexpr auto automationSchema = R"(
+    -- 入口、账号、范围和规则固定在计划内。修改周期不会清空范围内的核对记录。
+    CREATE TABLE task_plan(
+        id INTEGER PRIMARY KEY, uid TEXT NOT NULL REFERENCES account, entry TEXT NOT NULL,
+        root_id INTEGER REFERENCES library_root, snapshot TEXT NOT NULL, created INTEGER NOT NULL,
+        trigger TEXT NOT NULL, expression TEXT NOT NULL, zone TEXT NOT NULL,
+        next_due INTEGER NOT NULL, full_due INTEGER NOT NULL DEFAULT 0,
+        paused INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0,
+        artist TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
+    CREATE UNIQUE INDEX subscribed ON task_plan(uid,artist) WHERE artist<>'' AND cancelled=0;
+    CREATE TABLE plan_run(
+        run INTEGER PRIMARY KEY REFERENCES task_run, plan INTEGER NOT NULL REFERENCES task_plan, kind TEXT NOT NULL);
+    CREATE INDEX plan_history ON plan_run(plan,run);
+    CREATE TABLE plan_item(
+        plan INTEGER NOT NULL REFERENCES task_plan, pid TEXT NOT NULL, last_run INTEGER NOT NULL REFERENCES task_run,
+        missing INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(plan,pid));
+    CREATE TABLE reevaluation(
+        origin INTEGER NOT NULL, pid TEXT NOT NULL, due INTEGER NOT NULL, reason TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'waiting', active INTEGER REFERENCES task_run,
+        PRIMARY KEY(origin,pid), FOREIGN KEY(origin,pid) REFERENCES discovery);
+    CREATE INDEX due_review ON reevaluation(state,due);
+    CREATE INDEX running_review ON reevaluation(active);
+    CREATE INDEX active_run ON task_run(phase,paused);
 )";
 
 qint64 scalar(Database &db, const char *sql)
@@ -233,6 +258,10 @@ void Database::initialize()
         else if (i == 5)
         {
             script(downloadSchema);
+        }
+        else if (i == 6)
+        {
+            script(automationSchema);
         }
         Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
         script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
