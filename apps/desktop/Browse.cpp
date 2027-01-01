@@ -54,7 +54,16 @@ void MainWindow::refreshGallery(qint64 select)
 {
     try
     {
-        const auto text = query_->text().trimmed();
+        auto text = query_->text().trimmed();
+        bookmarkBar_->setVisible(scope_ == "heart");
+        if (scope_ == "heart")
+        {
+            const auto filter = bookmarkFilter();
+            if (!filter.isEmpty())
+            {
+                text = text.isEmpty() ? filter : "(" + filter + ") AND (" + text + ")";
+            }
+        }
         auto result = index_.select(scope_, text, order_);
         const bool empty = index_.empty() && scope_ == "all" && text.isEmpty();
         hint_->hide();
@@ -111,7 +120,7 @@ void MainWindow::buildTools(QHBoxLayout *row)
     menu->addAction("智能分类…", this, &MainWindow::showCollections);
     menu->addAction("清除条件", this, [this]()
     {
-        chooseScope("all");
+        chooseScope(scope_ == "heart" ? "heart" : "all");
     });
     menu->addSeparator();
     sort->setTitle("排序");

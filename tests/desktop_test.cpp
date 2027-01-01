@@ -72,6 +72,57 @@ private slots:
         QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
     }
 
+    void bookmarkFilters()
+    {
+        QTemporaryDir dir;
+        Settings settings(dir.filePath("config/settings.json"));
+        QVERIFY(settings.load().isEmpty());
+        Library library(settings.databasePath());
+        auto &accounts = library.accounts();
+        const auto uids = QStringList() << "11" << "22" << "33";
+        for (const auto &uid : uids)
+        {
+            accounts.verify(accounts.begin(), uid, "账号" + uid);
+            Observation source;
+            source.entry = "收藏同步";
+            source.bookmarked = true;
+            const auto pids = QStringList() << uid << "99";
+            for (const auto &pid : pids)
+            {
+                const auto work = assignWork(library.database(), pid, -1);
+                saveSource(library.database(), work, pid, decode(R"({"title":"海"})"));
+                accounts.observe(accounts.session(uid), work, source);
+            }
+            accounts.signOut(uid);
+        }
+        MainWindow window(settings, library);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<GalleryView *>();
+        auto *choice = window.findChild<QComboBox *>("bookmarkAccounts");
+        auto *mode = window.findChild<Style::Segments *>("bookmarkMode");
+        QSignalSpy requests(window.findChild<Engine *>(), &Engine::requestReady);
+        window.findChild<QPushButton *>("heart")->click();
+        QCOMPARE(view->cards().size(), 4);
+        mode->setCurrentIndex(1);
+        QCOMPARE(view->cards().size(), 1);
+        QCOMPARE(view->cards().first().pid, "99");
+        mode->setCurrentIndex(0);
+        QTimer::singleShot(0, &window, []()
+        {
+            auto *dialog = QApplication::activeModalWidget();
+            dialog->findChild<QTableWidget *>("bookmarkList")->item(2, 0)->setCheckState(Qt::Unchecked);
+            dialog->findChild<QPushButton *>("applyBookmarkAccounts")->click();
+        });
+        window.findChild<QPushButton *>("bookmarkManage")->click();
+        QCOMPARE(view->cards().size(), 3);
+        choice->setCurrentIndex(choice->findData("22"));
+        QCOMPARE(view->cards().size(), 2);
+        choice->setCurrentIndex(choice->findData("group"));
+        QCOMPARE(view->cards().size(), 3);
+        QVERIFY(requests.isEmpty());
+    }
+
     void downloadLimits()
     {
         QTemporaryDir dir;

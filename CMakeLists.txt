@@ -83,6 +83,7 @@ add_library(collector_desktop STATIC
     apps/desktop/Automation.cpp
     apps/desktop/Availability.cpp
     apps/desktop/Backups.cpp
+    apps/desktop/Bookmarks.cpp
     apps/desktop/Browse.cpp
     apps/desktop/CompareView.cpp
     apps/desktop/DownloadForms.cpp

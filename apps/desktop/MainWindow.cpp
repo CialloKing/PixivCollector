@@ -5,9 +5,11 @@
 #include "GalleryView.h"
 #include "Inspector.h"
 #include "Keys.h"
+#include "components/Layouts.h"
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -217,6 +219,8 @@ QWidget *MainWindow::makeCanvas()
     row->addWidget(manage);
     connect(manage, &QPushButton::clicked, archive_, &ArchiveDialog::manage);
     column->addLayout(row);
+    bookmarkBar_ = makeBookmarkBar();
+    column->addWidget(bookmarkBar_);
     hint_ = label("", Style::Text::Muted);
     hint_->setTextFormat(Qt::PlainText);
     hint_->setWordWrap(true);
@@ -581,6 +585,9 @@ QJsonObject MainWindow::layoutState() const
     state.insert("rightOpen", rightOpen_);
     state.insert("preferRight", preferRight_);
     state.insert("trayClose", trayClose_);
+    state.insert("bookmarkChoice", bookmarkChoice_);
+    state.insert("bookmarkGroup", QJsonArray::fromStringList(bookmarkGroup_));
+    state.insert("bookmarkAll", bookmarkMode_->currentIndex() == 1);
     return state;
 }
 

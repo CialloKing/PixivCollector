@@ -17,6 +17,11 @@ class QLineEdit;
 class QMenu;
 class QSystemTrayIcon;
 class QHBoxLayout;
+class QComboBox;
+namespace Style
+{
+class Segments;
+}
 
 class MainWindow final : public QMainWindow
 {
@@ -30,6 +35,9 @@ protected:
 private:
     QWidget *makeHeader();
     QWidget *makeCanvas();
+    QWidget *makeBookmarkBar();
+    QString bookmarkFilter();
+    void manageBookmarks();
     QWidget *makeFooter();
     void refreshGallery(qint64 select = 0);
     void openSettings();
@@ -71,6 +79,13 @@ private:
     QLabel *progress_;
     QLabel *hint_;
     QLineEdit *query_;
+    QWidget *bookmarkBar_;
+    QComboBox *bookmarkAccounts_;
+    Style::Segments *bookmarkMode_;
+    QPushButton *bookmarkManage_;
+    QLabel *bookmarkNote_;
+    QString bookmarkChoice_;
+    QStringList bookmarkGroup_;
     GalleryIndex index_ = GalleryIndex(library_);
     QString scope_ = "all";
     int mode_ = 0;
