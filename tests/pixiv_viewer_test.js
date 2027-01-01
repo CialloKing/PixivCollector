@@ -22,6 +22,32 @@ assert.equal(viewer(false), null);
 userData.self = null;
 assert.equal(viewer(false).id, "123");
 pageProps.isLoggedIn = false;
-assert.equal(viewer(true).guest, true);
+assert.equal(viewer(false).guest, true);
 location.origin = "https://accounts.pixiv.net";
 assert.equal(viewer(true), null);
+
+async function checkSelf(userData, expected) {
+    const calls = [];
+    const identify = vm.runInNewContext(source, {
+        document, location: {origin: "https://www.pixiv.net"}, window: {}, AbortSignal,
+        async fetch(url) {
+            calls.push(url);
+            return {ok: true, json: async () => ({userData, token: "unused"})};
+        }
+    });
+    assert.equal(identify(true).pending, true);
+    assert.equal(identify(true).pending, true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(JSON.parse(JSON.stringify(identify(true))), expected);
+    assert.equal(identify(false)?.id, expected?.id);
+    assert.deepEqual(calls, ["/ajax/user/self"]);
+}
+
+(async () => {
+    await checkSelf(null, {guest: true});
+    await checkSelf({id: "555", name: "其他人"}, null);
+    delete pageProps.gaUserData;
+    await checkSelf({id: 123, name: "本人"}, {id: "123", name: "本人"});
+    delete pageProps.isLoggedIn;
+    await checkSelf({id: "123", name: "本人"}, {id: "123", name: "本人"});
+})();
