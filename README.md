@@ -103,7 +103,11 @@ ctest --preset windows-x64
 
 默认配置在程序旁的 `config/settings.json`，索引在 `data/library.db`，缩略图在数据库旁的 `library.db.thumbnails`。若已配置 `library.database`，相对路径以便携根目录为基准。升级时请保留数据目录，人工确认记录只存在数据库中。外观导入可取消，保存前会备份已有配置到 `settings.json.bak`。
 
-打包使用 [tools/package.py](tools/package.py)，仅构建机需要 Python。请在独立构建目录按[便携说明](docs/PORTABLE.md)核对依赖。
+打包使用 [tools/package.py](tools/package.py)，仅构建机需要 Python。在独立 Release 构建后，用 Python 3.11 或以上版本运行以下命令。需要包含 FFmpeg、同目录共享库和上级 LICENSE 的发行目录。脚本按清单暂存应用、插件、VC 运行库、版本和许可，拒绝覆盖已有输出。随包提供[便携说明](docs/PORTABLE.md)。公开分发前仍需复核第三方许可证和对应源码。
+
+```powershell
+python tools/package.py out/windows-x64 out/packages --ffmpeg (Get-Command ffmpeg.exe).Source
+```
 
 构建与验证见 [v0.9.0 命令行、维护与统计](docs/VALIDATION-v0.9.0.md)、[v0.8.0 可用性、备份与动图](docs/VALIDATION-v0.8.0.md)、[v0.7.0 副本管理与相似审核](docs/VALIDATION-v0.7.0.md)、[v0.6.0 订阅与调度](docs/VALIDATION-v0.6.0.md)、[v0.5.0 下载与归档](docs/VALIDATION-v0.5.0.md)、[v0.4.0 登录与账号](docs/VALIDATION-v0.4.0.md)、[v0.3.0 阅读与整理](docs/VALIDATION-v0.3.0.md)、[v0.2.0 图库验收](docs/VALIDATION-v0.2.0.md)和 [v0.1.0 桌面验收](docs/VALIDATION-v0.1.0.md)。
 
