@@ -217,13 +217,13 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
             group = copies(db, groups.currentData().toLongLong());
             QTreeWidgetItem *focus = nullptr;
             QHash<QString, int> identities;
-            int paths = 0;
+            QSet<qint64> available;
             for (const auto &copy : std::as_const(group))
             {
                 if (copy.file.available())
                 {
                     ++identities[copy.file.stamp];
-                    ++paths;
+                    available.insert(copy.file.id);
                 }
             }
             for (int i = 0; i < group.size(); ++i)
@@ -233,7 +233,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
                 for (int j = 0; j < copy.refs.size(); ++j)
                 {
                     const auto &ref = copy.refs.at(j);
-                    const auto state = copy.file.status == "ok" && !identities.contains(copy.file.stamp)
+                    const auto state = copy.file.status == "ok" && !available.contains(copy.file.id)
                         ? "未核实" : relation(copy, ref, identities.value(copy.file.stamp) > 1);
                     auto *item = new QTreeWidgetItem(&table, QStringList() << Review::describe(ref) << state
                         << (ref.source.isEmpty() ? "本地导入" : ref.source) << path);
@@ -250,7 +250,7 @@ void MainWindow::showCopies(qint64 file, qint64 work, int page)
             digest->setText(group.isEmpty() ? "还没有重复文件或已移出的关联。可从作品详情管理单个文件。"
                 : "SHA-256   " + info.hash + "   ·   " + QLocale().formattedDataSize(info.bytes));
             summary->setText(QString("%1 条可用路径   ·   %2 个物理文件   ·   %3")
-                .arg(paths).arg(identities.size()).arg(QLocale().formattedDataSize(info.bytes * identities.size())));
+                .arg(available.size()).arg(identities.size()).arg(QLocale().formattedDataSize(info.bytes * identities.size())));
             table.setCurrentItem(focus ? focus : table.topLevelItem(0));
             update();
         };

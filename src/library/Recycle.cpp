@@ -102,6 +102,14 @@ QString replaceWithLink(const Location &file, const Location &keep)
     }
     const auto source = native(file.path());
     const auto target = native(keep.path());
+    wchar_t volume[MAX_PATH + 1];
+    DWORD flags = 0;
+    if (!GetVolumePathNameW(source.c_str(), volume, MAX_PATH + 1)
+        || !GetVolumeInformationW(volume, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0)
+        || !(flags & FILE_SUPPORTS_HARD_LINKS))
+    {
+        throw std::runtime_error("无法确认此卷支持硬链接，未改变文件。");
+    }
     auto saved = file;
     saved.relative += "." + QUuid::createUuid().toString(QUuid::Id128) + ".bak";
     const auto backup = native(saved.path());
