@@ -72,11 +72,15 @@ public:
     bool restoreSubscription(Plan plan);
     void revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note);
     void manage(qint64 plan, const QString &action);
+    void configureRefresh(QJsonObject config);
+    qint64 refreshInterval(double speed);
+    Request nextRefresh();
     void startup();
     bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
     void exclude(qint64 origin, const QString &pid);
 
 private:
+    void receiveRefresh(const Request &request, const QJsonObject &data, int status);
     bool reviewDue(qint64 now);
     void recordReview(const Request &request, const QDateTime &published, const QString &reason, bool passed);
     qint64 addPlan(Plan plan, qint64 now, bool restoring = false);

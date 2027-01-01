@@ -394,6 +394,14 @@ void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
     if (previous.next())
     {
         const auto old = decode(previous.text());
+        // 缺失字段保留上次有效值。明确返回空简介时则按站点内容更新。
+        for (auto it = old.constBegin(); it != old.constEnd(); ++it)
+        {
+            if (!work.contains(it.key()) && it.key() != "ugoiraInfo")
+            {
+                work.insert(it.key(), it.value());
+            }
+        }
         if (work.value("type") == "ugoira" && old.contains("ugoiraInfo")
             && old.value("ugoiraInfo").toObject().value("originalThumbnail") == work.value("original"))
         {
@@ -583,6 +591,11 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
     {
         // 即使用户刚暂停任务，已到达的站点限流信号仍对其他任务有效。
         throttle(delay);
+        return;
+    }
+    if (run.id == -1)
+    {
+        receiveRefresh(request, data, status);
         return;
     }
     if (!current(request.session, run.id, "discover", request.pid))

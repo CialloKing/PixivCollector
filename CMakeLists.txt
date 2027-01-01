@@ -31,6 +31,7 @@ add_library(collector_core STATIC
     src/scheduler/Engine.cpp
     src/scheduler/Plans.cpp
     src/scheduler/Reviews.cpp
+    src/scheduler/Refresh.cpp
     src/scheduler/Schedule.cpp
     src/scheduler/Tasks.cpp
     src/network/Transfer.cpp

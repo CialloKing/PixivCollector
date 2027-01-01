@@ -230,7 +230,10 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     work.insert("artistId", id(item.value("userId")));
     work.insert("artistName", item.value("userName").toString());
     work.insert("title", item.value("title").toString());
-    work.insert("description", item.value("description").toString());
+    if (item.value("description").isString())
+    {
+        work.insert("description", item.value("description"));
+    }
     work.insert("pageCount", count);
     work.insert("fullWidth", item.value("width"));
     work.insert("fullHeight", item.value("height"));

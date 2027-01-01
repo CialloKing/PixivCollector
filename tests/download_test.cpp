@@ -298,6 +298,79 @@ private slots:
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' AND pid='11'").next());
     }
 
+    void refreshLibrary()
+    {
+        QTemporaryDir dir;
+        const auto db = dir.filePath("gallery.db");
+        const auto login = [](Library &library)
+        {
+            auto &accounts = library.accounts();
+            for (const auto &item : accounts.list())
+            {
+                accounts.verify(accounts.begin(item.uid), item.uid, item.name);
+            }
+        };
+        const auto advance = [](Tasks &tasks)
+        {
+            auto state = decode(tasks.setting("refresh.progress"));
+            state.insert("last", 0);
+            tasks.save("refresh.progress", encode(state));
+            tasks.save("pixiv.lastRequest", "0");
+        };
+        {
+            Library library(db);
+            auto &accounts = library.accounts();
+            accounts.verify(accounts.begin(), "42", "甲");
+            accounts.verify(accounts.begin(), "43", "乙");
+            assignWork(library.database(), "11", 0);
+            QDir root(dir.filePath("images"));
+            QVERIFY(root.mkpath("."));
+            QImage image(8, 6, QImage::Format_RGB32);
+            image.fill(Qt::red);
+            QVERIFY(image.save(root.filePath("11_p0.png")));
+            QVERIFY(image.save(root.filePath("11_p1.png")));
+            QVERIFY(image.save(root.filePath("12_p0.png")));
+            ScanControl scan;
+            scanRoot(library.databasePath(), library.addRoot(root.path()), false, scan);
+            assignWork(library.database(), "", 0);
+            Tasks tasks(library);
+            QVERIFY(tasks.nextRefresh().url.isEmpty());
+            tasks.configureRefresh(decode(R"({"enabled":true,"uid":"42","workers":["43"]})"));
+            QCOMPARE(tasks.refreshInterval(2), 30000);
+            const auto first = tasks.nextRefresh();
+            QCOMPARE(first.pid, "11");
+            QCOMPARE(first.session.uid, "43");
+            tasks.receive(first, decode(R"({"body":{"id":"11","userId":"9","pageCount":2,"likeCount":88,"description":"新简介"}})"));
+            QVERIFY(tasks.nextRefresh().url.isEmpty());
+            QVERIFY(Query(library.database(), "SELECT 1 FROM source_info WHERE json_extract(data,'$.likes')=88").next());
+        }
+        Library library(db);
+        login(library);
+        Engine engine(library);
+        auto &tasks = engine.tasks;
+        advance(tasks);
+        QList<Request> requests;
+        connect(&engine, &Engine::requestReady, this, [&](const Request &request)
+        {
+            requests << request;
+        });
+        engine.schedule();
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().pid, "12");
+        QCOMPARE(requests.first().session.uid, "42");
+        engine.receive(requests.first(), QJsonObject(), 429, 90);
+        advance(tasks);
+        QVERIFY(tasks.nextRefresh().url.isEmpty());
+        tasks.save("pixiv.wait", "0");
+        auto retry = tasks.nextRefresh();
+        QCOMPARE(retry.pid, "12");
+        tasks.receive(retry, QJsonObject(), 403);
+        advance(tasks);
+        QCOMPARE(tasks.nextRefresh().pid, "11");
+        QVERIFY(tasks.list().isEmpty());
+        QCOMPARE(decode(tasks.setting("refresh.progress")).value("round").toInt(), 2);
+    }
+
     void workers()
     {
         QTemporaryDir dir;

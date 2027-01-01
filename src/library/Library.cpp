@@ -198,6 +198,13 @@ Library::Library(const QString &path, const Settings *settings, Backup mode)
             FROM scan_run s LEFT JOIN offline o USING(root_id);
         CREATE TEMP VIEW changed_root AS
             SELECT * FROM root_state EXCEPT SELECT * FROM gallery_root;
+        -- 与图库一致，避免把人工改归属后留下的旧 PID 重新抓回。按主键顺序续跑。
+        CREATE TEMP VIEW refresh_work AS
+            SELECT id,external_id FROM work w NOT INDEXED WHERE w.site='pixiv' AND (
+                EXISTS(SELECT 1 FROM file_ref WHERE work_id=w.id AND active=1)
+                OR EXISTS(SELECT 1 FROM media WHERE work_id=w.id)
+                OR (EXISTS(SELECT 1 FROM source_info WHERE work_id=w.id)
+                    AND EXISTS(SELECT 1 FROM work_origin WHERE work_id=w.id)));
         CREATE TEMP VIEW files AS
             SELECT f.id,r.path AS root,r.identity,f.path,f.stamp,
                 CASE WHEN o.root_id IS NOT NULL THEN 'offline'

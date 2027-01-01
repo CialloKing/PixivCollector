@@ -97,15 +97,18 @@ void Engine::updateNetwork(const QNetworkProxy &global, const QNetworkProxy &sou
 
 void Engine::receive(const Request &request, const QJsonObject &data, int status, int delay)
 {
-    if (!requests_.remove(request.run.id))
+    const auto pending = requests_.find(request.run.id);
+    if (pending == requests_.end() || pending->session.generation != request.session.generation
+        || pending->url != request.url)
     {
         return;
     }
+    requests_.erase(pending);
     try
     {
-        const bool expired = status == 401 && tasks.current(request.session, request.run.id, "discover", request.pid);
+        const bool expired = status == 401 && library_.accounts().active(request.session);
         tasks.receive(request, data, status, delay);
-        if (expired)
+        if (expired && !library_.accounts().active(request.session))
         {
             emit notification("账号 " + request.session.uid + " 需要重新登录", true);
         }
@@ -182,7 +185,7 @@ void Engine::dispatch()
             return run.id != selected_;
         });
     }
-    timer_.setInterval(runs.isEmpty() ? 1200 : 200);
+    timer_.setInterval(runs.isEmpty() ? 1000 : 200);
     QSet<qint64> busy;
     for (const auto &request : std::as_const(requests_))
     {
@@ -216,11 +219,31 @@ void Engine::dispatch()
         emit activity(working_ ? QString("任务 %1 · 传输 %2 · %3/s%4").arg(runs.size()).arg(jobs_.size())
             .arg(QLocale().formattedDataSize(speed), tasks.limited() ? " · 站点限流" : "") : "队列空闲");
     }
+    const auto taskLimit = qBound(1, tasks.networkValue("parallelTasks", 2), 8);
+    const auto refreshLibrary = [&]()
+    {
+        if (!standalone_ && !requests_.contains(-1) && busy.size() < taskLimit)
+        {
+            const auto refresh = tasks.nextRefresh();
+            if (!refresh.url.isEmpty())
+            {
+                refreshLast_ = true;
+                requests_.insert(refresh.run.id, refresh);
+                busy.insert(refresh.run.id);
+                emit requestReady(refresh);
+            }
+        }
+    };
+    // 更新周期短于全局请求间隔时，给前台任务保留下一次机会。
+    const bool foregroundFirst = refreshLast_ && !runs.isEmpty();
+    if (!foregroundFirst)
+    {
+        refreshLibrary();
+    }
     if (runs.isEmpty() || tasks.limited())
     {
         return;
     }
-    const auto taskLimit = qBound(1, tasks.networkValue("parallelTasks", 2), 8);
     const auto fileLimit = qBound(1, tasks.networkValue("parallelFiles", 1), 12);
     pool_.setMaxThreadCount(fileLimit);
     // 同级任务轮流领取一个文件，避免先枚举的大画师占满所有空位。
@@ -257,6 +280,7 @@ void Engine::dispatch()
                     {
                         continue;
                     }
+                    refreshLast_ = false;
                     requests_.insert(run.id, request);
                     busy.insert(run.id);
                     last_ = run.id;
@@ -276,6 +300,10 @@ void Engine::dispatch()
             }
         }
     } while (added && jobs_.size() < fileLimit);
+    if (foregroundFirst)
+    {
+        refreshLibrary();
+    }
     balance();
 }
 

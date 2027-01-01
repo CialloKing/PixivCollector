@@ -53,6 +53,7 @@ private:
     QElapsedTimer sample_;
     qint64 finishedBytes_ = 0;
     qint64 sampledBytes_ = 0;
+    bool refreshLast_ = false;
     bool working_ = false;
     bool stopped_ = false;
     bool standalone_ = false;
