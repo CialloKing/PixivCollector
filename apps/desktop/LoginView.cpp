@@ -76,6 +76,11 @@ struct LoginView::Browser
     ComPtr<ICoreWebView2Profile2> profile;
     Mode mode = Login;
     quint64 navigation = 0;
+    enum class Check
+    {
+        Waiting, Running, Done
+    };
+    Check check = Check::Waiting;
     bool clearing = false;
     bool ready = false;
     bool initialized = false;
@@ -197,6 +202,16 @@ struct LoginView::Browser
             }
             return;
         }
+        if (!ok && mode == Login && allowed(url))
+        {
+            // 手动刷新或跳转也会取消旧导航，不能因此清空刚建立的登录会话。
+            if (check != Check::Running)
+            {
+                check = Check::Done;
+                emit owner->status("页面加载中断，请检查网络后点击「核对身份」重试。");
+            }
+            return;
+        }
         if (!ok || !allowed(url))
         {
             failure("网页未能安全加载，请检查系统网络后重试。");
@@ -210,7 +225,7 @@ struct LoginView::Browser
             }
             return;
         }
-        identify(id, 0);
+        beginCheck(id);
     }
 
     bool checking(quint64 id) const
@@ -222,6 +237,16 @@ struct LoginView::Browser
         // 同一文档可通过 history.replaceState 改变路径，不应丢掉这一轮核对。
         const auto page = source(web.Get());
         return allowed(page) && page.host() == "www.pixiv.net";
+    }
+
+    void beginCheck(quint64 id)
+    {
+        if (check == Check::Waiting && checking(id))
+        {
+            check = Check::Running;
+            emit owner->status("www.pixiv.net · 正在核对登录账号…");
+            identify(id, 0);
+        }
     }
 
     void identify(quint64 id, int attempt)
@@ -250,10 +275,6 @@ struct LoginView::Browser
             const bool guest = data.value("guest").toBool();
             if (attempt < 16 && (pending || (!guest && uid.isEmpty())))
             {
-                if (attempt == 0)
-                {
-                    emit view->status("www.pixiv.net · 正在核对登录账号…");
-                }
                 QTimer::singleShot(250, view, [view, id, attempt]()
                 {
                     view->browser_->identify(id, attempt + 1);
@@ -270,6 +291,7 @@ struct LoginView::Browser
             }
             else
             {
+                browser.check = Check::Done;
                 emit view->status(guest ? "www.pixiv.net · 请完成登录后点击「核对身份」。"
                     : "www.pixiv.net · 暂时无法读取当前账号，请点击「核对身份」重试。");
             }
@@ -317,9 +339,21 @@ struct LoginView::Browser
                 return S_OK;
             }
             args->get_NavigationId(&view->browser_->navigation);
+            view->browser_->check = Check::Waiting;
             if (view->browser_->mode == Login)
             {
                 emit view->status(url.host() + " · 请在官方网页内完成验证。");
+            }
+            return S_OK;
+        });
+        // 首页图片和广告可能长时间未完成，文档解析完即可核对。整页完成事件只作兜底。
+        const auto parsed = Callback<ICoreWebView2DOMContentLoadedEventHandler>(
+            [view = owner](ICoreWebView2 *, ICoreWebView2DOMContentLoadedEventArgs *args) -> HRESULT
+        {
+            UINT64 id = 0;
+            if (view && SUCCEEDED(args->get_NavigationId(&id)))
+            {
+                view->browser_->beginCheck(id);
             }
             return S_OK;
         });
@@ -334,6 +368,7 @@ struct LoginView::Browser
         });
         EventRegistrationToken token;
         return SUCCEEDED(web->add_NavigationStarting(starting.Get(), &token))
+            && SUCCEEDED(web->add_DOMContentLoaded(parsed.Get(), &token))
             && SUCCEEDED(web->add_NavigationCompleted(finished.Get(), &token))
             && SUCCEEDED(web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                 [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *args)
@@ -509,7 +544,16 @@ void LoginView::start(const QString &folder, Mode mode)
 
 void LoginView::checkIdentity()
 {
-    if (browser_->mode == Login && browser_->ready)
+    if (browser_->mode != Login || !browser_->ready || browser_->check == Browser::Check::Running)
+    {
+        return;
+    }
+    // 主页脚本仍在加载时直接核对，重复刷新会让慢速连接一直等不到文档就绪。
+    if (browser_->check == Browser::Check::Waiting && browser_->checking(browser_->navigation))
+    {
+        browser_->beginCheck(browser_->navigation);
+    }
+    else
     {
         browser_->navigate(homePage);
     }
