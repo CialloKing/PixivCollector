@@ -159,6 +159,10 @@ void Inspector::display(const Card &card, const QList<Location> &files)
     field("分类", card.marks.categories.join("、"));
     field("备注", card.marks.note);
     field("颜色", card.marks.color);
+    field("点赞数", card.source.value("likes").toVariant().toString());
+    field("收藏数", card.source.value("bookmarks").toVariant().toString());
+    field("浏览量", card.source.value("views").toVariant().toString());
+    field("评论数", card.source.value("commentCount").toVariant().toString());
     field("简介", card.source.value("description").toString());
     field("来源", card.link());
     field("版本", card.versions.join("\n"));

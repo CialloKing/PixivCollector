@@ -39,6 +39,7 @@ const QMap<QString, QString> &Search::fields()
         {"text","关键词"}, {"pid","PID"}, {"title","标题"}, {"description","简介"},
         {"artist","画师"}, {"tag","精确标签"}, {"rating","评分"}, {"pages","总页数"},
         {"width","封面宽度"}, {"height","封面高度"}, {"bookmarks","站点收藏数"},
+        {"likes","点赞数"}, {"views","浏览量"},
         {"date","投稿日期"}, {"type","作品类型"}, {"ai","AI"}, {"status","收录状态"},
         {"category","分类"}, {"color","颜色"}, {"note","备注"}, {"favorite","本地收藏"},
         {"account","来源账号 UID"}
@@ -202,7 +203,8 @@ Search::Predicate Search::term(const Rule &rule)
     {
         invalid(rule.offset, "缺少条件值");
     }
-    if (field == "rating" || field == "pages" || field == "width" || field == "height" || field == "bookmarks")
+    if (field == "rating" || field == "pages" || field == "width" || field == "height"
+        || field == "bookmarks" || field == "likes" || field == "views")
     {
         static const QRegularExpression comparison(R"(^(>=|<=|>|<|=)?([0-9]+)$)");
         const auto match = comparison.match(value);
@@ -217,7 +219,7 @@ Search::Predicate Search::term(const Rule &rule)
             const qint64 actual = field == "rating" ? card.marks.rating
                 : field == "width" ? card.cover.size.width() : field == "height" ? card.cover.size.height()
                 : field == "pages" ? card.source.value("pageCount").toInteger(-1)
-                : card.source.value("bookmarks").toInteger(-1);
+                : card.source.value(field).toInteger(-1);
             return actual >= 0 && (op == ">=" ? actual >= n : op == "<=" ? actual <= n :
                 op == ">" ? actual > n : op == "<" ? actual < n : actual == n);
         };

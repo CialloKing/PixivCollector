@@ -333,6 +333,9 @@ private slots:
         item.source.insert("pageCount", 8);
         item.source.insert("type", "manga");
         item.source.insert("ai", false);
+        item.source.insert("likes", 88);
+        item.source.insert("views", 1200);
+        QVERIFY(Search("likes:>=80 views:>1000").matches(item));
         item.cover.size = QSize(2000, 3000);
         QVERIFY(Search("猫 初音").matches(item));
         QVERIFY(!Search("tag:猫").matches(item));
