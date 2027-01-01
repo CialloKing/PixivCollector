@@ -52,6 +52,7 @@ target_link_libraries(collector_core PRIVATE LibArchive::LibArchive)
 
 add_library(collector_desktop STATIC
     apps/desktop/AccountDialog.cpp
+    apps/desktop/Animations.cpp
     apps/desktop/ArchiveDialog.cpp
     apps/desktop/Automation.cpp
     apps/desktop/Availability.cpp

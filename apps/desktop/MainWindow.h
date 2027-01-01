@@ -37,6 +37,7 @@ private:
     void setupTray();
     bool hideToTray();
     void openReader(bool preview);
+    void animations(bool open);
     void command(const QString &action);
     void chooseScope(const QString &scope, const QString &expression = QString());
     void buildTools(QHBoxLayout *row);

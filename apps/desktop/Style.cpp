@@ -32,6 +32,7 @@ const QHash<QString, QString> paths =
     {"auto", "M3 11a9 9 0 0 1 16-5l2 3m0-5v5h-5M21 13A9 9 0 0 1 5 18l-2-3m0 5v-5h5"},
     {"copies", "M8 8h13v13H8ZM4 16H3V3h13v1"},
     {"alert", "M12 3 2 20h20ZM12 10v4m0 3v.1"},
+    {"animation", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 8l6 4-6 4Z"},
     {"archive", "M3 4h18v4H3ZM5 8v12h14V8m-9 4h4"},
     {"settings", "M4 6h7m4 0h5M4 12h2m4 0h10M4 18h9m4 0h3M15 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM10 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM17 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"},
     {"account", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6 18q6-7 12 0"},

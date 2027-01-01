@@ -59,6 +59,7 @@ QWidget *navigation()
     enabled("标签", "tag");
     enabled("分类", "folder");
     enabled("智能分类", "smart");
+    enabled("Ugoira 动图", "animation");
     enabled("隐藏作品", "hidden", true);
     auto *pending = button("待识别", "unknown", "nav");
     pending->setObjectName("pending");
@@ -326,6 +327,10 @@ MainWindow::MainWindow(Settings &settings, Library &library)
         chooseScope("all");
     });
     connect(findChild<QPushButton *>("smart"), &QPushButton::clicked, this, &MainWindow::showCollections);
+    connect(findChild<QPushButton *>("animation"), &QPushButton::clicked, this, [this]()
+    {
+        animations(false);
+    });
     connect(findChild<QPushButton *>("tag"), &QPushButton::clicked, this, &MainWindow::showTags);
     connect(findChild<QPushButton *>("folder"), &QPushButton::clicked, this, &MainWindow::browseCategory);
     connect(findChild<QPushButton *>("copies"), &QPushButton::clicked, this, [this]()

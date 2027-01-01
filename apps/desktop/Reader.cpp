@@ -39,6 +39,11 @@ void MainWindow::openReader(bool preview)
 {
     const auto works = gallery_->cards();
     int index = gallery_->currentIndex();
+    if (index >= 0 && works.at(index).animated && !works.at(index).versions.isEmpty())
+    {
+        animations(true);
+        return;
+    }
     if (index < 0 || (!works.at(index).files && works.at(index).versions.isEmpty()))
     {
         return;
