@@ -10,6 +10,7 @@ endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Concurrent)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(unofficial-webview2 CONFIG REQUIRED)
 qt_standard_project_setup()
 add_library(collector_core STATIC
     src/core/Settings.cpp
@@ -37,7 +38,8 @@ add_library(collector_desktop STATIC
     apps/desktop/Preferences.cpp
     apps/desktop/Style.cpp)
 target_include_directories(collector_desktop PUBLIC apps/desktop)
-target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets PRIVATE Qt6::Svg Qt6::Concurrent shell32)
+target_link_libraries(collector_desktop PUBLIC collector_core Qt6::Widgets
+    PRIVATE Qt6::Svg Qt6::Concurrent unofficial::webview2::webview2 shell32)
 qt_add_resources(collector_desktop desktop_resources
     PREFIX "/" BASE resources
     FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg)
