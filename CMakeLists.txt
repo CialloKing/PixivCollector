@@ -33,6 +33,7 @@ add_library(collector_desktop STATIC
     apps/desktop/GalleryView.cpp
     apps/desktop/Inspector.cpp
     apps/desktop/Keys.cpp
+    apps/desktop/LoginView.cpp
     apps/desktop/Reader.cpp
     apps/desktop/MainWindow.cpp
     apps/desktop/Organize.cpp
@@ -61,6 +62,14 @@ function(deploy_platform target plugin)
     endif()
 endfunction()
 deploy_platform(PixivCollector QWindowsIntegrationPlugin)
+
+function(deploy_webview target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:unofficial::webview2::webview2>"
+            "$<TARGET_FILE_DIR:${target}>"
+        VERBATIM)
+endfunction()
+deploy_webview(PixivCollector)
 
 # 图像插件由 Qt 动态加载，主程序的导入表也不包含其编解码依赖。
 if(WIN32)

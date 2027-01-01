@@ -2,6 +2,7 @@
 #include "GalleryView.h"
 #include "PageCanvas.h"
 #include "Keys.h"
+#include "LoginView.h"
 #include <QLineEdit>
 #include "ArchiveDialog.h"
 #include "library/Scan.h"
@@ -26,6 +27,17 @@ class DesktopTest : public QObject
     Q_OBJECT
 
 private slots:
+    void loginTargets()
+    {
+        QVERIFY(LoginView::allowed(QUrl("https://accounts.pixiv.net/login")));
+        QVERIFY(LoginView::allowed(QUrl("https://www.pixiv.net/")));
+        QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net.example.org/")));
+        QVERIFY(!LoginView::allowed(QUrl("https://other@www.pixiv.net/")));
+        QVERIFY(!LoginView::allowed(QUrl("http://accounts.pixiv.net/")));
+        QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net:8443/")));
+        QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
+    }
+
     void reader()
     {
         QJsonObject keys;

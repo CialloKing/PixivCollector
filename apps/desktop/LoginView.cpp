@@ -1,0 +1,418 @@
+#include "LoginView.h"
+#include "library/Recognition.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLibrary>
+#include <QPointer>
+#include <QUrl>
+#include <qt_windows.h>
+#include <wrl.h>
+#include <WebView2.h>
+
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+namespace
+{
+constexpr auto loginPage = L"https://accounts.pixiv.net/login";
+constexpr auto homePage = L"https://www.pixiv.net/";
+
+// 只从程序目录按需加载。即使便携包缺失加载器，仍能使用离线图库。
+template<typename Function>
+Function loader(const char *symbol)
+{
+    static QLibrary library(QCoreApplication::applicationDirPath() + "/WebView2Loader.dll");
+    return reinterpret_cast<Function>(library.resolve(symbol));
+}
+
+// 只读取当前登录者的公开身份。个人主页 URL 和页面作者都不能证明登录身份。
+constexpr auto identityScript = LR"JS((() => {
+    if (location.origin !== "https://www.pixiv.net") return null;
+    const meta = document.getElementById("meta-global-data");
+    if (!meta) return null;
+    const viewer = JSON.parse(meta.content).userData;
+    if (viewer === null) return {guest:true};
+    if (!viewer || !/^[1-9][0-9]{0,39}$/.test(String(viewer.id))) return null;
+    return {id:String(viewer.id), name:typeof viewer.name === "string" ? viewer.name.slice(0,80) : ""};
+})())JS";
+
+QString takeString(LPWSTR value)
+{
+    const auto result = QString::fromWCharArray(value);
+    CoTaskMemFree(value);
+    return result;
+}
+
+QUrl source(ICoreWebView2 *web)
+{
+    LPWSTR value = nullptr;
+    web->get_Source(&value);
+    return QUrl(takeString(value), QUrl::StrictMode);
+}
+}
+
+bool LoginView::available()
+{
+    LPWSTR version = nullptr;
+    const auto get = loader<decltype(&GetAvailableCoreWebView2BrowserVersionString)>(
+        "GetAvailableCoreWebView2BrowserVersionString");
+    const bool ok = get && SUCCEEDED(get(nullptr, &version));
+    return !takeString(version).isEmpty() && ok;
+}
+
+bool LoginView::allowed(const QUrl &url)
+{
+    return url.isValid() && url.scheme() == "https" && url.port(443) == 443 && url.userInfo().isEmpty()
+        && (url.host() == "accounts.pixiv.net" || url.host() == "www.pixiv.net");
+}
+
+struct LoginView::Browser
+{
+    QPointer<LoginView> owner;
+    ComPtr<ICoreWebView2Controller> controller;
+    ComPtr<ICoreWebView2_18> web;
+    ComPtr<ICoreWebView2Profile2> profile;
+    Mode mode = Login;
+    quint64 navigation = 0;
+    bool clearing = false;
+    bool ready = false;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    ~Browser()
+    {
+        if (controller)
+        {
+            controller->Close();
+        }
+        profile.Reset();
+        web.Reset();
+        controller.Reset();
+        if (SUCCEEDED(com))
+        {
+            CoUninitialize();
+        }
+    }
+
+    void failure(const QString &message = "无法初始化 WebView2。请检查本机目录和 Evergreen 运行时。")
+    {
+        if (mode == Logout)
+        {
+            emit owner->cleared(false);
+        }
+        else
+        {
+            emit owner->failed(message);
+        }
+    }
+
+    void resize()
+    {
+        if (controller)
+        {
+            RECT bounds = RECT();
+            GetClientRect(reinterpret_cast<HWND>(owner->winId()), &bounds);
+            controller->put_Bounds(bounds);
+        }
+    }
+
+    void clear()
+    {
+        if (clearing)
+        {
+            return;
+        }
+        clearing = true;
+        ready = false;
+        const auto done = Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
+            [view = owner](HRESULT result) -> HRESULT
+        {
+            if (view)
+            {
+                auto &browser = *view->browser_;
+                browser.clearing = false;
+                if (browser.mode == Logout)
+                {
+                    emit view->cleared(SUCCEEDED(result));
+                }
+                else if (FAILED(result))
+                {
+                    browser.failure("无法清理旧登录数据，请在账号管理中重试退出。");
+                }
+                else
+                {
+                    browser.navigate(loginPage);
+                }
+            }
+            return S_OK;
+        });
+        if (!profile || FAILED(profile->ClearBrowsingDataAll(done.Get())))
+        {
+            clearing = false;
+            failure("浏览数据清理失败。");
+        }
+    }
+
+    void navigate(LPCWSTR page)
+    {
+        ready = true;
+        if (FAILED(web->Navigate(page)))
+        {
+            failure("无法打开 Pixiv，请检查系统网络和 WebView2。");
+        }
+    }
+
+    void completed(ICoreWebView2NavigationCompletedEventArgs *args)
+    {
+        BOOL ok = FALSE;
+        UINT64 id = 0;
+        args->get_NavigationId(&id);
+        args->get_IsSuccess(&ok);
+        if (id != navigation || !ready)
+        {
+            return;
+        }
+        const auto url = source(web.Get());
+        if (mode == Logout)
+        {
+            if (ok && url == QUrl("about:blank"))
+            {
+                clear();
+            }
+            else
+            {
+                failure();
+            }
+            return;
+        }
+        if (!ok || !allowed(url))
+        {
+            failure("网页未能安全加载，请检查系统网络后重试。");
+            return;
+        }
+        if (url.host() != "www.pixiv.net")
+        {
+            if (mode == Restore)
+            {
+                failure("登录已过期，请重新登录。");
+            }
+            return;
+        }
+        const auto done = Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+            [view = owner, id, url](HRESULT result, LPCWSTR json) -> HRESULT
+        {
+            if (!view)
+            {
+                return S_OK;
+            }
+            auto &browser = *view->browser_;
+            if (!browser.ready || browser.navigation != id || browser.mode == Logout
+                || source(browser.web.Get()) != url)
+            {
+                return S_OK;
+            }
+            const auto data = SUCCEEDED(result) && json
+                ? QJsonDocument::fromJson(QString::fromWCharArray(json).toUtf8()).object() : QJsonObject();
+            const auto uid = data.value("id").toString();
+            if (validPid(uid))
+            {
+                browser.ready = false;
+                emit view->identity(uid, data.value("name").toString());
+            }
+            else if (browser.mode == Restore)
+            {
+                browser.failure(data.value("guest").toBool() ? "登录已过期，请重新登录。" : "暂时无法确认身份，请重新验证。");
+            }
+            else
+            {
+                emit view->status("www.pixiv.net · 请完成登录后点击「核对身份」。");
+            }
+            return S_OK;
+        });
+        if (FAILED(web->ExecuteScript(identityScript, done.Get())))
+        {
+            failure("网页未能返回账号身份。");
+        }
+    }
+
+    bool initialize(ICoreWebView2Controller *control)
+    {
+        controller = control;
+        ComPtr<ICoreWebView2> base;
+        ComPtr<ICoreWebView2Controller4> drag;
+        ComPtr<ICoreWebView2Settings> settings;
+        ComPtr<ICoreWebView2Settings4> privacy;
+        ComPtr<ICoreWebView2Profile> current;
+        if (FAILED(controller->get_CoreWebView2(&base)) || FAILED(base.As(&web))
+            || FAILED(controller.As(&drag)) || FAILED(drag->put_AllowExternalDrop(FALSE))
+            || FAILED(web->get_Profile(&current)) || FAILED(current.As(&profile))
+            || FAILED(web->get_Settings(&settings)) || FAILED(settings.As(&privacy))
+            || FAILED(privacy->put_IsPasswordAutosaveEnabled(FALSE))
+            || FAILED(privacy->put_IsGeneralAutofillEnabled(FALSE))
+            || FAILED(settings->put_AreHostObjectsAllowed(FALSE))
+            || FAILED(settings->put_IsWebMessageEnabled(FALSE))
+            || FAILED(settings->put_AreDevToolsEnabled(FALSE))
+            || FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE))
+            || FAILED(settings->put_IsStatusBarEnabled(FALSE)))
+        {
+            return false;
+        }
+        const auto starting = Callback<ICoreWebView2NavigationStartingEventHandler>(
+            [view = owner](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *args) -> HRESULT
+        {
+            LPWSTR uri = nullptr;
+            args->get_Uri(&uri);
+            const QUrl url(takeString(uri), QUrl::StrictMode);
+            if (!view || !view->browser_->ready
+                || (view->browser_->mode == Logout ? url != QUrl("about:blank") : !allowed(url)))
+            {
+                args->put_Cancel(TRUE);
+                if (view && view->browser_->mode == Login)
+                {
+                    emit view->status("已阻止离开 Pixiv 官方网站。");
+                }
+                return S_OK;
+            }
+            args->get_NavigationId(&view->browser_->navigation);
+            if (view->browser_->mode == Login)
+            {
+                emit view->status(url.host() + " · 请在官方网页内完成验证。");
+            }
+            return S_OK;
+        });
+        const auto finished = Callback<ICoreWebView2NavigationCompletedEventHandler>(
+            [view = owner](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT
+        {
+            if (view)
+            {
+                view->browser_->completed(args);
+            }
+            return S_OK;
+        });
+        EventRegistrationToken token;
+        return SUCCEEDED(web->add_NavigationStarting(starting.Get(), &token))
+            && SUCCEEDED(web->add_NavigationCompleted(finished.Get(), &token))
+            && SUCCEEDED(web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *args)
+                {
+                    return args->put_Handled(TRUE);
+                }).Get(), &token))
+            && SUCCEEDED(web->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
+                [](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args)
+                {
+                    return args->put_Cancel(TRUE);
+                }).Get(), &token))
+            && SUCCEEDED(web->add_LaunchingExternalUriScheme(Callback<ICoreWebView2LaunchingExternalUriSchemeEventHandler>(
+                [](ICoreWebView2 *, ICoreWebView2LaunchingExternalUriSchemeEventArgs *args)
+                {
+                    return args->put_Cancel(TRUE);
+                }).Get(), &token))
+            && SUCCEEDED(web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
+                [](ICoreWebView2 *, ICoreWebView2PermissionRequestedEventArgs *args)
+                {
+                    return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                }).Get(), &token));
+    }
+};
+
+LoginView::LoginView(QWidget *parent) : QWidget(parent), browser_(std::make_unique<Browser>())
+{
+    setAttribute(Qt::WA_NativeWindow);
+    browser_->owner = this;
+}
+
+LoginView::~LoginView() = default;
+
+void LoginView::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    browser_->resize();
+}
+
+void LoginView::start(const QString &folder, Mode mode)
+{
+    browser_->mode = mode;
+    // 所有异步回调只持有弱引用，关闭窗口后不再处理迟到的网页结果。
+    const auto done = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+        [view = browser_->owner](HRESULT result, ICoreWebView2Controller *control) -> HRESULT
+    {
+        if (!view)
+        {
+            return S_OK;
+        }
+        auto &browser = *view->browser_;
+        if (FAILED(result) || !control || !browser.initialize(control))
+        {
+            browser.failure();
+            return S_OK;
+        }
+        browser.resize();
+        control->put_IsVisible(browser.mode == Login);
+        if (browser.mode == Restore)
+        {
+            browser.navigate(homePage);
+        }
+        else
+        {
+            // 手动登录从空白配置开始，禁止借用退出未完成或未绑定的旧会话。
+            browser.clear();
+        }
+        return S_OK;
+    });
+    const auto created = Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+        [view = browser_->owner, folder, done](HRESULT result, ICoreWebView2Environment *environment) -> HRESULT
+    {
+        if (!view)
+        {
+            return S_OK;
+        }
+        ComPtr<ICoreWebView2Environment7> info;
+        LPWSTR path = nullptr;
+        if (SUCCEEDED(result) && environment && SUCCEEDED(environment->QueryInterface(IID_PPV_ARGS(&info))))
+        {
+            info->get_UserDataFolder(&path);
+        }
+        // 系统策略可能覆盖指定的目录。核实后才能加载网页或执行清理。
+        const auto actual = takeString(path);
+        if (actual.isEmpty() || QDir(actual) != QDir(folder)
+            || FAILED(environment->CreateCoreWebView2Controller(reinterpret_cast<HWND>(view->winId()), done.Get())))
+        {
+            view->browser_->failure();
+        }
+        return S_OK;
+    });
+    const auto path = QDir::toNativeSeparators(folder).toStdWString();
+    const auto create = loader<decltype(&CreateCoreWebView2EnvironmentWithOptions)>(
+        "CreateCoreWebView2EnvironmentWithOptions");
+    if (FAILED(browser_->com) || !create || !QDir::isAbsolutePath(folder) || !QDir().mkpath(folder)
+        || FAILED(create(nullptr, path.c_str(), nullptr, created.Get())))
+    {
+        browser_->failure();
+    }
+}
+
+void LoginView::checkIdentity()
+{
+    if (browser_->mode == Login && browser_->ready)
+    {
+        browser_->navigate(homePage);
+    }
+}
+
+void LoginView::discard()
+{
+    auto &browser = *browser_;
+    browser.mode = Logout;
+    if (!browser.web)
+    {
+        emit cleared(true);
+    }
+    else if (!browser.clearing)
+    {
+        // 先卸载登录页，避免脚本在清理回调后重新写入站点数据。
+        browser.controller->put_IsVisible(FALSE);
+        browser.navigate(L"about:blank");
+    }
+}
