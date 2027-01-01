@@ -217,6 +217,7 @@ QString accept(Library &library, const Candidate &c, int page, bool preferred, c
         media.preferred = preferred;
         recordMedia(db, media, root.id);
     }
+    updateManifest(db, media.work, root.id);
     tx.commit();
     return evidence;
 }

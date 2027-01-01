@@ -112,7 +112,7 @@ QList<Media> versions(Database &db, qint64 work)
 {
     Query rows(db, R"(
         SELECT -m.id,r.path,r.identity,m.path,m.stamp,'ok',m.sha256,m.width,m.height,m.bytes,m.page,
-               m.work_id,m.kind,m.details,m.preferred,m.parent,w.external_id
+               m.work_id,m.kind,m.details,m.preferred,m.parent,w.external_id,m.root_id
         FROM media m LEFT JOIN library_root r ON r.id=m.root_id JOIN work w ON w.id=m.work_id
         WHERE ?=0 OR m.work_id=? ORDER BY m.page,m.preferred DESC,m.id DESC)", work, work);
     QList<Media> result;
@@ -127,6 +127,7 @@ QList<Media> versions(Database &db, qint64 work)
         media.preferred = rows.number(14);
         media.parent = rows.number(15);
         media.pid = rows.text(16);
+        media.root = rows.number(17);
         media.file.evidence = media.label() + "\n" + media.details.value("evidence").toString();
     }
     return result;

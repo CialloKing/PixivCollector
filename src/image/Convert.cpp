@@ -247,6 +247,7 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
         }
         output.file.stamp = stamp;
         recordMedia(db, output, 0);
+        updateManifest(db, asset.work);
         tx.commit();
     }
     catch (...)

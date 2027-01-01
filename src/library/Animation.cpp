@@ -113,6 +113,10 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
     {
         recordMedia(db, media, root.id);
     }
+    if (source == "local")
+    {
+        updateManifest(db, media.work, root.id);
+    }
     tx.commit();
     return media.work;
 }
