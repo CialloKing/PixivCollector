@@ -1,0 +1,371 @@
+#include "DownloadForms.h"
+#include "download/Input.h"
+#include "Style.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDate>
+#include <QDialog>
+#include <QDragEnterEvent>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QJsonArray>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSpinBox>
+
+namespace
+{
+class InputBox final : public QPlainTextEdit
+{
+public:
+    QString file;
+    void load(const QString &path)
+    {
+        QFile source(path);
+        const auto ext = QFileInfo(path).suffix().toLower();
+        if ((ext != "csv" && ext != "txt") || !source.open(QIODevice::ReadOnly) || source.size() > 4194304)
+        {
+            throw std::invalid_argument("请选择可读的 UTF-8 TXT 或 CSV 清单，最大 4 MiB。");
+        }
+        const auto bytes = source.readAll();
+        if (!bytes.isValidUtf8())
+        {
+            throw std::invalid_argument("请使用 UTF-8 编码的清单。");
+        }
+        setPlainText(QString::fromUtf8(bytes));
+        file = QFileInfo(path).canonicalFilePath();
+    }
+
+protected:
+    bool canInsertFromMimeData(const QMimeData *data) const override
+    {
+        return data->hasUrls() || QPlainTextEdit::canInsertFromMimeData(data);
+    }
+
+    void insertFromMimeData(const QMimeData *data) override
+    {
+        const auto urls = data->urls();
+        if (urls.size() == 1 && urls.first().isLocalFile())
+        {
+            try
+            {
+                load(urls.first().toLocalFile());
+            }
+            catch (const std::exception &e)
+            {
+                QMessageBox::warning(this, "未读取清单", QString::fromUtf8(e.what()));
+            }
+            return;
+        }
+        QPlainTextEdit::insertFromMimeData(data);
+    }
+};
+
+QString textFor(const QJsonObject &input)
+{
+    QStringList lines;
+    for (auto it = input.begin(); it != input.end(); ++it)
+    {
+        if (it.value().toArray().isEmpty())
+        {
+            lines << it.key();
+        }
+        for (const auto &page : it.value().toArray())
+        {
+            lines << it.key() + "," + QString::number(page.toInt());
+        }
+    }
+    return lines.join('\n');
+}
+}
+
+qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Run previous)
+{
+    QDialog dialog(parent);
+    dialog.setObjectName("newTask");
+    dialog.setWindowTitle(previous.id ? "重新执行 · 新运行" : "新建 Pixiv 任务");
+    dialog.resize(680, 560);
+    auto *column = new QVBoxLayout(&dialog);
+    auto *form = new QFormLayout;
+    column->addLayout(form);
+    QComboBox account, entry, root, mode, order, kind, visibility;
+    for (const auto &item : library.accounts().list())
+    {
+        const bool active = library.accounts().active(library.accounts().session(item.uid));
+        account.addItem(item.label() + (active ? " · 已验证" : " · 等待登录"), item.uid);
+        if (previous.uid.isEmpty() ? item.selected : item.uid == previous.uid)
+        {
+            account.setCurrentIndex(account.count() - 1);
+        }
+    }
+    const auto &last = previous.options;
+    if (!account.count())
+    {
+        account.setPlaceholderText("请先从主窗口添加账号");
+    }
+    entry.addItems(QStringList() << "作品" << "画师" << "搜索" << "排行" << "收藏" << "关注" << "关注新作");
+    entry.setCurrentText(previous.entry == "清单" ? "作品" : previous.entry);
+    form->addRow("绑定账号", &account);
+    auto *source = new QHBoxLayout;
+    source->addWidget(&entry, 1);
+    form->addRow("入口", source);
+    InputBox input;
+    input.setObjectName("taskInput");
+    input.setMaximumHeight(100);
+    input.setPlainText(last.contains("input") ? textFor(last.value("input").toObject()) : last.value("query").toString());
+    QObject::connect(&input, &InputBox::textChanged, &dialog, [&]()
+    {
+        input.file.clear();
+    });
+    auto *file = action(source, "打开清单", [&]()
+    {
+        const auto name = QFileDialog::getOpenFileName(&dialog, "读取清单", QString(), "清单 (*.txt *.csv)");
+        if (!name.isEmpty())
+        {
+            input.load(name);
+        }
+    });
+    form->addRow("编号或条件", &input);
+    QSpinBox first, limit;
+    first.setRange(1, 1000000);
+    first.setValue(last.value("first").toInt(1));
+    first.setPrefix("从第 ");
+    first.setSuffix(" 名");
+    limit.setRange(0, 1000000);
+    limit.setValue(last.value("limit").toInt());
+    limit.setSpecialValueText("全部可用");
+    QLineEdit begin, end, date;
+    begin.setPlaceholderText("起始 YYYY-MM-DD");
+    end.setPlaceholderText("截止 YYYY-MM-DD");
+    date.setPlaceholderText("榜单日期 YYYY-MM-DD");
+    begin.setText(last.value("begin").toString());
+    end.setText(last.value("end").toString());
+    date.setText(last.value("date").toString(QDate::currentDate().addDays(-2).toString(Qt::ISODate)));
+    visibility.addItem("公开", "show");
+    visibility.addItem("非公开", "hide");
+    visibility.setCurrentIndex(qMax(0, visibility.findData(last.value("visibility").toString())));
+    order.addItem("最新", "date_d");
+    order.addItem("最早", "date");
+    order.addItem("热门（需权限）", "popular_d");
+    order.setCurrentIndex(qMax(0, order.findData(last.value("sort").toString())));
+    auto *range = new QHBoxLayout;
+    range->addWidget(&first);
+    range->addWidget(&limit);
+    range->addWidget(&begin);
+    range->addWidget(&end);
+    range->addWidget(&date);
+    form->addRow("选取范围", range);
+    source->addWidget(&kind);
+    source->addWidget(&order);
+    source->addWidget(&visibility);
+    auto *hint = Style::label("", "note");
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    const auto update = [&]()
+    {
+        const auto name = entry.currentText();
+        const bool rank = name == "排行";
+        const bool search = name == "搜索";
+        const bool artist = name == "画师";
+        const bool list = name == "收藏" || name == "关注";
+        file->setVisible(name == "作品");
+        input.setVisible(!rank && name != "关注新作");
+        input.setPlaceholderText(artist ? "画师 UID 或主页，每行一位" : search ? "输入标签表达式"
+            : list ? "标签（可留空）" : "每行一个作品 ID 或链接，可拖入 TXT、CSV。指定页示例  12345,0");
+        kind.setVisible(search || rank);
+        kind.clear();
+        if (rank)
+        {
+            kind.addItems(QStringList() << "daily" << "weekly" << "monthly" << "rookie" << "original");
+        }
+        else
+        {
+            kind.addItems(QStringList() << "artworks" << "illustrations" << "manga");
+        }
+        kind.setCurrentText(last.value("type").toString());
+        order.setVisible(search);
+        visibility.setVisible(list);
+        first.setVisible(rank);
+        date.setVisible(rank);
+        begin.setVisible(artist || search);
+        end.setVisible(artist || search);
+        limit.setVisible(name != "作品" && name != "关注");
+        limit.setPrefix(rank ? "至 " : "前 ");
+        limit.setSuffix(rank ? " 名" : " 件");
+        hint->setText(name == "关注" ? "仅列出可见画师。在下载管理勾选后，另建画师任务补历史。"
+            : name == "关注新作" ? "按动态页向后读取，不能代表画师全部历史。"
+            : "手动任务默认预览。数量、大小与可见范围将在站点返回后核对。");
+        mode.setEnabled(name != "关注");
+        root.setEnabled(name != "关注" && mode.currentText() != "仅建档");
+    };
+    mode.addItems(QStringList() << "预览" << "直接下载" << "仅建档");
+    mode.setCurrentText(last.value("mode").toString());
+    mode.setObjectName("taskMode");
+    for (const auto &item : library.roots())
+    {
+        root.addItem(item.path + (item.online ? "" : " · 离线"), item.id);
+        if (previous.root ? item.id == previous.root : item.writable)
+        {
+            root.setCurrentIndex(root.count() - 1);
+        }
+    }
+    root.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    root.setPlaceholderText("请先添加归档目录");
+    form->addRow("执行方式", &mode);
+    form->addRow("归档目录", &root);
+    QLineEdit pattern(last.value("pattern").toString(defaultPattern));
+    form->addRow("命名模板", &pattern);
+    auto *sample = Style::label("", "note");
+    sample->setTextFormat(Qt::PlainText);
+    sample->setWordWrap(true);
+    form->addRow("多页示例", sample);
+    const auto preview = [&]()
+    {
+        QJsonObject work, page;
+        work.insert("artistName", "画师");
+        work.insert("artistId", "99");
+        work.insert("pageCount", 2);
+        work.insert("id", "12345");
+        page.insert("page", 0);
+        page.insert("ext", "png");
+        try
+        {
+            sample->setText(targetName(pattern.text(), work, page, QDate::currentDate().toString(Qt::ISODate)));
+        }
+        catch (const std::exception &e)
+        {
+            sample->setText(QString::fromUtf8(e.what()));
+        }
+    };
+    preview();
+    QObject::connect(&pattern, &QLineEdit::textChanged, &dialog, preview);
+    QCheckBox json("写入作品 JSON");
+    json.setChecked(last.value("sidecar").toBool(true));
+    auto *actions = new QHBoxLayout;
+    actions->addWidget(&json);
+    auto preset = last.value("filter").toObject();
+    QPushButton *filter = action(actions, preset.isEmpty() ? "添加筛选" : "编辑筛选", [&]()
+    {
+        preset = filters(&dialog, tasks, preset);
+        filter->setText(preset.isEmpty() ? "添加筛选" : "编辑筛选");
+    });
+    actions->addStretch();
+    form->addRow(actions);
+    column->addStretch();
+    auto *bottom = new QHBoxLayout;
+    column->addLayout(bottom);
+    bottom->addStretch();
+    action(bottom, "取消", [&]()
+    {
+        dialog.reject();
+    });
+    qint64 created = 0;
+    auto *submit = action(bottom, "创建任务", [&]()
+    {
+        const auto uid = account.currentData().toString();
+        const auto name = entry.currentText();
+        const auto text = input.toPlainText().trimmed();
+        QJsonObject options;
+        options.insert("mode", mode.currentText());
+        options.insert("sidecar", json.isChecked());
+        options.insert("pattern", pattern.text());
+        options.insert("filter", preset);
+        if (name == "作品" || name == "画师")
+        {
+            const bool artists = name == "画师";
+            const auto parsed = parseInput(input.toPlainText(), artists);
+            if (parsed.pages.isEmpty())
+            {
+                throw std::invalid_argument(("未识别有效编号。\n" + parsed.messages.mid(0, 12).join('\n')).toStdString());
+            }
+            if (!parsed.messages.isEmpty() && QMessageBox::question(&dialog, "检查清单",
+                parsed.messages.mid(0, 12).join('\n') + QString("\n共 %1 条提示，继续处理 %2 个有效编号？")
+                    .arg(parsed.messages.size()).arg(parsed.pages.size())) != QMessageBox::Yes)
+            {
+                return;
+            }
+            if (!artists)
+            {
+                options.insert("input", parsed.pages);
+                if (!input.file.isEmpty())
+                {
+                    options.insert("file", input.file);
+                }
+            }
+        }
+        if (name == "画师" || name == "搜索")
+        {
+            if ((!begin.text().isEmpty() && !QDate::fromString(begin.text(), Qt::ISODate).isValid())
+                || (!end.text().isEmpty() && !QDate::fromString(end.text(), Qt::ISODate).isValid())
+                || (!end.text().isEmpty() && begin.text() > end.text()))
+            {
+                throw std::invalid_argument("请检查起止日期。");
+            }
+            options.insert("begin", begin.text());
+            options.insert("end", end.text());
+        }
+        if (name == "排行")
+        {
+            if (!QDate::fromString(date.text(), Qt::ISODate).isValid() || (limit.value() && first.value() > limit.value()))
+            {
+                throw std::invalid_argument("请检查榜单日期与名次范围。");
+            }
+            options.insert("date", date.text());
+            options.insert("first", first.value());
+        }
+        if (name == "排行" || name == "搜索")
+        {
+            options.insert("type", kind.currentText());
+            options.insert("sort", order.currentData().toString());
+        }
+        if (name == "关注" || name == "收藏")
+        {
+            options.insert("visibility", visibility.currentData().toString());
+        }
+        if (name == "搜索" || name == "收藏" || name == "关注")
+        {
+            options.insert("query", text);
+        }
+        if (limit.isVisible())
+        {
+            options.insert("limit", limit.value());
+        }
+        const auto submitOne = [&](const QString &source)
+        {
+            if (previous.id && uid == previous.uid && source == previous.entry && preset == last.value("filter").toObject()
+                && options.value("query") == last.value("query") && options.value("input") == last.value("input"))
+            {
+                options.insert("previous", previous.id);
+            }
+            created = tasks.create(source, uid, root.currentData().toLongLong(), options);
+        };
+        if (name == "画师")
+        {
+            for (const auto &artist : parseInput(text, true).pages.keys())
+            {
+                options.insert("query", artist);
+                submitOne(name);
+            }
+        }
+        else
+        {
+            submitOne(name == "作品" && (!input.file.isEmpty() || previous.entry == "清单") ? "清单" : name);
+        }
+        dialog.accept();
+    });
+    submit->setObjectName("submitTask");
+    submit->setEnabled(account.count() > 0);
+    QObject::connect(&entry, &QComboBox::currentIndexChanged, &dialog, update);
+    QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, [&]()
+    {
+        root.setEnabled(entry.currentText() != "关注" && mode.currentText() != "仅建档");
+    });
+    update();
+    dialog.exec();
+    return created;
+}
