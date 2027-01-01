@@ -271,6 +271,7 @@ private slots:
         plan.source.uid = "42";
         plan.source.entry = "收藏";
         plan.source.options.insert("owner", "77");
+        plan.source.options.insert("description", true);
         QDir(dir.path()).mkdir("images");
         plan.source.root = library.addRoot(dir.filePath("images"));
         const auto id = tasks.automate(plan);
@@ -290,12 +291,37 @@ private slots:
         tasks.receive(next(), decode(R"({"body":{"works":[{"id":"11"},{"id":"99"}],"total":50}})"));
         request = next();
         QCOMPARE(request.pid, "11");
-        tasks.receive(request, decode(R"({"body":{"id":"11","userId":"9","pageCount":1}})"));
+        tasks.receive(request, decode(R"({"body":{"id":"11","userId":"9","userName":"甲","title":"海",
+            "description":"简介","likeCount":88,"pageCount":1}})"));
         tasks.receive(next(), decode(R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/11_p0.png"}}]})"));
         QVERIFY(next().url.isEmpty());
         QCOMPARE(tasks.list().first().phase, "queue");
         QVERIFY(Query(library.database(), "SELECT 1 FROM account_work WHERE uid='42' AND bookmarked IS NULL").next());
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' AND pid='11'").next());
+        Engine engine(library);
+        engine.transfer = [](const QUrl &, const QString &path, const QNetworkProxy &, Network::Budget &,
+            const QByteArray &, const std::function<void(const QByteArray &)> &)
+        {
+            QImage image(8, 6, QImage::Format_RGB32);
+            image.fill(Qt::blue);
+            image.save(path, "PNG");
+            return Network::Result();
+        };
+        engine.schedule();
+        const auto run = tasks.list().first();
+        QCOMPARE(run.phase, "preview");
+        tasks.save(tasks.namingKey(run.root, defaultPattern), "1");
+        tasks.control(run.id, "确认");
+        engine.schedule();
+        QTRY_COMPARE(tasks.list().first().phase, "done");
+        const auto stem = dir.filePath("images/pixiv/甲-9/甲_pid11_海p0");
+        QVERIFY(QFile::exists(stem + ".png"));
+        QFile json(stem + "-meta.json"), txt(stem + "-简介.txt");
+        QVERIFY(json.open(QIODevice::ReadOnly) && txt.open(QIODevice::ReadOnly));
+        const auto result = QJsonDocument::fromJson(json.readAll()).object();
+        QCOMPARE(result.value("likeCount").toInt(), 88);
+        QCOMPARE(result.value("id").toString(), "11_p0");
+        QCOMPARE(QString::fromUtf8(txt.readAll()), "简介");
     }
 
     void refreshLibrary()

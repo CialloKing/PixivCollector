@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QFutureWatcher>
+#include <QJsonArray>
 #include <QLocale>
 #include <QSet>
 #include <QtConcurrentRun>

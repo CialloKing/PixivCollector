@@ -89,6 +89,11 @@ QUrl request(const QString &entry, const QString &uid, const QJsonObject &option
         path = "/ajax/user/" + id(owner) + (saved ? "/illusts/bookmarks" : "/following");
         args.addQueryItem("offset", QString::number(cursor));
         args.addQueryItem("limit", saved ? "48" : "24");
+        if (saved)
+        {
+            args.addQueryItem("order", "desc");
+            args.addQueryItem("mode", "all");
+        }
         args.addQueryItem("rest", owner == uid ? options.value("visibility").toString("show") : "show");
         args.addQueryItem("tag", word);
     }

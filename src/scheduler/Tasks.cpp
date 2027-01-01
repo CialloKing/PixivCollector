@@ -81,7 +81,8 @@ void Tasks::throttle(int seconds)
 {
     const auto now = QDateTime::currentSecsSinceEpoch();
     const auto previous = setting("pixiv.wait").toLongLong();
-    const int backoff = previous + 600 > now ? 2 * qBound(30, setting("pixiv.backoff").toInt(), 1800) : 60;
+    // 参考下载器的 200 秒等待。短期内再次限流时加倍，站点要求的更长等待优先。
+    const int backoff = previous + 600 > now ? 2 * qBound(100, setting("pixiv.backoff").toInt(), 1800) : 200;
     save("pixiv.backoff", QString::number(backoff));
     save("pixiv.wait", QString::number(qMax(previous, now + qMax(backoff, seconds))));
 }
