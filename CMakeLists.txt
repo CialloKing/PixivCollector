@@ -21,6 +21,7 @@ add_library(collector_core STATIC
     src/download/Input.cpp
     src/filter/Rules.cpp
     src/providers/Pixiv.cpp
+    src/providers/Booru.cpp
     src/scheduler/Engine.cpp
     src/scheduler/Plans.cpp
     src/scheduler/Reviews.cpp

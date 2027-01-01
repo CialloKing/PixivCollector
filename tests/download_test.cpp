@@ -3,6 +3,7 @@
 #include "library/Availability.h"
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
+#include "providers/Booru.h"
 #include "scheduler/Tasks.h"
 #include "scheduler/Schedule.h"
 
@@ -18,6 +19,38 @@ class DownloadTest : public QObject
     Q_OBJECT
 
 private slots:
+    void backupEvidence()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("backup.db"));
+        QDir(dir.path()).mkdir("images");
+        library.setDefault(library.addRoot(dir.filePath("images")));
+        const auto work = assignWork(library.database(), "11", 0);
+        saveSource(library.database(), work, "11", decode(R"({"id":"11","pageCount":3})"));
+        const auto dan = Booru::parse("Danbooru", "11", 200, "[{\"id\":5,\"pixiv_id\":11,"
+            "\"file_url\":\"https://cdn.donmai.us/abc.png\",\"source\":\"https://www.pixiv.net/artworks/11\"}]");
+        QCOMPARE(dan.items.size(), 1);
+        QCOMPARE(dan.items.first().page, -1);
+        const auto gel = Booru::parse("Gelbooru", "11", 200, "{\"post\":[{\"id\":6,\"pid\":42,"
+            "\"source\":\"https://i.pximg.net/img-original/11_p2.png?secret=1\",\"file_url\":\"https://img1.gelbooru.com/a.png\"}]}");
+        QCOMPARE(gel.items.size(), 1);
+        QCOMPARE(gel.items.first().page, 2);
+        QVERIFY(!gel.items.first().source.contains("secret"));
+        QVERIFY(versions(library.database()).isEmpty());
+        QBuffer bytes;
+        bytes.open(QIODevice::WriteOnly);
+        QImage image(8, 6, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(&bytes, "PNG"));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, Booru::accept(library, dan.items.first(), -1, true, bytes.data()));
+        Booru::accept(library, dan.items.first(), 2, false, bytes.data());
+        Booru::accept(library, gel.items.first(), 2, true, bytes.data());
+        QCOMPARE(versions(library.database()).size(), 2);
+        QCOMPARE(library.gallery().cards.first().present, 0);
+        QVERIFY(readingFiles(library, work).first().relative.contains("Gelbooru"));
+        QVERIFY(library.locations(work).isEmpty());
+    }
+
     void availability()
     {
         QTemporaryDir dir;
