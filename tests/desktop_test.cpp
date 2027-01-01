@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "CompareView.h"
 #include "GalleryView.h"
 #include "PageCanvas.h"
 #include "Keys.h"
@@ -16,6 +17,7 @@
 #include <QPushButton>
 #include <QPlainTextEdit>
 #include <QScreen>
+#include <QSignalSpy>
 #include <QScrollBar>
 #include <QSplitter>
 #include <QTableWidget>
@@ -115,6 +117,18 @@ private slots:
         QVERIFY(image.save(root.filePath("123_p0.png")));
         ScanControl scan;
         scanRoot(library.databasePath(), library.addRoot(root.path()), false, scan);
+        CompareView compare;
+        QSignalSpy ready(&compare, &CompareView::ready);
+        const auto cover = library.gallery().cards.first().cover;
+        compare.showPair(cover, cover);
+        QTRY_VERIFY(ready.last().first().toBool());
+        compare.setMode(1);
+        const auto center = compare.rect().center();
+        QCOMPARE(compare.grab().toImage().pixelColor(center), QColor(Qt::green));
+        compare.zoomBy(2);
+        QTRY_VERIFY(ready.last().first().toBool());
+        compare.setMode(2);
+        QCOMPARE(compare.grab().toImage().pixelColor(center), QColor(Qt::black));
         MainWindow window(settings, library);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
