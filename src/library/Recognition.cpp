@@ -238,8 +238,14 @@ void readMatches(Clues &clues, const Sidecars &index, const QString &relative,
             continue;
         }
         clues.add("JSON", entry.pid, entry.page);
-        clues.title = entry.title;
-        clues.artist = entry.artist;
+        if (!entry.title.isEmpty())
+        {
+            clues.title = entry.title;
+        }
+        if (!entry.artist.isEmpty())
+        {
+            clues.artist = entry.artist;
+        }
         clues.source = entry.source;
     }
 }

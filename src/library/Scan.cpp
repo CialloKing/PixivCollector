@@ -332,33 +332,33 @@ bool inspect(Image &image, const Sidecars &index,
         return false;
     }
     image.bytes = file.size();
+    auto &clues = image.clues;
+    // 在同一文件句柄上读完头部和内嵌字段，再从头计算摘要，避免逐图重复打开原件。
+    clues.embedded(reader);
     if (image.hash.isEmpty())
     {
         QCryptographicHash digest(QCryptographicHash::Sha256);
-        QFile source(image.path);
-        if (!source.open(QIODevice::ReadOnly))
+        if (!file.seek(0))
         {
             return false;
         }
-        while (!source.atEnd() && !control.pause)
+        while (!file.atEnd() && !control.pause)
         {
-            const auto block = source.read(512 * 1024);
+            const auto block = file.read(512 * 1024);
             if (block.isEmpty())
             {
                 return false;
             }
             digest.addData(block);
         }
-        if (control.pause || source.error() != QFile::NoError || source.pos() != image.bytes)
+        if (control.pause || file.error() != QFile::NoError || file.pos() != image.bytes)
         {
             return false;
         }
         image.hash = QString::fromLatin1(digest.result().toHex());
     }
-    auto &clues = image.clues;
     readMatches(clues, index, image.relative, image.hash, image.bytes);
     readName(clues, image.relative, pattern);
-    clues.embedded(reader);
     return fileStamp(image.path) == image.stamp;
 }
 
@@ -486,7 +486,8 @@ void writeBatch(Database &db, qint64 root, qint64 generation, const QList<Image>
 void matchCopies(Database &db, ScanControl &control)
 {
     Query rows(db, R"(
-        SELECT c.file_id,c.pid,c.evidence,f.content_id,CASE WHEN w.site='local' THEN w.id END
+        SELECT c.file_id,c.pid,c.evidence,f.content_id,CASE WHEN w.site='local' THEN w.id END,
+               CASE WHEN w.site='pixiv' THEN w.external_id END,coalesce(f.page_no,-1),f.evidence
         FROM hash_candidate c JOIN file_location f ON f.id=c.file_id JOIN work w ON w.id=f.work_id)");
     while (!control.pause && rows.next())
     {
@@ -509,6 +510,11 @@ void matchCopies(Database &db, ScanControl &control)
         const auto pid = clues.conflict ? QString() : clues.pid;
         const int page = clues.conflict ? -1 : clues.page;
         const auto evidence = (clues.conflict ? "线索冲突\n" : QString()) + clues.evidence.join('\n');
+        // 没有新增证据的待识别图片无需再逐张开启写事务。
+        if (pid == rows.text(5) && page == rows.number(6) && evidence == rows.text(7))
+        {
+            continue;
+        }
         Transaction tx(db);
         const auto work = assignWork(db, pid, page, rows.number(4));
         carryLocalMarks(db, rows.number(), work);
