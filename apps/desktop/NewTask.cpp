@@ -257,6 +257,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     });
     actions->addStretch();
     form->addRow(actions);
+    auto *days = reviewField(form, last);
     column->addStretch();
     auto *bottom = new QHBoxLayout;
     column->addLayout(bottom);
@@ -276,6 +277,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         options.insert("sidecar", json.isChecked());
         options.insert("pattern", pattern.text());
         options.insert("filter", preset);
+        options.insert("reviewDays", days->text().trimmed());
         if (name == "作品" || name == "画师")
         {
             const bool artists = name == "画师";
@@ -348,7 +350,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
             {
                 const QStringList general =
                 {
-                    "mode","pattern","file","today","sidecar","priority","rate","previous"
+                    "mode","pattern","file","today","sidecar","priority","rate","previous","reviewDays"
                 };
                 for (const auto &key : general)
                 {

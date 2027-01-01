@@ -127,7 +127,15 @@ public:
         {
             add(selected());
         });
-        artists_ = action(buttons, "为勾选画师建任务", [this]()
+        schedule_ = action(top, "设为计划", [this]()
+        {
+            Plan plan;
+            plan.source = selected();
+            plan.schedule.trigger = "每日";
+            DownloadForms::schedule(this, tasks_, plan);
+            reload();
+        });
+        const auto artistSelection = [this]()
         {
             QStringList ids;
             for (int i = 0; i < tree_.topLevelItemCount(); ++i)
@@ -140,12 +148,21 @@ public:
             }
             if (ids.isEmpty())
             {
-                throw std::invalid_argument("请先勾选要补历史的画师。");
+                throw std::invalid_argument("请先勾选画师。");
             }
+            return ids;
+        };
+        subscribe_ = action(buttons, "订阅勾选画师", [this, artistSelection]()
+        {
+            DownloadForms::subscribe(this, library_, tasks_, selected().uid, artistSelection());
+            reload();
+        });
+        artists_ = action(buttons, "为勾选画师建任务", [this, artistSelection]()
+        {
             Run artists;
             artists.entry = "画师";
             artists.uid = selected().uid;
-            artists.options.insert("query", ids.join('\n'));
+            artists.options.insert("query", artistSelection().join('\n'));
             add(artists);
         });
         buttons->addStretch();
@@ -224,7 +241,8 @@ private:
             for (const auto &run : std::as_const(runs_))
             {
                 const bool live = library_.accounts().active(library_.accounts().session(run.uid));
-                const auto state = run.paused ? "已暂停" : !live && (run.phase == "discover" || run.phase == "queue")
+                const bool active = run.phase == "discover" || run.phase == "queue";
+                const auto state = run.paused || (run.held && active) ? "已暂停" : !live && active
                     ? "等待账号" : status(run.phase);
                 list_.addItem(QString("#%1  ·  %2 %3  ·  UID %4  ·  %5  ·  %6")
                     .arg(run.id).arg(run.entry, run.options.value("query").toString(), run.uid, state, run.stats), run.id);
@@ -253,6 +271,8 @@ private:
         controls_["重试失败"]->setEnabled(run.phase == "done");
         rerun_->setEnabled(run.id != 0);
         artists_->setVisible(run.entry == "关注" && run.phase == "done");
+        subscribe_->setVisible(run.entry == "关注" && run.phase == "done");
+        schedule_->setEnabled(run.id && !run.plan && !run.options.contains("reviewOrigin"));
         const QSignalBlocker block(&tree_);
         const auto scroll = tree_.verticalScrollBar()->value();
         tree_.clear();
@@ -269,6 +289,18 @@ private:
             const auto base = location.next() ? location.text() : QString();
             const auto &options = run.options;
             QStringList summary;
+            if (run.plan)
+            {
+                summary << QString("计划 #%1 · %2").arg(run.plan).arg(run.kind);
+            }
+            if (options.contains("reviewOrigin"))
+            {
+                summary << QString("重评原任务 #%1").arg(options.value("reviewOrigin").toInteger());
+            }
+            if (run.held && active)
+            {
+                summary << "请在托盘或自动任务中恢复";
+            }
             summary << options.value("mode").toString() << options.value("type").toString()
                     << options.value("date").toString() << options.value("begin").toString()
                     << options.value("end").toString() << base;
@@ -467,6 +499,8 @@ private:
     QMap<QString, QPushButton *> controls_;
     QPushButton *rerun_;
     QPushButton *artists_;
+    QPushButton *subscribe_;
+    QPushButton *schedule_;
     QNetworkAccessManager manager_;
     QPointer<QNetworkReply> reply_;
     quint64 generation_ = 0;
