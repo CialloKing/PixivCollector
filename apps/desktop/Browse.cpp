@@ -54,19 +54,73 @@ void MainWindow::refreshGallery(qint64 select)
     {
         const auto text = query_->text().trimmed();
         const Search search(text);
-        auto result = library_.gallery(scope_ == "pending");
-        const bool empty = result.cards.isEmpty() && scope_ == "all" && text.isEmpty();
-        result.cards.removeIf([&](const Card &card)
+        auto &db = library_.database();
+        Query version(db, "PRAGMA data_version");
+        version.next();
+        const auto revision = version.number();
+        version.next();
+        QList<qint64> offline;
+        for (const auto &root : library_.roots())
         {
-            if (card.marks.hidden != (scope_ == "hidden") || (scope_ == "heart" && !card.marks.favorite)
-                || !search.matches(card))
+            if (!root.online)
             {
-                return true;
+                offline.append(root.id);
             }
-            return false;
-        });
+        }
+        // data_version 只反映其他连接的提交，本连接的整理操作另看 total_changes。
+        if (changes_ != sqlite3_total_changes64(db.handle()) || dataVersion_ != revision || offline_ != offline)
+        {
+            catalog_ = library_.gallery();
+            pidIndex_.clear();
+            for (qsizetype i = 0; i < catalog_.cards.size(); ++i)
+            {
+                const auto &pid = catalog_.cards.at(i).pid;
+                if (!pid.isEmpty())
+                {
+                    pidIndex_.insert(pid, i);
+                }
+            }
+            changes_ = sqlite3_total_changes64(db.handle());
+            dataVersion_ = revision;
+            offline_ = offline;
+        }
+        const bool empty = catalog_.cards.isEmpty() && scope_ == "all" && text.isEmpty();
+        Gallery result;
+        result.shared = catalog_.shared;
+        const auto include = [&](const Card &card)
+        {
+            if (card.marks.hidden == (scope_ == "hidden") && (scope_ != "heart" || card.marks.favorite)
+                && (scope_ != "pending" || card.pending) && search.matches(card))
+            {
+                result.cards.append(card);
+            }
+        };
+        const auto pid = search.exactPid();
+        if (text.isEmpty() && scope_ == "all" && order_ == 0
+            && std::none_of(catalog_.cards.cbegin(), catalog_.cards.cend(), [](const Card &card)
+            {
+                return card.marks.hidden;
+            }))
+        {
+            result = catalog_;
+        }
+        else if (!pid.isEmpty())
+        {
+            const auto found = pidIndex_.constFind(pid);
+            if (found != pidIndex_.cend())
+            {
+                include(catalog_.cards.at(*found));
+            }
+        }
+        else
+        {
+            for (const auto &card : std::as_const(catalog_.cards))
+            {
+                include(card);
+            }
+        }
         result.recount();
-        std::sort(result.cards.begin(), result.cards.end(), [&](const Card &a, const Card &b)
+        const auto less = [&](const Card &a, const Card &b)
         {
             if ((a.pid == text) != (b.pid == text) && !text.isEmpty())
             {
@@ -83,7 +137,23 @@ void MainWindow::refreshGallery(qint64 select)
             const auto left = std::tie(a.added, a.id);
             const auto right = std::tie(b.added, b.id);
             return order_ == 1 ? left < right : left > right;
-        });
+        };
+        // 默认顺序已由数据库保证，普通关键词仅需把同号作品提到最前。
+        if (order_ != 0)
+        {
+            std::sort(result.cards.begin(), result.cards.end(), less);
+        }
+        else if (pidIndex_.contains(text))
+        {
+            const auto match = std::find_if(result.cards.cbegin(), result.cards.cend(), [&](const Card &card)
+            {
+                return card.pid == text;
+            });
+            if (match != result.cards.cend())
+            {
+                result.cards.move(match - result.cards.cbegin(), 0);
+            }
+        }
         hint_->hide();
         const auto count = result.cards.size();
         title_->setText(findChild<QPushButton *>(scope_)->text());

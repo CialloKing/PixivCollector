@@ -15,6 +15,7 @@ class Search
 public:
     explicit Search(const QString &expression);
     bool matches(const Card &card) const;
+    QString exactPid() const;
     const QList<Rule> &rules() const;
     static QString expression(const QList<Rule> &rules);
     static const QMap<QString, QString> &fields();

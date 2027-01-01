@@ -316,6 +316,12 @@ Search::Predicate Search::term(const Rule &rule)
     };
 }
 
+QString Search::exactPid() const
+{
+    // 裸数字仍需同时检索标题和备注，不能提前丢弃其他匹配。
+    return rules_.size() == 1 && rules_.first().field == "pid" ? key(rules_.first().value) : QString();
+}
+
 bool Search::matches(const Card &card) const
 {
     return !predicate_ || predicate_(card);

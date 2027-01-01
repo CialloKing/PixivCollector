@@ -227,7 +227,7 @@ void GalleryView::setCards(QList<Card> cards, qint64 selected, int mode)
     selected_ = -1;
     for (int i = 0; i < cards_.size(); ++i)
     {
-        if (cards_[i].id == selected)
+        if (cards_.at(i).id == selected)
         {
             selected_ = i;
             selection_.insert(selected);
@@ -243,13 +243,13 @@ void GalleryView::setCards(QList<Card> cards, qint64 selected, int mode)
     }
     else
     {
-        emit chosen(cards_[selected_]);
+        emit chosen(cards_.at(selected_));
     }
 }
 
 qint64 GalleryView::selected() const
 {
-    return selected_ < 0 ? 0 : cards_[selected_].id;
+    return selected_ < 0 ? 0 : cards_.at(selected_).id;
 }
 
 void GalleryView::setScale(int percent)
@@ -398,7 +398,7 @@ void GalleryView::paintEvent(QPaintEvent *)
         {
             continue;
         }
-        const auto &card = cards_[i];
+        const auto &card = cards_.at(i);
         const auto &file = card.cover;
         auto picture = bounds.adjusted(0, 0, 0, -caption_);
         if (mode_ == List)
@@ -551,24 +551,24 @@ void GalleryView::select(int index, Qt::KeyboardModifiers modifiers)
     {
         for (int i = qMin(anchor_, index); i <= qMax(anchor_, index); ++i)
         {
-            selection_.insert(cards_[i].id);
+            selection_.insert(cards_.at(i).id);
         }
     }
     else
     {
         anchor_ = index;
-        if (!selection_.remove(cards_[index].id))
+        if (!selection_.remove(cards_.at(index).id))
         {
-            selection_.insert(cards_[index].id);
+            selection_.insert(cards_.at(index).id);
         }
     }
     selected_ = index;
-    if (!selection_.contains(cards_[index].id))
+    if (!selection_.contains(cards_.at(index).id))
     {
         selected_ = -1;
         for (int i = 0; i < cards_.size(); ++i)
         {
-            if (selection_.contains(cards_[i].id))
+            if (selection_.contains(cards_.at(i).id))
             {
                 selected_ = i;
                 break;
@@ -578,7 +578,7 @@ void GalleryView::select(int index, Qt::KeyboardModifiers modifiers)
     viewport()->update();
     if (selected_ >= 0)
     {
-        emit chosen(cards_[selected_]);
+        emit chosen(cards_.at(selected_));
     }
     emit selectionChanged(int(selection_.size()));
 }

@@ -71,6 +71,11 @@ private:
     QLabel *progress_;
     QLabel *hint_;
     QLineEdit *query_;
+    Gallery catalog_;
+    QHash<QString, qsizetype> pidIndex_;
+    QList<qint64> offline_;
+    qint64 changes_ = -1;
+    qint64 dataVersion_ = -1;
     QString scope_ = "all";
     int mode_ = 0;
     int order_ = 0;
