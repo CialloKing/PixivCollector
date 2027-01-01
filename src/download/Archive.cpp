@@ -48,7 +48,12 @@ QString checkedPath(const Root &root, const QString &relative)
     for (const auto &part : parts)
     {
         const auto path = current.filePath(part);
-        if ((!current.exists(part) && !current.mkdir(part)) || directoryIdentity(path).isEmpty())
+        // 其他下载线程可能刚刚创建了同一画师目录，最终以目录身份为准。
+        if (!current.exists(part))
+        {
+            current.mkdir(part);
+        }
+        if (directoryIdentity(path).isEmpty())
         {
             throw std::runtime_error("归档路径不可写或含目录链接。");
         }
