@@ -88,6 +88,14 @@ private slots:
         QCOMPARE(library.gallery().cards.size(), 6);
         Database check(db);
         QVERIFY(!Query(check, "SELECT 1 FROM work WHERE NOT EXISTS(SELECT 1 FROM file_location WHERE work_id=work.id)").next());
+        QVERIFY(json.open(QFile::WriteOnly));
+        json.write(R"({"schemaVersion":1,"site":"pixiv","id":"555","pages":[{"index":4,"versions":[
+            {"relativePath":"插画.webp"}]}]})");
+        json.close();
+        ScanControl changed;
+        QCOMPARE(scanRoot(db, id, false, changed).state, "ready");
+        QCOMPARE(changed.skipped.load(), 5); // 两个待识别文件，另两条 JSON 引用有变化。
+        QVERIFY(Query(check, "SELECT 1 FROM file_location WHERE path='插画.webp' AND page_no=4").next());
     }
 
     void resume()

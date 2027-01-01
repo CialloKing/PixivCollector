@@ -3,6 +3,7 @@
 #include "Recognition.h"
 
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDir>
 #include <QImageReader>
@@ -111,13 +112,38 @@ Sidecars loadJson(const QDir &root, const Folder &folder, ScanResult &result, Sc
             failed(result, relative);
             continue;
         }
-        if (file.size() <= 8 * 1024 * 1024)
+        constexpr int maxBytes = 8 * 1024 * 1024;
+        if (file.size() <= maxBytes)
         {
-            const auto doc = QJsonDocument::fromJson(file.readAll());
+            const auto bytes = file.read(maxBytes + 1);
+            if (file.error() != QFile::NoError || bytes.size() > maxBytes)
+            {
+                failed(result, relative);
+                continue;
+            }
+            const auto doc = QJsonDocument::fromJson(bytes);
             readSidecar(index, doc.object(), folder.relative);
         }
     }
     return index;
+}
+
+QString sidecarKey(const Sidecars &index, const QString &relative)
+{
+    // 同目录可能有成千上万份档案，新增一份只使其引用的图片失效。
+    const auto entries = index.values(relative.toCaseFolded());
+    if (entries.isEmpty())
+    {
+        return QString();
+    }
+    QByteArray key;
+    QDataStream out(&key, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_8);
+    for (const auto &entry : entries)
+    {
+        out << entry.pid << entry.page << entry.title << entry.artist << entry.hash << entry.bytes;
+    }
+    return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex());
 }
 
 struct Image
@@ -286,6 +312,10 @@ ScanResult previewPattern(const QString &path, const QString &pattern, ScanContr
     {
         for (const auto &file : folder.images)
         {
+            if (control.pause)
+            {
+                break;
+            }
             Clues clues;
             result.hits += readName(clues, file, regex);
             result.conflicts += clues.conflict;
@@ -333,14 +363,18 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
         walk(root.path, control, result, [&](Folder &folder)
         {
             folder.json.sort();
-            QCryptographicHash signature(QCryptographicHash::Sha256);
-            for (const auto &name : folder.json)
+            const int errors = result.failures;
+            const auto index = loadJson(base, folder, result, control);
+            if (!online())
             {
-                signature.addData((name + "|" + fileStamp(base.filePath(name))).toUtf8());
+                failed(result, base.filePath(folder.relative));
+                return;
             }
-            const auto sidecar = QString::fromLatin1(signature.result().toHex());
-            Sidecars index;
-            bool loaded = false;
+            // 无法读取的档案可能是唯一身份证据，不能把旧归属降级为文件名推测。
+            if (errors != result.failures)
+            {
+                return;
+            }
             for (const auto &relative : folder.images)
             {
                 if (control.pause)
@@ -351,6 +385,7 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
                 image.relative = relative;
                 const auto path = base.filePath(relative);
                 image.stamp = fileStamp(path);
+                const auto sidecar = sidecarKey(index, relative);
                 const auto old = lookup(db, id, image, sidecar, full, resume);
                 if (old.reuse)
                 {
@@ -358,12 +393,7 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
                     ++control.skipped;
                     continue;
                 }
-                if (!loaded)
-                {
-                    index = loadJson(base, folder, result, control);
-                    loaded = true;
-                }
-                if (!image.stamp.isEmpty() && inspect(image, path, index, pattern, control))
+                if (!image.stamp.isEmpty() && inspect(image, path, index, pattern, control) && online())
                 {
                     store(db, id, generation, image, old, sidecar);
                     ++control.processed;
