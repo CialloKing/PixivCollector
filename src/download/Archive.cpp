@@ -217,14 +217,20 @@ Result process(const Job &job, Transfer transfer, Database &db)
         const bool staged = QFileInfo::exists(temp);
         const auto path = staged ? temp : dest;
         const auto stamp = fileStamp(path);
-        QImageReader reader(path);
-        reader.setDecideFormatFromContent(true);
-        const auto format = QString::fromLatin1(reader.format()).replace("jpeg", "jpg");
-        const auto size = orientedSize(reader);
-        const auto expected = page.value("bytes").toInteger(-1);
-        if (stamp.isEmpty() || (!animated && (size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
-            || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull()))
-            || fileStamp(path) != stamp || fileDigest(path) != hash)
+        QSize size;
+        QString format;
+        bool invalid = false;
+        if (!animated)
+        {
+            QImageReader reader(path);
+            reader.setDecideFormatFromContent(true);
+            format = QString::fromLatin1(reader.format()).replace("jpeg", "jpg");
+            size = orientedSize(reader);
+            const auto expected = page.value("bytes").toInteger(-1);
+            invalid = size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
+                || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull();
+        }
+        if (stamp.isEmpty() || invalid || fileStamp(path) != stamp || fileDigest(path) != hash)
         {
             Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
             Query(db, "UPDATE task_page SET digest='' WHERE id=?", job.id).next();
@@ -232,7 +238,6 @@ Result process(const Job &job, Transfer transfer, Database &db)
             result.message = "长度、解码或摘要校验失败";
             return result;
         }
-        reader.setFileName(QString());
         if (job.budget->stop)
         {
             result.state = Result::Stopped;
@@ -260,12 +265,27 @@ Result process(const Job &job, Transfer transfer, Database &db)
         if (animated)
         {
             tx.commit();
-            const auto zip = Ugoira::read(path);
-            if (Ugoira::hash(zip) != hash)
+            try
             {
-                throw std::runtime_error("动图原包已变化。");
+                const auto zip = Ugoira::read(path);
+                if (Ugoira::hash(zip) != hash)
+                {
+                    throw std::runtime_error("动图原包已变化。");
+                }
+                Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop);
             }
-            Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop);
+            catch (const std::exception &)
+            {
+                if (job.budget->stop)
+                {
+                    result.state = Result::Stopped;
+                    return result;
+                }
+                // 重试损坏的 ZIP 必须重新传输，不能一直复用已失败的临时包。
+                Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
+                Query(db, "UPDATE task_page SET digest='' WHERE id=?", job.id).next();
+                throw;
+            }
         }
         else
         {

@@ -141,6 +141,8 @@ private slots:
         QCOMPARE(animation.image(0).pixelColor(0, 0), QColor(Qt::green));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::open(bundle("../c.png"), timeline));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::open(bundle("b.png"), timeline));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::open(zip, QByteArray(timeline).replace("]",
+            R"(,{"file":"missing.png","delay":50}])")));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::open(zip, QByteArray(timeline).replace("70", "0")));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::open(zip.left(100), timeline));
     }
