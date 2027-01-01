@@ -103,7 +103,8 @@ bool readName(Clues &clues, const QString &relative, const QRegularExpression &p
         }
     }
     const QString stem = file.left(file.lastIndexOf('.'));
-    static const QRegularExpression named(R"((?:^|[_ -])pid([0-9]+)(?:_.*)?_p([0-9]+)$)",
+    // 扩展模板可将页码直接拼在标题后，标题本身也可能包含 p 和数字。
+    static const QRegularExpression named(R"((?:^|[_ -])pid([0-9]+)_.*p([0-9]+)$)",
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression numbered(R"((?:^| - )([0-9]+)(?:_p([0-9]+))?$)",
         QRegularExpression::CaseInsensitiveOption);

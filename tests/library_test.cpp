@@ -604,7 +604,8 @@ private slots:
     {
         QVERIFY(QImageReader::supportedImageFormats().contains("jpeg"));
         QVERIFY(QImageReader::supportedImageFormats().contains("webp"));
-        const QStringList names = QStringList() << "123_p4.png" << "标题_pid123_画师_p4.jpg" << "画师 - 123_p4.png";
+        const QStringList names = QStringList() << "123_p4.png" << "标题_pid123_画师_p4.jpg" << "画师 - 123_p4.png"
+            << "画师_pid123_标题p2.夏p004.png";
         for (const auto &file : names)
         {
             Clues clues;
