@@ -250,7 +250,7 @@ void Engine::dispatch()
             }
             if (due)
             {
-                note = QString(" · %1 秒后可下载").arg((due - nowMs + 999) / 1000);
+                note = QString(" · 等待间隔 %1 秒").arg((due - nowMs + 999) / 1000);
             }
         }
         emit activity(working_ ? QString("任务 %1 · 传输 %2 · %3/s%4").arg(runs.size()).arg(jobs_.size())
@@ -299,7 +299,7 @@ void Engine::dispatch()
     }
     for (const auto &run : std::as_const(runs))
     {
-        if ((!busy.contains(run.id) && busy.size() >= taskLimit) || requests_.contains(run.id)
+        if ((!busy.contains(run.id) && busy.size() >= taskLimit) || requests_.contains(run.id) || downloadDue_.contains(run.id)
             || run.wake > QDateTime::currentSecsSinceEpoch()
             || !library_.accounts().active(library_.accounts().session(run.uid)))
         {
@@ -310,8 +310,13 @@ void Engine::dispatch()
             const auto request = tasks.next(run);
             if (!request.url.isEmpty())
             {
-                if (!tasks.reserveRequest())
+                qint64 due = 0;
+                if (!tasks.reserveRequest(request.work.isEmpty() ? request.pid : QString(), &due))
                 {
+                    if (due)
+                    {
+                        downloadDue_.insert(run.id, due);
+                    }
                     continue;
                 }
                 refreshLast_ = false;
@@ -326,7 +331,7 @@ void Engine::dispatch()
                 emit changed();
             }
         }
-        else if (run.phase == "queue" && jobs_.size() < fileLimit && !downloadDue_.contains(run.id) && start(run))
+        else if (run.phase == "queue" && jobs_.size() < fileLimit && start(run))
         {
             busy.insert(run.id);
         }

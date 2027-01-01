@@ -29,6 +29,22 @@ double readDownloadSpeed(Database &db)
     const auto speed = readSetting(db, "downloadSpeed").toDouble();
     return speed >= 0.1 && speed <= 12 ? speed : 2;
 }
+
+// 只在调用方的写事务内登记，其他条件不满足时一并回滚。返回 0 表示可以立即继续。
+qint64 reserveWork(Database &db, const QString &key, const QString &pid, qint64 now)
+{
+    const auto last = decode(readSetting(db, key));
+    const auto due = last.value("time").toInteger() + workInterval(readDownloadSpeed(db));
+    if (due > now)
+    {
+        return last.value("pid") == pid ? 0 : due;
+    }
+    QJsonObject work;
+    work.insert("time", now);
+    work.insert("pid", pid);
+    writeSetting(db, key, encode(work));
+    return 0;
+}
 }
 
 qint64 workInterval(double speed)
@@ -83,23 +99,42 @@ int Tasks::networkValue(const QString &key, int fallback)
     return ok && value >= 0 ? value : fallback;
 }
 
-bool Tasks::reserveRequest()
+bool Tasks::reserveRequest(const QString &detailPid, qint64 *workDue)
 {
     // 各账号、计划与命令行共享出发时间。只记录实际启动，不补发休眠期间积攒的请求。
-    const auto now = QDateTime::currentMSecsSinceEpoch();
-    const auto interval = networkValue("requestInterval", 3);
+    const auto interval = qint64(qBound(1, networkValue("requestInterval", 3), 3600)) * 1000;
     const QString key = "pixiv.lastRequest";
-    const auto cutoff = now - qint64(qBound(1, interval, 3600)) * 1000;
-    if (setting(key).toLongLong() > cutoff)
+    if (workDue)
+    {
+        *workDue = 0;
+    }
+    // 轮询期间先只读，取得写锁后按实际时刻再核对，避免等待锁的时间缩短下一次间隔。
+    if (setting(key).toLongLong() > QDateTime::currentMSecsSinceEpoch() - interval)
     {
         return false;
     }
-    Query(db_, R"(
-        INSERT INTO download_setting(key,value)
-        SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM download_setting WHERE key='pixiv.wait' AND CAST(value AS INTEGER)>?)
-        ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER)<=?)",
-        key, QString::number(now), now / 1000, cutoff).next();
-    return sqlite3_changes(db_.handle()) > 0;
+    Transaction tx(db_);
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (limited() || setting(key).toLongLong() > now - interval)
+    {
+        return false;
+    }
+    // 批量任务先取得整批详情，后传原图。两个阶段分别按作品计时，避免预览时密集读取详情。
+    if (!detailPid.isEmpty())
+    {
+        const auto due = reserveWork(db_, "pixiv.lastDetail", detailPid, now);
+        if (due)
+        {
+            if (workDue)
+            {
+                *workDue = due;
+            }
+            return false;
+        }
+    }
+    save(key, QString::number(now));
+    tx.commit();
+    return true;
 }
 
 double Tasks::downloadSpeed()
@@ -112,26 +147,18 @@ qint64 Tasks::reserveDownload(Database &db, qint64 run, const QString &pid)
     // 多个传输线程共用图库。检查和登记必须在同一次写事务中，等待期间不持锁。
     Transaction tx(db);
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    const auto last = decode(readSetting(db, "pixiv.lastWork"));
-    const auto nextWork = last.value("time").toInteger() + workInterval(readDownloadSpeed(db));
     const auto interval = readSetting(db, "fileInterval").toInt();
-    const auto nextFile = readSetting(db, "pixiv.lastFile").toLongLong() + 1000LL * qBound(1, interval > 0 ? interval : 5, 3600);
+    const auto nextFile = readSetting(db, "pixiv.lastFile").toLongLong()
+        + 1000LL * qBound(1, interval > 0 ? interval : 5, 3600);
     const auto resume = readSetting(db, "pixiv.wait").toLongLong() * 1000;
 
     // 按运行与 PID 标记首次联网，跨页、暂停、重试和重启沿用。同一间隔内其他任务的同一 PID 也只计一次。
     const bool started = Query(db, "SELECT 1 FROM discovery WHERE run=? AND pid=? AND state='started'", run, pid).next();
-    const bool charge = !started && (now >= nextWork || last.value("pid") != pid);
-    const auto due = qMax(resume, charge ? qMax(nextWork, nextFile) : nextFile);
+    const auto nextWork = started ? 0 : reserveWork(db, "pixiv.lastWork", pid, now);
+    const auto due = qMax(resume, qMax(nextWork, nextFile));
     if (due > now)
     {
         return due;
-    }
-    if (charge)
-    {
-        QJsonObject work;
-        work.insert("time", now);
-        work.insert("pid", pid);
-        writeSetting(db, "pixiv.lastWork", encode(work));
     }
     if (!started)
     {

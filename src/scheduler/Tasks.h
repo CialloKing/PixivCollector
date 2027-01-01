@@ -63,7 +63,7 @@ public:
     QString namingKey(qint64 root, const QString &pattern);
     bool needsConfirmation(const Run &run);
     int networkValue(const QString &key, int fallback);
-    bool reserveRequest();
+    bool reserveRequest(const QString &detailPid = QString(), qint64 *workDue = nullptr);
     double downloadSpeed();
     static qint64 reserveDownload(Database &db, qint64 run, const QString &pid);
     void throttle(int seconds);

@@ -450,9 +450,15 @@ private slots:
         tasks.receive(request, QJsonObject(), 401);
         QVERIFY(tasks.next(run).url.isEmpty());
         accounts.verify(accounts.begin("43"), "43", "乙");
+        QVERIFY(tasks.reserveRequest(request.pid));
         tasks.receive(tasks.next(run), decode(R"({"body":{"id":"11","userId":"9","pageCount":1}})"));
         QCOMPARE(library.gallery().cards.first().origins.first().uid, "43");
         QCOMPARE(tasks.next(run).session.uid, "42");
+        tasks.save("pixiv.lastRequest", "0");
+        qint64 due = 0;
+        QVERIFY(!tasks.reserveRequest(tasks.next(run).pid, &due));
+        QCOMPARE(due, decode(tasks.setting("pixiv.lastDetail")).value("time").toInteger() + 30000);
+        QVERIFY(tasks.reserveRequest());
     }
 
     void engine()
@@ -543,6 +549,7 @@ private slots:
             R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/11_p0.png"}}]})").object());
         tasks.next(tasks.list().first());
         job.run = tasks.list().first();
+        const auto firstRun = job.run.id;
         QImage image(8, 6, QImage::Format_RGB32);
         image.fill(Qt::red);
         QByteArray png;
@@ -652,6 +659,10 @@ private slots:
         QCOMPARE(archive(job, serve).state, Network::Result::Success);
         QCOMPARE(hits, 2);
         QCOMPARE(library.gallery().cards.first().cover.id, card.cover.id);
+        // 另一件已开始，原任务续传只需遵守逐文件间隔，不能挤占下一个作品名额。
+        tasks.save("pixiv.lastFile", "0");
+        QCOMPARE(Tasks::reserveDownload(library.database(), firstRun, "11"), 0);
+        QCOMPARE(decode(tasks.setting("pixiv.lastWork")).value("pid").toString(), "12");
         QVERIFY(!QFile::exists(dir.filePath("images/12_p0.png")));
         QVERIFY(!QFile::exists(dir.filePath("images/12-meta.json")));
         QVERIFY(!QFile::exists(dir.filePath("images/12-简介.txt")));
