@@ -16,6 +16,7 @@ public:
     void updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source);
     void schedule();
     void stop();
+    void pauseAll(bool paused);
     Tasks tasks;
     QNetworkProxy globalProxy;
     QNetworkProxy pixivProxy;

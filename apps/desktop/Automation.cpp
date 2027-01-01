@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSystemTrayIcon>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -202,6 +203,24 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
             detail->setText(QString::fromUtf8(e.what()));
         }
     };
+    if (!QSystemTrayIcon::isSystemTrayAvailable() && tasks.setting("pauseAll") == "1")
+    {
+        auto *resume = new QPushButton("全部恢复");
+        top->addWidget(resume);
+        QObject::connect(resume, &QPushButton::clicked, &dialog, [&, resume]()
+        {
+            try
+            {
+                engine.pauseAll(false);
+                resume->hide();
+                reload();
+            }
+            catch (const std::exception &e)
+            {
+                detail->setText(QString::fromUtf8(e.what()));
+            }
+        });
+    }
     action(top, "热度重评", [&]()
     {
         reviews(&dialog, db, tasks);

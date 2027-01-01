@@ -54,6 +54,14 @@ void Engine::stop()
     }
 }
 
+void Engine::pauseAll(bool paused)
+{
+    // 全局暂停是独立开关，不重写用户对某次运行或某个计划的选择。
+    tasks.save("pauseAll", paused ? "1" : "0");
+    schedule();
+    emit changed();
+}
+
 void Engine::updateNetwork(const QNetworkProxy &global, const QNetworkProxy &source)
 {
     // 认证只在本次进程中使用。便携图库不保存代理用户名和密码。

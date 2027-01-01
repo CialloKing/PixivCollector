@@ -172,8 +172,14 @@ void MainWindow::setupTray()
         {
             try
             {
-                engine->tasks.save(key, checked ? "1" : "0");
-                engine->schedule();
+                if (key == "pauseAll")
+                {
+                    engine->pauseAll(checked);
+                }
+                else
+                {
+                    engine->tasks.save(key, checked ? "1" : "0");
+                }
             }
             catch (const std::exception &e)
             {

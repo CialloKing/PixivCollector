@@ -125,7 +125,18 @@ public:
         }
         rerun_ = action(buttons, "重新执行", [this]()
         {
-            add(selected());
+            const auto run = selected();
+            if (run.plan)
+            {
+                // 普通新建表单没有订阅的首次范围。按原计划执行，避免“仅未来”变成补全部历史。
+                tasks_.manage(run.plan, "立即执行");
+                engine_.schedule();
+                reload();
+            }
+            else
+            {
+                add(run);
+            }
         });
         schedule_ = action(top, "设为计划", [this]()
         {
@@ -152,7 +163,7 @@ public:
             }
             return ids;
         };
-        subscribe_ = action(buttons, "订阅勾选画师", [this, artistSelection]()
+        subscribe_ = action(top, "订阅勾选画师", [this, artistSelection]()
         {
             DownloadForms::subscribe(this, library_, tasks_, selected().uid, artistSelection());
             reload();
@@ -269,7 +280,9 @@ private:
         controls_["继续"]->setEnabled(active && run.paused);
         controls_["取消"]->setEnabled(active || run.phase == "preview");
         controls_["重试失败"]->setEnabled(run.phase == "done");
-        rerun_->setEnabled(run.id != 0);
+        rerun_->setText(run.plan ? "执行原计划" : "重新执行");
+        rerun_->setEnabled(run.id && !run.options.contains("reviewOrigin")
+            && (!run.plan || (!active && run.phase != "preview" && !run.held)));
         artists_->setVisible(run.entry == "关注" && run.phase == "done");
         subscribe_->setVisible(run.entry == "关注" && run.phase == "done");
         schedule_->setEnabled(run.id && !run.plan && !run.options.contains("reviewOrigin"));
