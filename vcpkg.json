@@ -1,6 +1,6 @@
 {
   "name": "pixivcollector",
-  "version-semver": "0.7.0",
+  "version-semver": "0.8.0",
   "builtin-baseline": "a4f7ce4b92eefd9be070cf555dcf761e6cb204f4",
   "dependencies": [
     {
