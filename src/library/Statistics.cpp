@@ -20,6 +20,11 @@ void recordVisit(Database &db, qint64 work)
 
 Statistics statistics(Library &library)
 {
+    return statistics(library, library.gallery());
+}
+
+Statistics statistics(Library &library, const Gallery &gallery)
+{
     Statistics result;
     auto &db = library.database();
     const auto issue = [&](const QString &kind, const QString &subject, const QString &detail)
@@ -28,7 +33,6 @@ Statistics statistics(Library &library)
         result.issues.emplaceBack(kind, subject, detail);
     };
     QHash<qint64, QString> names;
-    const auto gallery = library.gallery();
     for (const auto &card : gallery.cards)
     {
         ++result.works;

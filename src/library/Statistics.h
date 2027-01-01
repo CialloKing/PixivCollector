@@ -26,4 +26,5 @@ struct Statistics
 };
 
 Statistics statistics(Library &library);
+Statistics statistics(Library &library, const Gallery &gallery);
 void recordVisit(Database &db, qint64 work);

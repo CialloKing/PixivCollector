@@ -162,7 +162,8 @@ void MainWindow::dashboard()
     manage->addStretch();
     const auto refresh = [&]()
     {
-        totals = statistics(library_);
+        // 复用未筛选的全库卡片，浏览历史、健康状态和下载计数仍从数据库实时读取。
+        totals = statistics(library_, index_.catalog());
         summary->setText(QString("%1 件作品    %2 页    %3 位画师    %4 个文件    %5")
             .arg(totals.works).arg(totals.pages).arg(totals.artists.size()).arg(totals.files).arg(sizeText(totals.bytes)));
         space->setText("独立重复副本占用 " + sizeText(totals.redundant) + "。按索引字节数统计，离线卷沿用上次记录。");
