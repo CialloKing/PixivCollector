@@ -29,6 +29,7 @@ add_library(collector_core STATIC
     src/scheduler/Tasks.cpp
     src/network/Transfer.cpp
     src/image/Tile.cpp
+    src/image/Ugoira.cpp
     src/image/Perceptual.cpp
     src/database/Database.cpp
     src/library/Library.cpp

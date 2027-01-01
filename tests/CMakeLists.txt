@@ -14,6 +14,11 @@ target_link_libraries(download_test PRIVATE collector_core Qt6::Test)
 deploy_images(download_test)
 add_test(NAME download COMMAND download_test -o -,txt)
 
+qt_add_executable(media_test media_test.cpp)
+target_link_libraries(media_test PRIVATE collector_core LibArchive::LibArchive Qt6::Test)
+deploy_images(media_test)
+add_test(NAME media COMMAND media_test -o -,txt)
+
 # 只在测试中使用与当前 Qt 配套的离屏插件控制接口，避免改动真实显示器。
 find_package(Qt6GuiPrivate CONFIG REQUIRED)
 qt_add_executable(desktop_test desktop_test.cpp)
