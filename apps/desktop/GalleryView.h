@@ -6,6 +6,8 @@
 #include <QCache>
 #include <QImage>
 #include <QSet>
+#include <QTimer>
+#include <QFutureWatcher>
 
 class GalleryView final : public QAbstractScrollArea
 {
@@ -16,7 +18,9 @@ public:
     {
         Waterfall, Rows, Squares, List, Timeline, Artist
     };
-    explicit GalleryView(const QString &cache);
+    explicit GalleryView(const QString &cache, int capacityMiB = 1024);
+    void rebuildCache();
+    static qint64 trimCache(const QString &cache, qint64 limit);
     void setCards(QList<Card> cards, qint64 selected, int mode = Waterfall);
     void selectAll();
     QList<Card> selection() const;
@@ -26,6 +30,7 @@ public:
     const QList<Card> &cards() const;
 
 signals:
+    void cacheRebuilt(qint64 remaining);
     void chosen(const Card &card);
     void activated();
     void selectionChanged(int count);
@@ -45,6 +50,11 @@ private:
     int firstVisible() const;
 
     QString cache_;
+    QTimer idle_;
+    QTimer trim_;
+    QFutureWatcher<qint64> pruning_;
+    bool rebuilding_ = false;
+    int warm_ = 0;
     QList<Card> cards_;
     QList<QRect> rects_;
     QList<int> bottoms_;

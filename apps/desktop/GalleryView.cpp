@@ -4,6 +4,9 @@
 #include <QDateTime>
 #include <QFutureWatcher>
 #include <QImageReader>
+#include <QImageWriter>
+#include <QReadWriteLock>
+#include <QRegularExpression>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -14,15 +17,34 @@
 
 namespace
 {
+QReadWriteLock cacheLock;
+
+bool cacheDirectory(const QString &cache, const QDir &dir)
+{
+    return !directoryIdentity(cache).isEmpty() && !directoryIdentity(cache + "/v1").isEmpty()
+        && !directoryIdentity(dir.absolutePath()).isEmpty();
+}
+
 QImage thumbnail(const QString &cache, const Location &file)
 {
+    static const QRegularExpression digest("^[0-9a-f]{64}$");
+    if (!digest.match(file.hash).hasMatch())
+    {
+        return QImage();
+    }
+    QReadLocker lock(&cacheLock);
     const auto dir = QDir(cache + "/v1/" + file.hash.left(2));
     const QString path = dir.filePath(file.hash + ".png");
-    if (QFileInfo::exists(path))
+    if (QFileInfo::exists(path) && cacheDirectory(cache, dir) && !fileStamp(path).isEmpty())
     {
         QImage cached(path);
         if (!cached.isNull())
         {
+            QFile hit(path);
+            if (cached.text("PixivCollector") == file.hash && hit.open(QIODevice::ReadWrite))
+            {
+                hit.setFileTime(QDateTime::currentDateTimeUtc(), QFileDevice::FileModificationTime);
+            }
             return cached;
         }
     }
@@ -43,10 +65,12 @@ QImage thumbnail(const QString &cache, const Location &file)
     {
         return QImage();
     }
-    if (dir.mkpath("."))
+    if (!QFileInfo::exists(path) && dir.mkpath(".") && cacheDirectory(cache, dir))
     {
         QSaveFile output(path);
-        if (output.open(QIODevice::WriteOnly) && image.save(&output, "PNG"))
+        QImageWriter writer(&output, "png");
+        writer.setText("PixivCollector", file.hash);
+        if (output.open(QIODevice::WriteOnly) && writer.write(image))
         {
             output.commit();
         }
@@ -55,7 +79,69 @@ QImage thumbnail(const QString &cache, const Location &file)
 }
 }
 
-GalleryView::GalleryView(const QString &cache)
+qint64 GalleryView::trimCache(const QString &cache, qint64 limit)
+{
+    QList<QFileInfo> entries;
+    qint64 bytes = 0;
+    QDir base(cache + "/v1");
+    const QRegularExpression pattern("^[0-9a-f]{64}\\.png$");
+    for (const auto &name : base.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))
+    {
+        const QDir dir(base.filePath(name));
+        if (name.size() != 2 || !cacheDirectory(cache, dir))
+        {
+            continue;
+        }
+        for (const auto &file : dir.entryInfoList(QDir::Files | QDir::NoSymLinks))
+        {
+            if (file.fileName().startsWith(name) && pattern.match(file.fileName()).hasMatch())
+            {
+                entries.append(file);
+                bytes += file.size();
+            }
+        }
+    }
+    std::sort(entries.begin(), entries.end(), [](const QFileInfo &a, const QFileInfo &b)
+    {
+        return a.lastModified() < b.lastModified();
+    });
+    for (const auto &file : std::as_const(entries))
+    {
+        if (bytes <= limit)
+        {
+            break;
+        }
+        QWriteLocker guard(&cacheLock);
+        const auto path = file.absoluteFilePath();
+        // 自定义目录内可能有同名用户文件，只清理程序生成的缩略图。
+        if (!cacheDirectory(cache, file.dir()) || fileStamp(path).isEmpty()
+            || file.lastModified() != QFileInfo(path).lastModified())
+        {
+            continue;
+        }
+        const auto owner = QImageReader(path).text("PixivCollector");
+        if (owner == file.baseName() && QFile::remove(path))
+        {
+            bytes -= file.size();
+        }
+    }
+    return bytes;
+}
+
+void GalleryView::rebuildCache()
+{
+    if (rebuilding_)
+    {
+        return;
+    }
+    rebuilding_ = true;
+    idle_.stop();
+    trim_.stop();
+    // 待正在解码的缩略图落盘后再清理，避免旧请求写回已清空的目录。
+    trim_.start(0);
+}
+
+GalleryView::GalleryView(const QString &cache, int capacityMiB)
     : cache_(cache), images_(64 * 1024 * 1024)
 {
     setObjectName("gallery");
@@ -64,6 +150,50 @@ GalleryView::GalleryView(const QString &cache)
     setFocusPolicy(Qt::StrongFocus);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     verticalScrollBar()->setSingleStep(64);
+    idle_.setInterval(350);
+    connect(&idle_, &QTimer::timeout, this, [this]()
+    {
+        if (!loading_.isEmpty() || !isVisible())
+        {
+            return;
+        }
+        while (warm_ < cards_.size())
+        {
+            const auto &file = cards_.at(warm_++).cover;
+            if (file.status == "ok" && !images_.contains(file.hash) && !unavailable_.contains(file.hash))
+            {
+                request(file);
+                return;
+            }
+        }
+        idle_.stop();
+    });
+    trim_.setSingleShot(true);
+    connect(&trim_, &QTimer::timeout, this, [this, capacityMiB]()
+    {
+        if (pruning_.isRunning() || (rebuilding_ && !loading_.isEmpty()))
+        {
+            trim_.start(200);
+            return;
+        }
+        const auto limit = rebuilding_ ? 0 : qint64(qMax(1, capacityMiB)) * 1024 * 1024;
+        pruning_.setFuture(QtConcurrent::run(trimCache, cache_, limit));
+    });
+    connect(&pruning_, &QFutureWatcher<qint64>::finished, this, [this]()
+    {
+        if (!rebuilding_ || trim_.isActive())
+        {
+            return;
+        }
+        rebuilding_ = false;
+        images_.clear();
+        unavailable_.clear();
+        warm_ = 0;
+        idle_.start();
+        viewport()->update();
+        emit cacheRebuilt(pruning_.result());
+    });
+    trim_.start(2000);
 }
 
 void GalleryView::setCards(QList<Card> cards, qint64 selected, int mode)
@@ -83,6 +213,8 @@ void GalleryView::setCards(QList<Card> cards, qint64 selected, int mode)
         });
     }
     cards_ = std::move(cards);
+    warm_ = 0;
+    idle_.start();
     for (const auto &hash : std::as_const(unavailable_))
     {
         images_.remove(hash);
@@ -212,7 +344,7 @@ int GalleryView::firstVisible() const
 
 void GalleryView::request(const Location &file)
 {
-    if (loading_.size() >= 3 || loading_.contains(file.hash))
+    if (rebuilding_ || loading_.size() >= 3 || loading_.contains(file.hash))
     {
         return;
     }
@@ -223,6 +355,10 @@ void GalleryView::request(const Location &file)
         const auto image = job->result();
         job->deleteLater();
         loading_.remove(hash);
+        if (!rebuilding_ && !trim_.isActive())
+        {
+            trim_.start(15000);
+        }
         if (image.isNull())
         {
             unavailable_.insert(hash);

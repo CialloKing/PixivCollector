@@ -253,6 +253,13 @@ private slots:
         QCOMPARE(view.selected(), cards.last().id);
         bar->setValue(0);
         QTRY_COMPARE(color(), QColor(Qt::red));
+        QVERIFY(GalleryView::trimCache(library.thumbnailPath(), 10000000) > 0);
+        QCOMPARE(GalleryView::trimCache(library.thumbnailPath(), 0), 0);
+        QSignalSpy rebuilt(&view, &GalleryView::cacheRebuilt);
+        view.rebuildCache();
+        QTRY_COMPARE(rebuilt.size(), 1);
+        QTRY_COMPARE(color(), QColor(Qt::red));
+        QVERIFY(cards.first().cover.available());
         for (int mode = GalleryView::Waterfall; mode <= GalleryView::Artist; ++mode)
         {
             view.setCards(cards, cards.first().id, mode);

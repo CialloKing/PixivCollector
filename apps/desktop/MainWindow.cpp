@@ -279,7 +279,8 @@ QWidget *MainWindow::makeCanvas()
 MainWindow::MainWindow(Settings &settings, Library &library)
     : settings_(settings), library_(library), archive_(new ArchiveDialog(library, this)),
       accounts_(new AccountDialog(library.accounts(), this)),
-      gallery_(new GalleryView(library.thumbnailPath())), inspector_(new Inspector),
+      gallery_(new GalleryView(library.thumbnailPath(), settings.values().value("cache").toObject().value("limitMiB").toInt(1024))),
+      inspector_(new Inspector),
       appearance_(settings.appearance()), panes_(new QSplitter)
 {
     setWindowTitle(QApplication::applicationName());
