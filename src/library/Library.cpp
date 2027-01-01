@@ -163,7 +163,8 @@ bool Location::available() const
     return true;
 }
 
-Library::Library(const QString &path) : path_(QFileInfo(path).absoluteFilePath()), lock_(path_ + ".lock")
+Library::Library(const QString &path, const Settings *settings)
+    : path_(canonicalDatabase(path)), settings_(settings), lock_(path_ + ".lock")
 {
     if (!QFileInfo(path_).absoluteDir().mkpath("."))
     {
@@ -210,7 +211,7 @@ QString Library::databasePath() const
 
 QString Library::thumbnailPath() const
 {
-    return path_ + ".thumbnails";
+    return settings_ ? settings_->path("cache", "thumbnails", path_ + ".thumbnails") : path_ + ".thumbnails";
 }
 
 QList<Root> Library::roots()

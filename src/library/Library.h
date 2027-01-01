@@ -2,6 +2,7 @@
 
 #include "database/Database.h"
 #include "accounts/Accounts.h"
+#include "core/Settings.h"
 
 #include <QLockFile>
 #include <QJsonObject>
@@ -144,7 +145,7 @@ void carryLocalMarks(Database &db, qint64 file, qint64 work);
 class Library
 {
 public:
-    explicit Library(const QString &path);
+    explicit Library(const QString &path, const Settings *settings = nullptr);
     ~Library();
 
     QString databasePath() const;
@@ -157,6 +158,10 @@ public:
         return *accounts_;
     }
     QString thumbnailPath() const;
+    const Settings *settings() const
+    {
+        return settings_;
+    }
     QList<Root> roots();
     qint64 addRoot(const QString &path, const QString &pattern = QString());
     void relocate(qint64 root, const QString &path);
@@ -176,6 +181,7 @@ public:
 private:
     QString validateRoot(const QString &path, qint64 except = 0);
     QString path_;
+    const Settings *settings_;
     QLockFile lock_;
     std::unique_ptr<Database> db_;
     std::unique_ptr<Accounts> accounts_;

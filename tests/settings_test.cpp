@@ -10,6 +10,25 @@ class SettingsTest : public QObject
     Q_OBJECT
 
 private slots:
+    void inheritance()
+    {
+        const auto config = QJsonDocument::fromJson(R"({"download":{"rate":8,"priority":1},
+            "sources":{"pixiv":{"rate":6}},"accounts":{"42":{"rate":4}}})").object();
+        QJsonObject options;
+        QCOMPARE(taskOptions(config, "1", options).value("rate").toInt(), 6);
+        QCOMPARE(taskOptions(config, "42", options).value("rate").toInt(), 4);
+        options.insert("rate", 2);
+        QCOMPARE(taskOptions(config, "42", options).value("rate").toInt(), 2);
+        options.insert("sidecar", true);
+        QJsonObject once;
+        once.insert("sidecar", false);
+        once.insert("rate", 0);
+        const auto effective = taskOptions(config, "42", options, once);
+        QCOMPARE(effective.value("rate").toInt(), 0);
+        QCOMPARE(effective.value("priority").toInt(), 1);
+        QVERIFY(!effective.value("sidecar").toBool());
+    }
+
     void roundTrip()
     {
         QTemporaryDir dir;

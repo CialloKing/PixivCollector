@@ -51,7 +51,8 @@ class Tasks
 public:
     explicit Tasks(Library &library);
     QList<Run> list(bool activeOnly = false);
-    qint64 create(const QString &entry, const QString &uid, qint64 root, QJsonObject options);
+    qint64 create(const QString &entry, const QString &uid, qint64 root, QJsonObject options,
+        const QJsonObject &once = QJsonObject());
     Request next(const Run &run);
     void receive(const Request &request, const QJsonObject &data, int status = 200, int delay = 0);
     void choose(qint64 run, qint64 page, bool selected);

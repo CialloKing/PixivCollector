@@ -6,6 +6,8 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QTemporaryFile>
+#include <qt_windows.h>
+#include <stdexcept>
 
 namespace
 {
@@ -106,6 +108,89 @@ QJsonObject encode(const Appearance &value, QJsonObject ui = QJsonObject())
 }
 }
 
+QString canonicalDatabase(const QString &path)
+{
+    const QFileInfo info(path);
+    if (info.exists())
+    {
+        const auto filename = QDir::toNativeSeparators(info.absoluteFilePath()).toStdWString();
+        const auto handle = CreateFileW(filename.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        BY_HANDLE_FILE_INFORMATION data = BY_HANDLE_FILE_INFORMATION();
+        const bool ok = handle != INVALID_HANDLE_VALUE && GetFileInformationByHandle(handle, &data);
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(handle);
+        }
+        // 多个硬链接会各自生成锁和 WAL，不能作为独立图库打开。
+        if (!ok || data.nNumberOfLinks != 1 || !info.isFile() || info.canonicalFilePath().isEmpty())
+        {
+            throw std::runtime_error("图库不可读或存在多个硬链接。");
+        }
+        return info.canonicalFilePath();
+    }
+    const auto dir = info.absoluteDir().canonicalPath();
+    return dir.isEmpty() ? info.absoluteFilePath() : QDir(dir).filePath(info.fileName());
+}
+
+namespace
+{
+QJsonObject merge(QJsonObject base, const QJsonObject &overrides)
+{
+    for (auto it = overrides.begin(); it != overrides.end(); ++it)
+    {
+        base.insert(it.key(), it->isObject() && base.value(it.key()).isObject()
+            ? QJsonValue(merge(base.value(it.key()).toObject(), it->toObject())) : QJsonValue(it.value()));
+    }
+    return base;
+}
+}
+
+QJsonObject taskOptions(const QJsonObject &config, const QString &uid, const QJsonObject &task,
+    const QJsonObject &once)
+{
+    QJsonObject options;
+    options.insert("rate", 0);
+    options.insert("priority", 2);
+    options.insert("sidecar", true);
+    options.insert("mode", "预览");
+    QJsonObject from;
+    const auto overlay = [&](const QString &name, const QJsonObject &layer, bool trusted = false)
+    {
+        static const QStringList keys =
+        {
+            "rate", "priority", "mode", "pattern", "sidecar", "filter", "reviewDays"
+        };
+        QJsonObject allowed;
+        for (auto it = layer.begin(); it != layer.end(); ++it)
+        {
+            if (trusted || keys.contains(it.key()))
+            {
+                allowed.insert(it.key(), it.value());
+                from.insert(it.key(), name);
+            }
+        }
+        options = merge(options, allowed);
+    };
+    overlay("global", config.value("download").toObject());
+    overlay("pixiv", config.value("sources").toObject().value("pixiv").toObject());
+    overlay("account", config.value("accounts").toObject().value(uid).toObject());
+    overlay("task", task, true);
+    overlay("once", once);
+    const QStringList modes =
+    {
+        "预览", "直接下载", "仅建档"
+    };
+    if (!modes.contains(options.value("mode").toString()) || !options.value("sidecar").isBool()
+        || options.value("rate").toInt(-1) < 0 || options.value("priority").toInt(-1) < 0
+        || (options.contains("filter") && !options.value("filter").isObject()))
+    {
+        throw std::invalid_argument("下载配置类型或范围错误。");
+    }
+    options.insert("optionSources", from);
+    return options;
+}
+
 Settings::Settings(const QString &path) : path_(path)
 {
 }
@@ -157,13 +242,38 @@ QJsonObject Settings::window() const
 
 QString Settings::databasePath() const
 {
-    const auto path = root_.value("library").toObject().value("database").toString("data/library.db");
+    return path("library", "database", "data/library.db");
+}
+
+QString Settings::path(const QString &section, const QString &key, const QString &fallback) const
+{
+    auto value = root_.value(section).toObject().value(key).toString().trimmed();
     auto base = QFileInfo(path_).absoluteDir();
     if (base.dirName() == "config")
     {
         base.cdUp();
     }
-    return QDir::cleanPath(base.absoluteFilePath(path));
+    return QDir::cleanPath(base.absoluteFilePath(value.isEmpty() ? fallback : value));
+}
+
+QString Settings::configure(const QJsonObject &changes)
+{
+    auto next = merge(root_, changes);
+    next.insert("schemaVersion", 1);
+    QJsonObject checked;
+    auto problem = parse(QJsonDocument(next).toJson(), checked);
+    if (!problem.isEmpty())
+    {
+        return problem;
+    }
+    const auto previous = root_;
+    root_ = checked;
+    problem = save(appearance(), window(), true);
+    if (!problem.isEmpty())
+    {
+        root_ = previous;
+    }
+    return problem;
 }
 
 QString Settings::save(const Appearance &value, const QJsonObject &window, bool backup)

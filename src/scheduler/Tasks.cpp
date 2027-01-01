@@ -102,8 +102,9 @@ QList<Run> Tasks::list(bool activeOnly)
     return result;
 }
 
-qint64 Tasks::create(const QString &entry, const QString &uid, qint64 root, QJsonObject options)
+qint64 Tasks::create(const QString &entry, const QString &uid, qint64 root, QJsonObject options, const QJsonObject &once)
 {
+    options = taskOptions(library_.settings() ? library_.settings()->values() : QJsonObject(), uid, options, once);
     Transaction tx(db_);
     const auto run = insert(entry, uid, root, options);
     tx.commit();

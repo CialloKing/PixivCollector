@@ -23,7 +23,7 @@ int main(int argc, char *argv[])
         {
             try
             {
-                Library library(settings.databasePath());
+                Library library(settings.databasePath(), &settings);
                 MainWindow window(settings, library);
                 window.show();
                 return app.exec();

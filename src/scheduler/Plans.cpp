@@ -56,6 +56,12 @@ int Tasks::subscribe(Plan plan, const QStringList &artists)
 qint64 Tasks::addPlan(Plan plan, qint64 now)
 {
     auto &run = plan.source;
+    if (!run.id)
+    {
+        run.options = taskOptions(library_.settings() ? library_.settings()->values() : QJsonObject(),
+            run.uid, run.options);
+        run.rate = run.options.value("rate").toInt();
+    }
     const auto &schedule = plan.schedule;
     if (run.plan || run.options.contains("reviewOrigin") || (!run.id && !validPid(plan.artist)))
     {
