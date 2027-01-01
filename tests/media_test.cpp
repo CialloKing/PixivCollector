@@ -1,4 +1,7 @@
 #include "image/Ugoira.h"
+#include "image/Convert.h"
+#include "library/Content.h"
+#include <QStandardPaths>
 #include "library/Animation.h"
 #include "download/Archive.h"
 #include <QDir>
@@ -49,6 +52,38 @@ class MediaTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void conversions()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("media.db"));
+        QDir(dir.path()).mkdir("原件");
+        library.addRoot(dir.filePath("原件"));
+        auto &db = library.database();
+        Ugoira::save(db, library.roots().first(), "42", QString(), bundle(), timeline, "local");
+        const auto asset = versions(db).first();
+        std::atomic_bool stop = true;
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::convert(db, asset, dir.path(), "webp", stop));
+        stop = false;
+        for (const auto &format : Ugoira::formats())
+        {
+            if (format != "zip" && format != "webp" && QStandardPaths::findExecutable("ffmpeg.exe").isEmpty())
+            {
+                continue;
+            }
+            Ugoira::convert(db, asset, dir.path(), format, stop);
+            const auto paths = Ugoira::targets(asset, dir.path(), format);
+            QVERIFY(QFileInfo(paths.first()).size() > 0);
+            if (format == "zip")
+            {
+                QCOMPARE(fileDigest(paths.first()), asset.file.hash);
+                QCOMPARE(Ugoira::read(paths.last(), true), timeline);
+            }
+        }
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::convert(db, asset, dir.path(), "webp", stop));
+        QVERIFY(verified(asset.file) && verified(Ugoira::table(asset)));
+        QCOMPARE(library.gallery().cards.size(), 1);
+    }
+
     void archiveFrames()
     {
         QTemporaryDir dir;

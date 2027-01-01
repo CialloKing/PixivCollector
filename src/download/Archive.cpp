@@ -100,7 +100,7 @@ void sidecar(Database &db, const Root &root, qint64 work, const QString &target,
         {
             details.insert("timeline", Ugoira::table(item).relative);
         }
-        details.insert("relativePath", item.file.relative);
+        details.insert("relativePath", item.parent ? QFileInfo(item.file.relative).fileName() : item.file.relative);
         assets.append(details);
     }
     if (!assets.isEmpty())

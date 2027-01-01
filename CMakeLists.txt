@@ -30,6 +30,7 @@ add_library(collector_core STATIC
     src/network/Transfer.cpp
     src/image/Tile.cpp
     src/image/Ugoira.cpp
+    src/image/Convert.cpp
     src/image/Perceptual.cpp
     src/database/Database.cpp
     src/library/Library.cpp
@@ -112,7 +113,7 @@ deploy_webview(PixivCollector)
 if(WIN32)
     find_package(libjpeg-turbo CONFIG REQUIRED)
     find_package(WebP CONFIG REQUIRED)
-    target_link_libraries(collector_core PRIVATE windowscodecs ole32 shell32 crypt32 WebP::webp)
+    target_link_libraries(collector_core PRIVATE windowscodecs ole32 shell32 crypt32 WebP::webp WebP::libwebpmux)
 endif()
 function(deploy_images target)
     if(WIN32)

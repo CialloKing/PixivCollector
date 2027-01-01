@@ -72,7 +72,8 @@ void walk(const QString &root, ScanControl &control, ScanResult &result, Visit v
             const auto suffix = file.section('.', -1).toLower();
             if (attrs & FILE_ATTRIBUTE_DIRECTORY)
             {
-                if (file != ".git" && file != ".pixivcollector" && file != "$RECYCLE.BIN"
+                if (file != ".git" && file.compare(".pixivcollector", Qt::CaseInsensitive)
+                    && !file.startsWith(".pixivcollector-export-") && file != "$RECYCLE.BIN"
                     && file != "System Volume Information")
                 {
                     stack << relative;
@@ -363,6 +364,12 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
     Query(db, "UPDATE scan_run SET generation=?,state='scanning',full_scan=?,message='' WHERE root_id=?",
         generation, full, id).next();
     const QDir base(root.path);
+    QSet<QString> exports;
+    Query outputs(db, "SELECT stamp FROM media WHERE kind='export'");
+    while (outputs.next())
+    {
+        exports.insert(outputs.text());
+    }
     const auto pattern = compilePattern(root.pattern);
     ScanResult result;
     const auto online = [&]()
@@ -396,6 +403,10 @@ ScanResult scanRoot(const QString &database, qint64 id, bool full, ScanControl &
                 image.relative = relative;
                 const auto path = base.filePath(relative);
                 image.stamp = fileStamp(path);
+                if (exports.contains(image.stamp))
+                {
+                    continue;
+                }
                 const auto sidecar = sidecarKey(index, relative);
                 const auto old = lookup(db, id, image, sidecar, full, resume);
                 if (old.reuse)
