@@ -341,6 +341,12 @@ void Database::initialize()
         CREATE TABLE IF NOT EXISTS bookmark_item(
             uid TEXT NOT NULL, work_id INTEGER NOT NULL, visibility TEXT NOT NULL, cycle TEXT NOT NULL,
             PRIMARY KEY(uid,work_id), FOREIGN KEY(uid,work_id) REFERENCES account_work ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS artist_bookmark(
+            plan INTEGER NOT NULL REFERENCES task_plan, pid TEXT NOT NULL, uid TEXT NOT NULL REFERENCES account,
+            run INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', attempts INTEGER NOT NULL DEFAULT 0,
+            wake INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(plan,pid), FOREIGN KEY(run,pid) REFERENCES discovery);
+        CREATE INDEX IF NOT EXISTS pending_artist_bookmark ON artist_bookmark(wake,run) WHERE state='waiting';
     )");
     script("UPDATE scan_run SET state='paused' WHERE state='scanning'; UPDATE library SET clean_exit=0;"
            "UPDATE inspection SET state='paused' WHERE state='running';"

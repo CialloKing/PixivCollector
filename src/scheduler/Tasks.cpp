@@ -392,6 +392,10 @@ Request Tasks::next(const Run &run)
         Transaction tx(db_);
         reconcile(run);
         Query(db_, "UPDATE task_run SET phase=? WHERE id=?", QString(phase), run.id).next();
+        if (run.options.contains("autoBookmark") && !preview && !needsConfirmation(run))
+        {
+            queueArtistBookmarks(run.id);
+        }
         tx.commit();
     }
     return request;
@@ -829,11 +833,15 @@ void Tasks::control(qint64 run, const QString &action)
             Query(db_, R"(
                 UPDATE task_page SET state=CASE WHEN selected THEN 'queued' ELSE 'skipped' END
                 WHERE run=? AND state='preview')", run).next();
+            queueArtistBookmarks(run);
         }
     }
     else if (action == "取消")
     {
         Query(db_, "UPDATE task_run SET phase='cancelled',paused=0 WHERE id=? AND phase!='done'", run).next();
+        Query(db_, R"(
+            DELETE FROM artist_bookmark WHERE run=? AND state<>'done'
+            AND EXISTS(SELECT 1 FROM task_run WHERE id=? AND phase='cancelled'))", run, run).next();
         Query(db_, R"(
             UPDATE task_run SET phase='cancelled',paused=0 WHERE phase<>'done' AND id IN
                 (SELECT active FROM reevaluation WHERE origin=? AND state='waiting'))", run).next();

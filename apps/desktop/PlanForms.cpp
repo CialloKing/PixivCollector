@@ -161,7 +161,8 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
         timing.apply(plan);
         if (id)
         {
-            tasks.revise(id, plan.schedule, plan.monthly, folder.text().trimmed(), note.text().trimmed());
+            tasks.revise(id, plan.schedule, plan.monthly, folder.text().trimmed(), note.text().trimmed(),
+                plan.source.options.value("autoBookmark").toObject());
         }
         else
         {

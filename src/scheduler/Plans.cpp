@@ -15,10 +15,34 @@ bool busy(Database &db, qint64 plan)
         SELECT 1 FROM plan_run h JOIN task_run t ON t.id=h.run
         WHERE h.plan=? AND t.phase NOT IN ('done','cancelled'))", plan).next();
 }
+
+void configureBookmark(Database &db, QJsonObject &options, const QJsonObject &choice, qint64 now)
+{
+    const auto previous = options.take("autoBookmark").toObject();
+    if (choice.isEmpty())
+    {
+        return;
+    }
+    const auto uid = choice.value("uid").toString();
+    const auto hidden = choice.value("private").toBool(true);
+    if (options.value("mode") == "仅建档" || !validPid(uid)
+        || !Query(db, "SELECT 1 FROM account WHERE uid=?", uid).next())
+    {
+        throw std::invalid_argument("收藏并下载需要选择已登记的收藏账号和下载模式。");
+    }
+    QJsonObject setting;
+    setting.insert("uid", uid);
+    setting.insert("private", hidden);
+    // 修改计划时间或备注时保留起点，换号或重新开启时不追补之前的投稿。
+    const bool same = previous.value("uid") == uid && previous.value("private") == hidden;
+    setting.insert("since", same ? previous.value("since").toInteger(now) : now);
+    options.insert("autoBookmark", setting);
+}
 }
 
 qint64 Tasks::automate(Plan plan, qint64 now)
 {
+    plan.source.options.remove("autoBookmark");
     Transaction tx(db_);
     const auto id = addPlan(plan, now);
     tx.commit();
@@ -36,6 +60,8 @@ int Tasks::subscribe(Plan plan, const QStringList &artists)
     }
     options.insert("since", now);
     Transaction tx(db_);
+    const auto bookmark = options.take("autoBookmark").toObject();
+    configureBookmark(db_, options, bookmark, now);
     int added = 0;
     for (const auto &artist : artists)
     {
@@ -68,6 +94,7 @@ bool Tasks::restoreSubscription(Plan plan)
     Query(db_, "INSERT OR IGNORE INTO account VALUES(?,?,lower(hex(randomblob(16))),0,0)",
         source.uid, source.uid).next();
     source.entry = "画师";
+    source.options.remove("autoBookmark");
     source.options.insert("query", plan.artist);
     addPlan(plan, QDateTime::currentSecsSinceEpoch(), true);
     return true;
@@ -144,15 +171,50 @@ qint64 Tasks::addPlan(Plan plan, qint64 now, bool restoring)
     return id;
 }
 
-void Tasks::revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note)
+void Tasks::revise(qint64 plan, const Schedule &schedule, bool monthly, const QString &folder, const QString &note,
+    const QJsonObject &bookmark)
 {
     const auto now = QDateTime::currentSecsSinceEpoch();
+    Transaction tx(db_);
+    Query row(db_, "SELECT artist,snapshot FROM task_plan WHERE id=? AND cancelled=0", plan);
+    if (!row.next())
+    {
+        throw std::invalid_argument("计划不存在或已取消。");
+    }
+    auto options = decode(row.text(1));
+    if (!row.text().isEmpty())
+    {
+        const auto old = options.value("autoBookmark");
+        configureBookmark(db_, options, bookmark, now);
+        if (old != options.value("autoBookmark"))
+        {
+            Query(db_, "DELETE FROM artist_bookmark WHERE plan=? AND state<>'done'", plan).next();
+        }
+    }
     Query(db_, R"(
         UPDATE task_plan SET next_due=CASE WHEN trigger=? AND expression=? AND zone=? THEN next_due ELSE ? END,
             trigger=?,expression=?,zone=?,full_due=CASE WHEN ? THEN coalesce(nullif(full_due,0),?) ELSE 0 END,
-            folder=?,note=? WHERE id=? AND cancelled=0)", schedule.trigger, schedule.expression,
+            folder=?,note=?,snapshot=? WHERE id=? AND cancelled=0)", schedule.trigger, schedule.expression,
         QString::fromUtf8(schedule.zone), schedule.next(now), schedule.trigger, schedule.expression,
-        QString::fromUtf8(schedule.zone), monthly, nextMonth(now, schedule), folder, note, plan).next();
+        QString::fromUtf8(schedule.zone), monthly, nextMonth(now, schedule), folder, note, encode(options), plan).next();
+    tx.commit();
+}
+
+void Tasks::queueArtistBookmarks(qint64 run)
+{
+    // 只在下载选择已确定后按作品入队。对照运行与计划两份设置，防止旧运行在换号后补发。
+    Query(db_, R"(
+        INSERT OR IGNORE INTO artist_bookmark(plan,pid,uid,run)
+        SELECT p.id,d.pid,json_extract(p.snapshot,'$.autoBookmark.uid'),t.id
+        FROM task_run t JOIN plan_run h ON h.run=t.id JOIN task_plan p ON p.id=h.plan
+        JOIN discovery d ON d.run=t.id
+        WHERE t.id=? AND t.phase='queue' AND p.artist<>'' AND p.cancelled=0
+        AND json_extract(p.snapshot,'$.autoBookmark')=json_extract(t.snapshot,'$.autoBookmark')
+        AND json_extract(t.snapshot,'$.autoBookmark.since')>0
+        AND d.state='ready' AND json_extract(d.detail,'$.artistId')=p.artist
+        AND unixepoch(json_extract(d.detail,'$.publishedAt'))>json_extract(t.snapshot,'$.autoBookmark.since')
+        AND EXISTS(SELECT 1 FROM task_page f WHERE f.run=t.id AND f.pid=d.pid AND f.selected AND f.state='queued')
+        )", run).next();
 }
 
 void Tasks::manage(qint64 plan, const QString &action)
@@ -161,12 +223,19 @@ void Tasks::manage(qint64 plan, const QString &action)
     if (action == "取消")
     {
         Query(db_, "UPDATE task_plan SET cancelled=1 WHERE id=?", plan).next();
+        Query(db_, "DELETE FROM artist_bookmark WHERE plan=? AND state<>'done'", plan).next();
         Query(db_, R"(
             UPDATE task_run SET phase='cancelled',paused=0 WHERE phase<>'done'
             AND id IN (SELECT run FROM plan_run WHERE plan=?))", plan).next();
         Query(db_, R"(
             UPDATE reevaluation SET state='stopped',active=NULL WHERE state='waiting'
             AND origin IN (SELECT run FROM plan_run WHERE plan=?))", plan).next();
+    }
+    else if (action == "重试收藏")
+    {
+        Query(db_, R"(
+            UPDATE artist_bookmark SET state='waiting',attempts=0,wake=0,message=''
+            WHERE plan=? AND state='failed')", plan).next();
     }
     else if (action == "暂停" || action == "继续")
     {
