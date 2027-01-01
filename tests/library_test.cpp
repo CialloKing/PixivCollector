@@ -2,6 +2,7 @@
 #include "accounts/Profiles.h"
 #include "library/Recognition.h"
 #include "library/Library.h"
+#include "library/Copies.h"
 #include "library/Scan.h"
 #include "library/Search.h"
 #include "image/Tile.h"
@@ -16,6 +17,68 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void sharedCopies()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        auto &db = library.database();
+        QImage image(24, 20, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(QDir(dir.path()).mkdir("images"));
+        QVERIFY(image.save(dir.filePath("images/11_p0.png")));
+        QVERIFY(QFile::copy(dir.filePath("images/11_p0.png"), dir.filePath("images/22_p0.png")));
+        ScanControl scan;
+        const auto root = library.addRoot(dir.filePath("images"));
+        scanRoot(library.databasePath(), root, false, scan);
+        const auto content = duplicateContents(db).first();
+        auto group = copies(db, content);
+        QCOMPARE(group.size(), 2);
+        const auto original = group.first().file;
+        QVERIFY(original.stamp != group.last().file.stamp);
+        const auto stale = planCopy(group, CopyAction::Unify, 1, 0, 0);
+        applyCopy(db, planCopy(group, CopyAction::Link, 1, 0, 0));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, applyCopy(db, stale));
+        group = copies(db, content);
+        QCOMPARE(group.first().file.stamp, group.last().file.stamp);
+        applyCopy(db, planCopy(group, CopyAction::Unify, 1, 0, 0));
+        scanRoot(library.databasePath(), root, true, scan);
+        const auto cards = library.gallery().cards;
+        QCOMPARE(cards.size(), 2);
+        QCOMPARE(cards.last().cover.id, cards.first().cover.id);
+        group = copies(db, content);
+        QCOMPARE(group.first().activeCount(), 2);
+        const auto shared = planCopy(group, CopyAction::Ignore, 0, 0);
+        QVERIFY(!shared.physical);
+        applyCopy(db, shared);
+        QCOMPARE(library.gallery().cards.size(), 1);
+        QVERIFY(library.gallery().cards.first().cover.available());
+        QVERIFY(!exclusionReason(db, shared.ref().pid, "", 0).isEmpty());
+        QVERIFY(QFile::remove(group.last().file.path()));
+        const auto last = planCopy(copies(db, content), CopyAction::Trash, 0, 0);
+        QVERIFY(last.last);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, applyCopy(db, last));
+        const auto unavailable = [](const Location &)
+        {
+            return false;
+        };
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, applyCopy(db, last, true, unavailable));
+        QVERIFY(verified(original));
+        applyCopy(db, planCopy(copies(db, content), CopyAction::Remove, 0, 0));
+        scanRoot(library.databasePath(), root, true, scan);
+        QVERIFY(library.gallery().cards.isEmpty());
+        applyCopy(db, planCopy(copies(db, content), CopyAction::Restore, 0, 0));
+        QCOMPARE(library.gallery().cards.size(), 1);
+        const auto block = planCopy(copies(db, content), CopyAction::BlockWork, 0, 0);
+        applyCopy(db, block);
+        QCOMPARE(exclusionReason(db, block.ref().pid, "", 1), "作品黑名单");
+        QVERIFY(verified(original));
+        const auto changed = planCopy(copies(db, content), CopyAction::Trash, 0, 0);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(original.path()));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, applyCopy(db, changed, true, unavailable));
+        QVERIFY(QFile::exists(original.path()));
+    }
+
     void accounts()
     {
         QTemporaryDir dir;

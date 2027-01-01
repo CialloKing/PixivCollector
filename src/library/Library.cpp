@@ -142,7 +142,9 @@ QString Location::path() const
 
 bool Location::available() const
 {
-    if (status != "ok" || QDir::isAbsolutePath(relative) || relative.split('/').contains("..")
+    if (status != "ok" || identity.isEmpty() || stamp.isEmpty() || QDir::isAbsolutePath(relative)
+        || relative.contains(':') || relative.contains('\\') || relative.split('/').contains("..")
+        || QDir::cleanPath(relative) != relative
         || directoryIdentity(root) != identity || fileStamp(path()) != stamp)
     {
         return false;

@@ -1,12 +1,11 @@
 #include "Library.h"
 #include "Content.h"
+#include "Recycle.h"
 
-#include <QCryptographicHash>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
-#include <QScopeGuard>
 #include <qt_windows.h>
 
 namespace
@@ -16,58 +15,6 @@ bool safeName(const QString &name)
     static const QRegularExpression forbidden(R"([<>:"/\\|?*\x00-\x1f]|[. ]$|^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$))",
         QRegularExpression::CaseInsensitiveOption);
     return !name.isEmpty() && name.size() <= 255 && !forbidden.match(name).hasMatch();
-}
-
-bool finishMove(const Location &source, const Location &target)
-{
-    // 保持两端句柄直到删除提交，禁止路径在摘要核对与删除之间被替换。
-    const auto open = [](const Location &file, DWORD access)
-    {
-        return CreateFileW(QDir::toNativeSeparators(file.path()).toStdWString().c_str(),
-            GENERIC_READ | access, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    };
-    const auto from = open(source, DELETE);
-    const auto to = open(target, 0);
-    const auto release = qScopeGuard([=]()
-    {
-        if (from != INVALID_HANDLE_VALUE)
-        {
-            CloseHandle(from);
-        }
-        if (to != INVALID_HANDLE_VALUE)
-        {
-            CloseHandle(to);
-        }
-    });
-    if (from == INVALID_HANDLE_VALUE || to == INVALID_HANDLE_VALUE || !source.available() || !target.available())
-    {
-        return false;
-    }
-    QByteArray block(512 * 1024, Qt::Uninitialized);
-    const HANDLE handles[] =
-    {
-        from, to
-    };
-    for (const auto handle : handles)
-    {
-        QCryptographicHash hash(QCryptographicHash::Sha256);
-        DWORD count = 0;
-        do
-        {
-            if (!ReadFile(handle, block.data(), DWORD(block.size()), &count, nullptr))
-            {
-                return false;
-            }
-            hash.addData(QByteArrayView(block.constData(), count));
-        } while (count);
-        if (QString::fromLatin1(hash.result().toHex()) != source.hash)
-        {
-            return false;
-        }
-    }
-    FILE_DISPOSITION_INFO disposition;
-    disposition.DeleteFile = TRUE;
-    return SetFileInformationByHandle(from, FileDispositionInfo, &disposition, sizeof(disposition));
 }
 
 bool destinationValid(const Location &target)
@@ -318,7 +265,7 @@ Change Library::apply(const Change &item)
         }
         throw;
     }
-    if (moving && !rename && !finishMove(file, undo.source))
+    if (moving && !rename && !discardVerifiedCopy(file, undo.source))
     {
         throw std::runtime_error("已登记目标，原文件未移除，请核对两处文件");
     }

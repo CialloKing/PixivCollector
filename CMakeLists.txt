@@ -31,6 +31,8 @@ add_library(collector_core STATIC
     src/library/Library.cpp
     src/library/Collection.cpp
     src/library/Content.cpp
+    src/library/Copies.cpp
+    src/library/Recycle.cpp
     src/library/FileChanges.cpp
     src/library/Scan.cpp
     src/library/Search.cpp
@@ -95,7 +97,7 @@ deploy_webview(PixivCollector)
 if(WIN32)
     find_package(libjpeg-turbo CONFIG REQUIRED)
     find_package(WebP CONFIG REQUIRED)
-    target_link_libraries(collector_core PRIVATE windowscodecs ole32 crypt32 WebP::webp)
+    target_link_libraries(collector_core PRIVATE windowscodecs ole32 shell32 crypt32 WebP::webp)
 endif()
 function(deploy_images target)
     if(WIN32)
