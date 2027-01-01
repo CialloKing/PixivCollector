@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <qt_windows.h>
@@ -89,6 +90,25 @@ QString decode(const QJsonObject &ui, Appearance &value)
     {
         next.scale = ui.value("scale").toInt();
     }
+    if (ui.contains("accent"))
+    {
+        const auto accent = ui.value("accent");
+        // 空字符串跟随明暗主题。交换文件只接受 RGB 色值，不解析样式表或资源路径。
+        static const QRegularExpression rgb(R"(\A#[0-9a-fA-F]{6}\z)");
+        if (!accent.isString() || (!accent.toString().isEmpty() && !rgb.match(accent.toString()).hasMatch()))
+        {
+            return "强调色必须为空或 #RRGGBB 格式。";
+        }
+        next.accent = accent.toString();
+    }
+    if (ui.contains("animations"))
+    {
+        if (!ui.value("animations").isBool())
+        {
+            return "界面动效必须为布尔值。";
+        }
+        next.animations = ui.value("animations").toBool();
+    }
     if (next.theme != "system" && next.theme != "light" && next.theme != "dark")
     {
         return "主题必须为 system、light 或 dark。";
@@ -110,6 +130,8 @@ QJsonObject encode(const Appearance &value, QJsonObject ui = QJsonObject())
     ui.insert("theme", value.theme);
     ui.insert("density", value.density);
     ui.insert("scale", value.scale);
+    ui.insert("accent", value.accent);
+    ui.insert("animations", value.animations);
     return ui;
 }
 }

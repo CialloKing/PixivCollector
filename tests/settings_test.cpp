@@ -39,6 +39,8 @@ private slots:
         Appearance value;
         value.theme = "dark";
         value.scale = 120;
+        value.accent = "#87abCF";
+        value.animations = false;
         QVERIFY(settings.save(value, QJsonObject()).isEmpty());
         QVERIFY(settings.exportAppearance(preset, value).isEmpty());
         QVERIFY(!settings.exportAppearance(path, Appearance()).isEmpty());
@@ -73,6 +75,8 @@ private slots:
         {
             "{", R"({"schemaVersion":2,"ui":{"theme":"dark"}})",
             R"({"schemaVersion":1,"ui":{"theme":"dark","scale":"110"}})",
+            R"({"schemaVersion":1,"ui":{"animations":1}})",
+            R"({"schemaVersion":1,"ui":{"accent":"#fff"}})",
             R"({"schemaVersion":1,"ui":{"scale":160}})", QString::fromUtf8(original)
         };
         for (const auto &json : invalid)

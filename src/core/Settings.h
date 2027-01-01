@@ -8,6 +8,8 @@ struct Appearance
     QString theme = "system";
     QString density = "standard";
     int scale = 100;
+    QString accent;
+    bool animations = true;
 
     bool operator==(const Appearance &) const = default;
 };
