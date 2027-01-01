@@ -66,7 +66,7 @@ public:
     bool reserve(bool file);
     void throttle(int seconds);
     bool limited();
-    bool current(const Session &session, qint64 run, const QString &phase);
+    bool current(const Session &session, qint64 run, const QString &phase, const QString &pid = QString());
     qint64 automate(Plan plan, qint64 now = QDateTime::currentSecsSinceEpoch());
     int subscribe(Plan plan, const QStringList &artists);
     bool restoreSubscription(Plan plan);
@@ -91,6 +91,7 @@ private:
     Database &db_;
 };
 
+QString workerFor(const QString &uid, const QJsonObject &options, const QString &pid);
 QString encode(const QJsonObject &obj);
 QJsonObject decode(const QString &text);
 inline constexpr auto defaultReview = "1,3,7,30";

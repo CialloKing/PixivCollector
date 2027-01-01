@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -152,6 +153,56 @@ bool DownloadForms::confirmNaming(QWidget *parent, Library &library, Tasks &task
     return true;
 }
 
+DownloadForms::WorkerField::WorkerField(Library &library, QComboBox &primary, const QJsonObject &last)
+    : primary_(primary)
+{
+    setObjectName("workers");
+    setPopupMode(QToolButton::InstantPopup);
+    setMenu(new QMenu(this));
+    setToolTip("列表由绑定账号读取，勾选的账号参与作品详情和原图分工。每个 PID 固定使用一个账号，共享总限速。");
+    for (const auto &account : library.accounts().list())
+    {
+        const bool live = library.accounts().active(library.accounts().session(account.uid));
+        auto *item = menu()->addAction(account.label() + (live ? "" : " · 等待登录"));
+        item->setData(account.uid);
+        item->setCheckable(true);
+        item->setChecked(last.value("workers").toArray().contains(account.uid));
+    }
+    const auto update = [this]()
+    {
+        int count = 1;
+        for (auto *item : menu()->actions())
+        {
+            item->setEnabled(item->data() != primary_.currentData());
+            count += item->isEnabled() && item->isChecked();
+        }
+        setText(count > 1 ? QString("%1 个账号分工").arg(count) : "添加分工账号");
+    };
+    QObject::connect(menu(), &QMenu::triggered, this, update);
+    QObject::connect(&primary, &QComboBox::currentIndexChanged, this, update);
+    update();
+}
+
+void DownloadForms::WorkerField::apply(QJsonObject &options) const
+{
+    QJsonArray workers;
+    for (auto *item : menu()->actions())
+    {
+        if (isEnabled() && item->isChecked() && item->data() != primary_.currentData())
+        {
+            workers.append(item->data().toString());
+        }
+    }
+    if (!workers.isEmpty())
+    {
+        options.insert("workers", workers);
+    }
+    else
+    {
+        options.remove("workers");
+    }
+}
+
 DownloadForms::OutputFields::OutputFields(QFormLayout *form, QComboBox &root, Tasks &tasks, const QJsonObject &last)
     : json("元数据 JSON"), txt("简介 TXT")
 {
@@ -241,7 +292,11 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     }
     entry.addItems(QStringList() << "作品" << "画师" << "搜索" << "排行" << "收藏" << "关注" << "关注新作");
     entry.setCurrentText(previous.entry == "清单" ? "作品" : previous.entry);
-    form->addRow("绑定账号", &account);
+    WorkerField workers(library, account, last);
+    auto *accounts = new QHBoxLayout;
+    accounts->addWidget(&account, 1);
+    accounts->addWidget(&workers);
+    form->addRow("绑定账号", accounts);
     auto *source = new QHBoxLayout;
     source->addWidget(&entry, 1);
     form->addRow("入口", source);
@@ -304,6 +359,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         const bool search = name == "搜索";
         const bool artist = name == "画师";
         const bool list = name == "收藏" || name == "关注";
+        workers.setEnabled(!list && name != "关注新作");
         file->setVisible(name == "作品");
         form->setRowVisible(&input, !rank && name != "关注新作");
         input.setPlaceholderText(artist ? "画师 UID 或主页，每行一位" : search ? "输入标签表达式"
@@ -378,6 +434,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         QJsonObject options;
         options.insert("mode", mode.currentText());
         output.apply(options);
+        workers.apply(options);
         options.insert("filter", preset);
         options.insert("reviewDays", days->text().trimmed());
         if (name == "作品" || name == "画师")

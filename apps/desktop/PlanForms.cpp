@@ -261,7 +261,11 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         }
     }
     account.setPlaceholderText("请先从主窗口添加账号");
-    form->addRow("绑定账号", &account);
+    WorkerField workers(library, account, QJsonObject());
+    auto *accounts = new QHBoxLayout;
+    accounts->addWidget(&account, 1);
+    accounts->addWidget(&workers);
+    form->addRow("绑定账号", accounts);
     QPlainTextEdit input(artists.join('\n'));
     input.setObjectName("artistIds");
     input.setPlaceholderText("画师 UID 或主页，每行一位。也可从下载管理的关注任务勾选导入。");
@@ -376,6 +380,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
             options.insert("end", end.date().toString(Qt::ISODate));
         }
         output.apply(options);
+        workers.apply(options);
         if (history != "仅建档" && !confirmNaming(&dialog, library, tasks, plan.source.root, options))
         {
             return;

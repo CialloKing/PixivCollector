@@ -4,6 +4,7 @@
 #include "Style.h"
 #include <QCheckBox>
 #include <QLineEdit>
+#include <QToolButton>
 
 class QPushButton;
 class QLayout;
@@ -14,6 +15,16 @@ namespace DownloadForms
 {
 using Style::action;
 bool confirmNaming(QWidget *parent, Library &library, Tasks &tasks, qint64 root, const QJsonObject &options);
+
+class WorkerField : public QToolButton
+{
+public:
+    WorkerField(Library &library, QComboBox &primary, const QJsonObject &last);
+    void apply(QJsonObject &options) const;
+
+private:
+    QComboBox &primary_;
+};
 
 class OutputFields
 {

@@ -169,6 +169,20 @@ qint64 Tasks::insert(const QString &entry, const QString &uid, qint64 root, QJso
     {
         throw std::invalid_argument("请先在归档管理中添加目标目录。");
     }
+    if (options.contains("workers"))
+    {
+        if (entry == "收藏" || entry == "关注" || entry == "关注新作" || !options.value("workers").isArray())
+        {
+            throw std::invalid_argument("账号专属入口只能由绑定账号执行。");
+        }
+        for (const auto &worker : options.value("workers").toArray())
+        {
+            if (!validPid(worker.toString()) || !Query(db_, "SELECT 1 FROM account WHERE uid=?", worker.toString()).next())
+            {
+                throw std::invalid_argument("分工账号未登记。");
+            }
+        }
+    }
     Rules::validate(options.value("filter").toObject());
     reviewDays(options.value("reviewDays").toString(defaultReview));
     options.insert("today", QDate::currentDate().toString(Qt::ISODate));
@@ -209,12 +223,42 @@ qint64 Tasks::insert(const QString &entry, const QString &uid, qint64 root, QJso
     return run;
 }
 
-bool Tasks::current(const Session &session, qint64 run, const QString &phase)
+QString workerFor(const QString &uid, const QJsonObject &options, const QString &pid)
 {
-    return library_.accounts().active(session) && setting("pauseAll") != "1" && Query(db_, R"(
-        SELECT 1 FROM task_run t LEFT JOIN plan_run h ON h.run=t.id LEFT JOIN task_plan p ON p.id=h.plan
-        WHERE t.id=? AND t.uid=? AND phase=? AND t.paused=0 AND coalesce(p.paused,0)=0)",
-        run, session.uid, phase).next();
+    const auto workers = options.value("workers").toArray();
+    if (workers.isEmpty() || pid.isEmpty())
+    {
+        return uid;
+    }
+    // PID 固定分工，列表仍由主账号获取。重试、重启、重评与同一作品的所有页都不能自动换号。
+    qsizetype index = 0;
+    for (const auto ch : pid)
+    {
+        index = (index * 10 + ch.digitValue()) % (workers.size() + 1);
+    }
+    return index == 0 ? uid : workers.at(index - 1).toString();
+}
+
+bool Tasks::current(const Session &session, qint64 run, const QString &phase, const QString &pid)
+{
+    if (!library_.accounts().active(session) || setting("pauseAll") == "1")
+    {
+        return false;
+    }
+    Query row(db_, R"(
+        SELECT t.uid,json_extract(t.snapshot,'$.workers') FROM task_run t
+        LEFT JOIN plan_run h ON h.run=t.id LEFT JOIN task_plan p ON p.id=h.plan
+        WHERE t.id=? AND phase=? AND t.paused=0 AND coalesce(p.paused,0)=0)", run, phase);
+    if (!row.next())
+    {
+        return false;
+    }
+    QJsonObject options;
+    if (!row.text(1).isEmpty())
+    {
+        options.insert("workers", QJsonDocument::fromJson(row.text(1).toUtf8()).array());
+    }
+    return workerFor(row.text(), options, pid) == session.uid;
 }
 
 Request Tasks::next(const Run &run)
@@ -231,11 +275,16 @@ Request Tasks::next(const Run &run)
     if (pending.next())
     {
         request.pid = pending.text();
+        request.session = library_.accounts().session(workerFor(run.uid, run.options, request.pid));
+        if (!library_.accounts().active(request.session))
+        {
+            return request;
+        }
         request.work = decode(pending.text(1));
         QJsonObject options;
         options.insert("query", request.pid);
         const auto kind = request.work.isEmpty() ? "作品" : request.work.value("type") == "ugoira" ? "动图" : "页";
-        request.url = Pixiv::request(kind, run.uid, options, 0);
+        request.url = Pixiv::request(kind, request.session.uid, options, 0);
     }
     else if (!run.complete)
     {
@@ -536,7 +585,7 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
         throttle(delay);
         return;
     }
-    if (!current(request.session, run.id, "discover"))
+    if (!current(request.session, run.id, "discover", request.pid))
     {
         return;
     }

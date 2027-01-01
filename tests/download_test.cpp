@@ -298,6 +298,32 @@ private slots:
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' AND pid='11'").next());
     }
 
+    void workers()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "42", "甲");
+        accounts.verify(accounts.begin(), "43", "乙");
+        Tasks tasks(library);
+        const auto options = decode(R"({"mode":"仅建档","input":{"11":[],"12":[]},"workers":["43"]})");
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, tasks.create("收藏", "42", 0, options));
+        tasks.create("作品", "42", 0, options);
+        const auto run = tasks.list().first();
+        const auto request = tasks.next(run);
+        QCOMPARE(request.session.uid, "43");
+        auto wrong = request;
+        wrong.session = accounts.session("42");
+        tasks.receive(wrong, QJsonObject(), 403);
+        QCOMPARE(tasks.next(run).pid, "11");
+        tasks.receive(request, QJsonObject(), 401);
+        QVERIFY(tasks.next(run).url.isEmpty());
+        accounts.verify(accounts.begin("43"), "43", "乙");
+        tasks.receive(tasks.next(run), decode(R"({"body":{"id":"11","userId":"9","pageCount":1}})"));
+        QCOMPARE(library.gallery().cards.first().origins.first().uid, "43");
+        QCOMPARE(tasks.next(run).session.uid, "42");
+    }
+
     void engine()
     {
         QTemporaryDir dir;

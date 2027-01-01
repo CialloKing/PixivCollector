@@ -103,11 +103,11 @@ void Engine::receive(const Request &request, const QJsonObject &data, int status
     }
     try
     {
-        const bool expired = status == 401 && tasks.current(request.session, request.run.id, "discover");
+        const bool expired = status == 401 && tasks.current(request.session, request.run.id, "discover", request.pid);
         tasks.receive(request, data, status, delay);
         if (expired)
         {
-            emit notification("账号 " + request.run.uid + " 需要重新登录", true);
+            emit notification("账号 " + request.session.uid + " 需要重新登录", true);
         }
         emit changed();
     }
@@ -191,7 +191,7 @@ void Engine::dispatch()
     for (auto &job : jobs_)
     {
         busy.insert(job.run.id);
-        if (!tasks.current(sessions_.value(job.id), job.run.id, "queue"))
+        if (!tasks.current(sessions_.value(job.id), job.run.id, "queue", job.pid))
         {
             job.budget->stop = true;
         }
@@ -262,7 +262,7 @@ void Engine::dispatch()
                     last_ = run.id;
                     emit requestReady(request);
                 }
-                else
+                else if (request.pid.isEmpty())
                 {
                     report(run);
                     emit changed();
@@ -309,7 +309,8 @@ bool Engine::start(const Run &run)
             emit changed();
             return false;
         }
-        if (!tasks.reserve(true))
+        const auto session = library_.accounts().session(workerFor(run.uid, run.options, job.pid));
+        if (!library_.accounts().active(session) || !tasks.reserve(true))
         {
             return false;
         }
@@ -317,7 +318,7 @@ bool Engine::start(const Run &run)
         job.database = library_.databasePath();
         job.global = globalProxy;
         job.source = pixivProxy;
-        sessions_.insert(job.id, library_.accounts().session(run.uid));
+        sessions_.insert(job.id, session);
         jobs_.insert(job.id, job);
         balance();
         auto *watcher = new QFutureWatcher<Network::Result>(this);

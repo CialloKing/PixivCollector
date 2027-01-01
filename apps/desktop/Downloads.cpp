@@ -322,6 +322,17 @@ private:
                             << (options.value("baseline").toBool() ? "首次登记，不下载历史" : "仅下载新增收藏");
                 }
             }
+            if (options.contains("workers"))
+            {
+                QStringList participants;
+                for (const auto &worker : options.value("workers").toArray())
+                {
+                    const auto uid = worker.toString();
+                    const bool live = library_.accounts().active(library_.accounts().session(uid));
+                    participants << uid + (live ? "" : "（等待登录）");
+                }
+                summary << "分工账号 " + participants.join("、");
+            }
             if (options.contains("reviewOrigin"))
             {
                 summary << QString("重评原任务 #%1").arg(options.value("reviewOrigin").toInteger());

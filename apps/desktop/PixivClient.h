@@ -4,7 +4,7 @@
 #include "LoginView.h"
 #include <QPointer>
 
-// 每个发现任务独占一个短期网页控件。空闲、退出账号或切换会话代次即释放。
+// 按任务和执行账号隔离短期网页控件。空闲、退出账号或切换会话代次即释放。
 class PixivClient final : public QObject
 {
     Q_OBJECT
@@ -18,7 +18,7 @@ signals:
 
 private:
     void send(const Request &request);
-    void finish(qint64 id, const QJsonObject &data, int status, int delay = 0);
+    void finish(const QString &id, const QJsonObject &data, int status, int delay = 0);
 
     struct Channel
     {
@@ -28,7 +28,7 @@ private:
         bool pending = false;
     };
 
-    QHash<qint64, Channel> channels_;
+    QHash<QString, Channel> channels_;
     Engine &engine_;
     Accounts &accounts_;
     QWidget *host_;

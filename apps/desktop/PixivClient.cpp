@@ -9,7 +9,7 @@ PixivClient::PixivClient(Engine &engine, Accounts &accounts, QWidget *parent)
     auto *check = new QTimer(this);
     connect(check, &QTimer::timeout, this, [this]()
     {
-        for (const auto id : channels_.keys())
+        for (const auto &id : channels_.keys())
         {
             const auto &channel = channels_[id];
             if (!accounts_.active(channel.request.session))
@@ -21,7 +21,7 @@ PixivClient::PixivClient(Engine &engine, Accounts &accounts, QWidget *parent)
     check->start(500);
 }
 
-void PixivClient::finish(qint64 id, const QJsonObject &data, int status, int delay)
+void PixivClient::finish(const QString &id, const QJsonObject &data, int status, int delay)
 {
     if (!channels_.contains(id))
     {
@@ -33,7 +33,8 @@ void PixivClient::finish(qint64 id, const QJsonObject &data, int status, int del
     channel.pending = false;
     if (status == 200)
     {
-        channel.timer->start(10000);
+        // 全库低速刷新间隔较长，保留已核验的页面，避免每次请求都重新访问首页。
+        channel.timer->start(request.run.id < 0 ? 150000 : 20000);
     }
     else
     {
@@ -42,7 +43,7 @@ void PixivClient::finish(qint64 id, const QJsonObject &data, int status, int del
         channel.view->deleteLater();
         channels_.remove(id);
     }
-    if (pending && !id)
+    if (pending && !request.run.id)
     {
         if (status == 429)
         {
@@ -75,16 +76,16 @@ void PixivClient::inspect(const QString &uid, const QString &pid)
 
 void PixivClient::stopInspection()
 {
-    if (channels_.contains(0))
+    if (channels_.contains("inspect"))
     {
-        channels_[0].pending = false;
-        finish(0, QJsonObject(), 408);
+        channels_["inspect"].pending = false;
+        finish("inspect", QJsonObject(), 408);
     }
 }
 
 void PixivClient::send(const Request &request)
 {
-    const auto id = request.run.id;
+    const auto id = request.run.id ? QString::number(request.run.id) + "/" + request.session.uid : QString("inspect");
     if (channels_.contains(id) && (channels_[id].request.session.generation != request.session.generation
         || channels_[id].request.session.uid != request.session.uid))
     {
