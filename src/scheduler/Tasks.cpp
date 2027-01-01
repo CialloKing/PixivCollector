@@ -403,6 +403,7 @@ void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
     if (previous.next())
     {
         const auto old = decode(previous.text());
+        const auto cover = work.value("original");
         // 缺失字段保留上次有效值。明确返回空简介时则按站点内容更新。
         for (auto it = old.constBegin(); it != old.constEnd(); ++it)
         {
@@ -412,7 +413,7 @@ void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
             }
         }
         if (work.value("type") == "ugoira" && old.contains("ugoiraInfo")
-            && old.value("ugoiraInfo").toObject().value("originalThumbnail") == work.value("original"))
+            && (cover.isUndefined() || old.value("ugoiraInfo").toObject().value("originalThumbnail") == cover))
         {
             // 详情仅返回封面，不能用封面地址覆盖此前已核实的动图包。
             work.insert("ugoiraInfo", old.value("ugoiraInfo"));

@@ -233,12 +233,9 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     QJsonObject work;
     work.insert("id", pid);
     work.insert("artistId", id(item.value("userId")));
-    work.insert("artistName", item.value("userName").toString());
-    work.insert("title", item.value("title").toString());
-    if (item.value("description").isString())
-    {
-        work.insert("description", item.value("description"));
-    }
+    work.insert("artistName", item.value("userName"));
+    work.insert("title", item.value("title"));
+    work.insert("description", item.value("description"));
     work.insert("pageCount", count);
     work.insert("fullWidth", item.value("width"));
     work.insert("fullHeight", item.value("height"));
@@ -250,10 +247,19 @@ QJsonObject detail(const QString &pid, const QJsonObject &reply)
     work.insert("seriesTitle", series.value("title"));
     work.insert("seriesOrder", series.value("order"));
     const auto urls = item.value("urls").toObject();
-    work.insert("original", media(urls.value("original")));
-    work.insert("thumb", media(urls.value("thumb")));
-    work.insert("regular", media(urls.value("regular")));
-    work.insert("small", media(urls.value("small")));
+    // 详情接口可能省略部分链接。缺失时保留此前由页清单核验的地址。
+    static const QStringList sizes =
+    {
+        "original", "thumb", "regular", "small"
+    };
+    for (const auto &size : sizes)
+    {
+        const auto url = media(urls.value(size));
+        if (!url.isEmpty())
+        {
+            work.insert(size, url);
+        }
+    }
     const int type = item.value("illustType").toInt(-1);
     if (type >= 0 && type <= 2)
     {

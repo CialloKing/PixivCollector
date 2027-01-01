@@ -392,7 +392,11 @@ private slots:
         QCOMPARE(retry.pid, "12");
         tasks.receive(retry, QJsonObject(), 403);
         advance(tasks);
-        QCOMPARE(tasks.nextRefresh().pid, "11");
+        const auto secondRound = tasks.nextRefresh();
+        QCOMPARE(secondRound.pid, "11");
+        tasks.receive(secondRound, decode(R"({"body":{"id":"11","userId":"9","pageCount":2,"likeCount":99}})"));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM source_info WHERE json_extract(data,'$.likes')=99 "
+            "AND json_extract(data,'$.description')='新简介'").next());
         QVERIFY(tasks.list().isEmpty());
         QCOMPARE(decode(tasks.setting("refresh.progress")).value("round").toInt(), 2);
     }
