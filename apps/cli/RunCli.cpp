@@ -1,6 +1,7 @@
 #include "core/Commands.h"
 #include "Mcp.h"
 #include "PixivClient.h"
+#include "Runtime.h"
 #include "accounts/Profiles.h"
 #include <QApplication>
 #include <QDir>
@@ -254,7 +255,7 @@ QJsonObject runCommand(QJsonObject request, const Settings &settings)
     return commands.submit(request);
 }
 
-int main(int argc, char **argv)
+int runCli(int argc, char **argv)
 {
     QApplication app(argc, argv);
     // 两个入口共用同一应用数据目录，避免 Qt 按可执行文件名另选目录。

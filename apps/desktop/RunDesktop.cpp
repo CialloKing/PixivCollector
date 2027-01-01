@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "Runtime.h"
 #include "library/Library.h"
 
 #include <QApplication>
@@ -7,7 +8,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 
-int main(int argc, char *argv[])
+int runDesktop(int argc, char **argv)
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName("PixivCollector");

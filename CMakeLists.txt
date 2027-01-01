@@ -113,9 +113,21 @@ qt_add_resources(collector_desktop desktop_resources
     FILES resources/themes/desktop.qss resources/icons/mark.svg resources/icons/empty.svg
         resources/scripts/pixiv-viewer.js)
 
-qt_add_executable(PixivCollector WIN32 apps/desktop/main.cpp)
-target_compile_definitions(PixivCollector PRIVATE APP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(PixivCollector PRIVATE collector_desktop)
+# 发行程序只在这里链接一次内部静态库，测试和预览工具仍可独立选用各模块。
+add_library(PixivCollectorRuntime SHARED
+    apps/desktop/RunDesktop.cpp
+    apps/cli/RunCli.cpp
+    apps/cli/Mcp.cpp
+    apps/cli/McpQueries.cpp)
+target_include_directories(PixivCollectorRuntime PUBLIC apps)
+target_compile_definitions(PixivCollectorRuntime PRIVATE APP_VERSION="${PROJECT_VERSION}")
+target_link_libraries(PixivCollectorRuntime PUBLIC Qt6::Core PRIVATE collector_desktop)
+qt_add_resources(PixivCollectorRuntime mcp_catalog PREFIX "/" BASE apps/cli FILES apps/cli/tools.json)
+
+qt_add_executable(PixivCollector WIN32 apps/desktop/Launcher.cpp)
+add_executable(PixivCollectorCLI apps/cli/Launcher.cpp)
+target_link_libraries(PixivCollector PRIVATE PixivCollectorRuntime)
+target_link_libraries(PixivCollectorCLI PRIVATE PixivCollectorRuntime)
 
 # vcpkg 根据导入表部署 DLL，Qt 运行时按名称加载的平台插件需单独复制。
 function(deploy_plugin target plugin directory)
@@ -127,8 +139,6 @@ function(deploy_plugin target plugin directory)
             VERBATIM)
     endif()
 endfunction()
-deploy_plugin(PixivCollector QWindowsIntegrationPlugin platforms)
-deploy_plugin(PixivCollector QSchannelBackendPlugin tls)
 
 function(deploy_webview target)
     add_custom_command(TARGET ${target} POST_BUILD
@@ -136,7 +146,6 @@ function(deploy_webview target)
             "$<TARGET_FILE_DIR:${target}>"
         VERBATIM)
 endfunction()
-deploy_webview(PixivCollector)
 
 # 图像插件由 Qt 动态加载，主程序的导入表也不包含其编解码依赖。
 if(WIN32)
@@ -158,16 +167,11 @@ function(deploy_images target)
             VERBATIM)
     endif()
 endfunction()
-deploy_images(PixivCollector)
 
-add_executable(PixivCollectorCLI apps/cli/main.cpp apps/cli/Mcp.cpp apps/cli/McpQueries.cpp)
-target_compile_definitions(PixivCollectorCLI PRIVATE APP_VERSION="${PROJECT_VERSION}")
-qt_add_resources(PixivCollectorCLI mcp_catalog PREFIX "/" BASE apps/cli FILES apps/cli/tools.json)
-target_link_libraries(PixivCollectorCLI PRIVATE collector_desktop)
-deploy_plugin(PixivCollectorCLI QWindowsIntegrationPlugin platforms)
-deploy_plugin(PixivCollectorCLI QSchannelBackendPlugin tls)
-deploy_images(PixivCollectorCLI)
-deploy_webview(PixivCollectorCLI)
+deploy_plugin(PixivCollectorRuntime QWindowsIntegrationPlugin platforms)
+deploy_plugin(PixivCollectorRuntime QSchannelBackendPlugin tls)
+deploy_images(PixivCollectorRuntime)
+deploy_webview(PixivCollectorRuntime)
 
 # 仅供开发时预览。与主程序分开部署，避免把离屏插件打入发行包。
 add_executable(WidgetGallery WIN32 EXCLUDE_FROM_ALL tools/WidgetGallery.cpp)
