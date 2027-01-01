@@ -19,6 +19,13 @@ ToolRow::ToolRow() : row_(new QHBoxLayout(this))
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 }
 
+QSize ToolRow::sizeHint() const
+{
+    // 嵌套工具行即使暂时换行，也应向父布局报告恢复单行所需的宽度。
+    const int width = leading->sizeHint().width() + trailing->sizeHint().width() + row_->spacing();
+    return QSize(width, QWidget::sizeHint().height());
+}
+
 QSize ToolRow::minimumSizeHint() const
 {
     return QSize(qMax(leading->minimumSize().width(), trailing->minimumSize().width()), sizeHint().height());
@@ -29,7 +36,7 @@ bool ToolRow::event(QEvent *event)
     if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
     {
         // 按两组控件的实际宽度决定换行，缩放、文字变化和隐藏按钮也会影响结果。
-        const int needed = leading->sizeHint().width() + trailing->sizeHint().width() + row_->spacing();
+        const int needed = sizeHint().width();
         const auto direction = width() < needed ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
         if (row_->direction() != direction)
         {
@@ -43,6 +50,7 @@ bool ToolRow::event(QEvent *event)
 Segments::Segments(const QStringList &choices)
 {
     setProperty("role", "segments");
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     auto *row = new QHBoxLayout(this);
     row->setContentsMargins(3, 3, 3, 3);
     row->setSpacing(2);

@@ -11,19 +11,153 @@
 #include <QLineEdit>
 #include <QProgressBar>
 #include <QScrollArea>
+#include <QRadioButton>
+#include <QSpinBox>
 #include <QTableWidget>
 
 namespace
 {
 using namespace Style;
 
+// 展示项按实际字体和可用宽度分列，避免在窄窗口压缩按钮文字。
+class Samples final : public QWidget
+{
+public:
+    explicit Samples(int minWidth = 0, int gap = 12) : minWidth_(minWidth)
+    {
+        grid_->setContentsMargins(0, 0, 0, 0);
+        grid_->setSpacing(gap);
+        grid_->setSizeConstraint(QLayout::SetNoConstraint);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+
+    QVBoxLayout *cell()
+    {
+        auto *item = new QWidget(this);
+        cells_ << item;
+        auto *column = new QVBoxLayout(item);
+        column->setContentsMargins(0, 0, 0, 0);
+        return column;
+    }
+
+    void sample(QPushButton *control, const QString &name)
+    {
+        auto *column = cell();
+        column->addWidget(control, 1, Qt::AlignCenter);
+        column->addWidget(label(name, Text::Note), 0, Qt::AlignHCenter);
+        QObject::connect(control, &QPushButton::clicked, this, [this, control]()
+        {
+            notify(this, control->accessibleName() + "  ·  组件演示");
+        });
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return QSize(0, sizeHint().height());
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        if ((event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) && !cells_.isEmpty())
+        {
+            int cellWidth = minWidth_;
+            for (auto *cell : cells_)
+            {
+                cellWidth = qMax(cellWidth, cell->sizeHint().width());
+            }
+            const int gap = grid_->spacing();
+            const int total = int(cells_.size());
+            const int fit = qBound(1, (width() + gap) / (cellWidth + gap), total);
+            const int rows = (total + fit - 1) / fit;
+            const int columns = (total + rows - 1) / rows;
+            if (columns != columns_)
+            {
+                for (int i = 0; i < columns_; ++i)
+                {
+                    grid_->setColumnStretch(i, 0);
+                }
+                columns_ = columns;
+                for (int i = 0; i < total; ++i)
+                {
+                    grid_->addWidget(cells_.at(i), i / columns, i % columns);
+                    grid_->setColumnStretch(i % columns, 1);
+                }
+                updateGeometry();
+            }
+        }
+        return QWidget::event(event);
+    }
+
+private:
+    QGridLayout *grid_ = new QGridLayout(this);
+    QList<QWidget *> cells_;
+    int minWidth_;
+    int columns_ = 0;
+};
+
+void addControls(QVBoxLayout *page)
+{
+    auto *buttons = new Samples;
+    card(page, "操作按钮", label("Button", Text::Note))->addWidget(buttons);
+    buttons->sample(button("新建任务", "add", Button::Primary), "Primary");
+    buttons->sample(button("编辑信息"), "Outline");
+    buttons->sample(button("刷新", "auto", Button::Flat), "Flat");
+    buttons->sample(button("移除作品", QString(), Button::Danger), "Danger");
+    buttons->sample(button("查看详情", QString(), Button::Link), "Link");
+    buttons->sample(button("我的收藏", "heart", Button::Nav), "Nav");
+    auto *disabled = button("不可用");
+    disabled->setDisabled(true);
+    buttons->sample(disabled, "Disabled");
+}
+
+void addText(QVBoxLayout *page)
+{
+    auto *column = card(page, "文字与选择", label("Text", Text::Note));
+    const auto example = [column](const QString &text, Text role, const QString &name)
+    {
+        auto *row = new QHBoxLayout;
+        row->addWidget(label(text, role), 1);
+        row->addWidget(label(name, Text::Note));
+        column->addLayout(row);
+    };
+    example("我的图库", Text::Title, "Title");
+    example("全部作品", Text::Heading, "Heading");
+    example("最近添加", Text::CardTitle, "CardTitle");
+    example("雨后的公园 · 青叶", Text::Body, "Body");
+    example("按 Ctrl + F 搜索作品", Text::Note, "Note");
+    auto *options = new ToolRow;
+    auto *all = new QRadioButton("全部");
+    all->setChecked(true);
+    options->leading->addWidget(all);
+    options->leading->addWidget(new QRadioButton("仅收藏"));
+    auto *pages = new QCheckBox("多页作品");
+    pages->setCheckState(Qt::PartiallyChecked);
+    options->trailing->addWidget(pages);
+    column->addWidget(options);
+}
+
+void addIcons(QVBoxLayout *page)
+{
+    auto *icons = new Samples;
+    card(page, "图标", label("Glyph", Text::Note))->addWidget(icons);
+    const auto names = QStringList() << "home" << "images" << "heart" << "clock" << "artist"
+        << "folder" << "tag" << "filter" << "search" << "download" << "settings";
+    for (const auto &name : names)
+    {
+        auto *icon = button(name, name);
+        icon->setText(QString());
+        icons->sample(icon, name);
+    }
+}
+
 void addExamples(QVBoxLayout *page)
 {
-    auto *metrics = new QHBoxLayout;
-    page->addLayout(metrics);
-    metric(metrics, "图库作品", "1,284");
-    metric(metrics, "关注画师", "86");
-    metric(metrics, "归档空间", "12.6 GiB");
+    auto *metrics = new Samples(0, 8);
+    page->addWidget(metrics);
+    metric(metrics->cell(), "图库作品", "1,284");
+    metric(metrics->cell(), "关注画师", "86");
+    metric(metrics->cell(), "归档空间", "12.6 GiB");
 
     auto *count = label("3 项", Text::Count);
     auto *tasks = card(page, "任务列表", count);
@@ -37,10 +171,12 @@ void addExamples(QVBoxLayout *page)
     auto *remove = button("移除", QString(), Button::Danger);
     auto *retry = button("重试失败");
     auto *info = button("查看详情", "unknown", Button::Icon);
-    tools->trailing->addWidget(add);
-    tools->trailing->addWidget(retry);
-    tools->trailing->addWidget(remove);
-    tools->trailing->addWidget(info);
+    auto *actions = new ToolRow;
+    actions->leading->addWidget(add);
+    actions->leading->addWidget(retry);
+    actions->trailing->addWidget(remove);
+    actions->trailing->addWidget(info);
+    tools->trailing->addWidget(actions);
 
     auto *table = new QTableWidget(0, 4);
     setupPreview(*table);
@@ -147,20 +283,26 @@ void addExamples(QVBoxLayout *page)
     });
 }
 
-void addSettings(QVBoxLayout *page)
+QCheckBox *addSettings(QVBoxLayout *page)
 {
+    page->setSpacing(9);
     auto *filter = new QLineEdit;
-    setupSearch(*filter, "筛选设置，例如「瀑布流」");
+    setupSearch(*filter, "搜索下方设置");
     page->addWidget(filter);
     auto *group = new SettingsGroup("浏览与阅读");
     page->addWidget(group);
+    auto *motion = new QCheckBox;
+    motion->setChecked(true);
+    group->add("界面动效", motion, "悬停、点击和开关过渡");
     auto *mode = new QComboBox;
     mode->addItems(QStringList() << "网格" << "瀑布流" << "画师");
     group->add("图库视图", mode);
-    group->add("阅读模式", new Segments(QStringList() << "单页" << "双页" << "连续滚动"));
-    auto *remember = new QCheckBox("继续上次阅读");
-    remember->setChecked(true);
-    group->add("打开作品", remember, "再次打开作品时，回到上次浏览的页面。");
+    auto *width = new QSpinBox;
+    width->setRange(96, 512);
+    width->setSingleStep(8);
+    width->setSuffix(" px");
+    width->setValue(184);
+    group->add("缩略图宽度", width);
     auto *empty = label("没有匹配的设置", Text::Muted);
     page->addWidget(empty);
     empty->hide();
@@ -168,6 +310,8 @@ void addSettings(QVBoxLayout *page)
     {
         empty->setVisible(!group->filter(term));
     });
+    page->addStretch();
+    return motion;
 }
 }
 
@@ -186,7 +330,7 @@ int main(int argc, char **argv)
     args.addHelpOption();
     args.addOption(QCommandLineOption("dark", "使用深色主题"));
     args.addOption(QCommandLineOption("snapshot", "保存整页预览后退出", "png"));
-    args.addOption(QCommandLineOption("width", "预览宽度", "px", "920"));
+    args.addOption(QCommandLineOption("width", "预览宽度", "px", "960"));
     args.addOption(QCommandLineOption("scale", "界面缩放百分比", "percent", "100"));
     args.process(app);
 
@@ -229,16 +373,32 @@ int main(int argc, char **argv)
     {
         return 2;
     }
-    header->trailing->addWidget(theme);
-    header->trailing->addWidget(density);
-    header->trailing->addWidget(scale);
+    auto *accent = new Style::AccentButton;
+    auto *reset = Style::button("重置配色", QString(), Style::Button::Link);
+    QObject::connect(reset, &QPushButton::clicked, accent, [accent]()
+    {
+        accent->setColor(QColor());
+    });
+    auto *preferences = new Style::ToolRow;
+    preferences->leading->addWidget(theme);
+    preferences->leading->addWidget(density);
+    preferences->leading->addWidget(scale);
+    preferences->trailing->addWidget(accent);
+    preferences->trailing->addWidget(reset);
+    header->trailing->addWidget(preferences);
+    addControls(page);
+    auto *columns = new Samples(364);
+    page->addWidget(columns);
+    addText(columns->cell());
+    auto *motion = addSettings(columns->cell());
+    addIcons(page);
     addExamples(page);
-    addSettings(page);
     page->addStretch();
     window.setWidget(sheet);
     const auto refresh = [=]()
     {
-        Style::applyTheme(theme->currentIndex() == 1, density->currentData().toString(), scale->currentData().toInt());
+        Style::applyTheme(theme->currentIndex() == 1, density->currentData().toString(), scale->currentData().toInt(),
+            QString(), accent->color(), motion->isChecked());
         auto *table = sheet->findChild<QTableWidget *>();
         table->ensurePolished();
         table->horizontalHeader()->ensurePolished();
@@ -246,6 +406,8 @@ int main(int argc, char **argv)
         table->verticalHeader()->setDefaultSectionSize(height);
         table->setFixedHeight(height * 3 + table->horizontalHeader()->sizeHint().height() + 2 * table->frameWidth());
     };
+    QObject::connect(accent, &Style::AccentButton::colorChanged, sheet, refresh);
+    QObject::connect(motion, &QCheckBox::toggled, sheet, refresh);
     QObject::connect(theme, &Style::Segments::currentIndexChanged, sheet, refresh);
     QObject::connect(density, &QComboBox::currentIndexChanged, sheet, refresh);
     QObject::connect(scale, &QComboBox::currentIndexChanged, sheet, refresh);
@@ -263,8 +425,10 @@ int main(int argc, char **argv)
     if (args.isSet("snapshot"))
     {
         // 截取整个内容控件，保留滚动区下方的例子。
-        app.processEvents();
-        app.processEvents();
+        for (int pass = 0; pass < 6; ++pass)
+        {
+            app.processEvents();
+        }
         return sheet->grab().save(args.value("snapshot"), "PNG") ? 0 : 1;
     }
     return app.exec();

@@ -12,6 +12,7 @@ class ToolRow final : public QWidget
 {
 public:
     ToolRow();
+    QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
     QHBoxLayout *leading = new QHBoxLayout;
