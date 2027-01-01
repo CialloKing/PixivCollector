@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Library.h"
+#include <QJsonArray>
 
 struct Media
 {
@@ -26,3 +27,4 @@ QList<Media> versions(Database &db, qint64 work = 0);
 QList<Location> readingFiles(Library &library, qint64 work);
 void writeManifest(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info);
 void updateManifest(Database &db, qint64 work, qint64 root = 0);
+QJsonArray manifestPages(Database &db, qint64 work, bool legacy = false);

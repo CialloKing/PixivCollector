@@ -204,6 +204,22 @@ QString check(Database &db, qint64 run, const QString &kind, qint64 id, qint64 w
         file.stamp = fileStamp(file.path());
         detail = file.path();
         const auto status = checkFile(file, true, options.rate, control);
+        if (status == "ok")
+        {
+            QFile input(file.path());
+            if (!input.open(QIODevice::ReadOnly) || input.size() > 64 * 1024 * 1024)
+            {
+                return "档案不可读";
+            }
+            const auto data = decode(QString::fromUtf8(input.readAll()));
+            const auto pages = data.value("pages").toArray();
+            if (data.value("schemaVersion") != 1 || data.value("site") != "pixiv"
+                || !Query(db, "SELECT 1 FROM work WHERE id=? AND external_id=?", work, data.value("id").toString()).next()
+                || (pages != manifestPages(db, work) && pages != manifestPages(db, work, true)))
+            {
+                return "档案与索引不符";
+            }
+        }
         return status == "文件缺失" ? "档案缺失" : status == "摘要不符" ? "档案不符" : status;
     }
     Query row(db, R"(

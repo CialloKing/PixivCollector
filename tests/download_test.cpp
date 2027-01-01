@@ -1,4 +1,5 @@
 #include "archive/Backup.h"
+#include "library/Scan.h"
 #include "download/Input.h"
 #include "library/Copies.h"
 #include "library/Availability.h"
@@ -371,6 +372,11 @@ private slots:
         result = archive(job, serve);
         QVERIFY2(result.state == Network::Result::Success, qPrintable(result.message));
         QVERIFY(json.exists());
+        ScanControl scan;
+        const auto rebuilt = dir.filePath("rebuilt.db");
+        rebuildLibrary(rebuilt, QStringList() << dir.filePath("images"), scan);
+        Library recovered(rebuilt);
+        QVERIFY(Query(recovered.database(), "SELECT 1 FROM original").next());
         library.database().script("UPDATE task_page SET state='queued',digest=''");
         QCOMPARE(archive(job, serve).state, Network::Result::Success);
         QCOMPARE(hits, 1);

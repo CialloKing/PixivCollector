@@ -10,3 +10,5 @@ QString restoreSnapshot(const QString &snapshot, const QString &target);
 QString validateLibrary(Database &db);
 void exportPersonal(Library &library, const QString &target);
 QString importPersonal(Library &library, const QString &source);
+struct ScanControl;
+QString rebuildLibrary(const QString &target, const QStringList &roots, ScanControl &control);

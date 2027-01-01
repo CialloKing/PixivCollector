@@ -5,6 +5,44 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 
+QJsonArray manifestPages(Database &db, qint64 work, bool legacy)
+{
+    Query files(db, R"(
+        SELECT o.page_no,b.sha256,b.bytes,b.width,b.height,f.path,f.root_id,o.preferred,o.version
+        FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
+        JOIN blob_content b ON b.id=o.content_id
+        JOIN file_ref x ON x.file_id=f.id AND x.work_id=o.work_id AND x.page=o.page_no AND x.active=1
+        WHERE o.work_id=? ORDER BY o.page_no,f.id)", work);
+    QMap<int, QJsonArray> byPage;
+    while (files.next())
+    {
+        QJsonObject version;
+        version.insert("sha256", files.text(1));
+        version.insert("bytes", files.number(2));
+        version.insert("width", files.number(3));
+        version.insert("height", files.number(4));
+        version.insert("relativePath", files.text(5));
+        version.insert("rootId", QString::number(files.number(6)));
+        version.insert("origin", "pixiv");
+        version.insert("role", "original");
+        if (!legacy)
+        {
+            version.insert("version", files.text(8));
+        }
+        version.insert("current", files.number(7) != 0);
+        byPage[int(files.number())].append(version);
+    }
+    QJsonArray pages;
+    for (auto it = byPage.begin(); it != byPage.end(); ++it)
+    {
+        QJsonObject page;
+        page.insert("index", it.key());
+        page.insert("versions", it.value());
+        pages.append(page);
+    }
+    return pages;
+}
+
 void writeManifest(Database &db, const Root &root, qint64 work, const QString &target, QJsonObject info)
 {
     const auto pid = info.value("id").toString();
@@ -30,36 +68,7 @@ void writeManifest(Database &db, const Root &root, qint64 work, const QString &t
     artist.insert("id", info.take("artistId"));
     artist.insert("name", info.take("artistName"));
     info.insert("artist", artist);
-    Query files(db, R"(
-        SELECT o.page_no,b.sha256,b.bytes,b.width,b.height,f.path,f.root_id,o.preferred
-        FROM original o JOIN file_location f ON f.id=o.file_id AND f.content_id=o.content_id
-        JOIN blob_content b ON b.id=o.content_id
-        JOIN file_ref x ON x.file_id=f.id AND x.work_id=o.work_id AND x.page=o.page_no AND x.active=1
-        WHERE o.work_id=? ORDER BY o.page_no,f.id)", work);
-    QMap<int, QJsonArray> byPage;
-    while (files.next())
-    {
-        QJsonObject version;
-        version.insert("sha256", files.text(1));
-        version.insert("bytes", files.number(2));
-        version.insert("width", files.number(3));
-        version.insert("height", files.number(4));
-        version.insert("relativePath", files.text(5));
-        version.insert("rootId", QString::number(files.number(6)));
-        version.insert("origin", "pixiv");
-        version.insert("role", "original");
-        version.insert("current", files.number(7) != 0);
-        byPage[int(files.number())].append(version);
-    }
-    QJsonArray pages;
-    for (auto it = byPage.begin(); it != byPage.end(); ++it)
-    {
-        QJsonObject page;
-        page.insert("index", it.key());
-        page.insert("versions", it.value());
-        pages.append(page);
-    }
-    info.insert("pages", pages);
+    info.insert("pages", manifestPages(db, work));
     QJsonArray assets;
     for (const auto &item : versions(db, work))
     {
