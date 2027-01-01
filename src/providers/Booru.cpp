@@ -4,6 +4,7 @@
 #include "image/Tile.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QImageReader>
 #include <QJsonArray>
@@ -31,7 +32,7 @@ QNetworkRequest search(const QString &site, const QString &pid, const QString &u
     }
     url.setQuery(query);
     QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "PixivCollector/0.8.0" + (dan && !user.isEmpty() ?
+    request.setRawHeader("User-Agent", "PixivCollector/" + QCoreApplication::applicationVersion().toUtf8() + (dan && !user.isEmpty() ?
         " (by " + user.toUtf8() + " on Danbooru)" : QByteArray()));
     if (dan && !key.isEmpty())
     {
@@ -185,7 +186,7 @@ QString accept(Library &library, const Candidate &c, int page, bool preferred, c
         SELECT 1 FROM original o JOIN blob_content b ON b.id=o.content_id
         WHERE work_id=? AND page_no=? AND sha256=? AND bytes=?)", media.work, page, file.hash, bytes.size()).next();
     const auto evidence = c.evidence + (c.page < 0 ? QString(" · 人工指定 p%1").arg(page) : QString())
-        + (same ? " · 与已归档原件字节相同" : " · 未证明与原件字节相同");
+        + (same ? " · 与已归档原件字节相同" : " · 原件一致性未核实");
     media.details.insert("site", c.site);
     media.details.insert("post", c.post);
     media.details.insert("source", c.source);

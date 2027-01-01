@@ -456,10 +456,19 @@ Gallery Library::gallery(bool pendingOnly)
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
         card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
-        card.animated = card.source.value("type") == "ugoira";
+        if (card.source.value("type") == "ugoira")
+        {
+            // 单张预览图不能代替原帧和时间表。
+            card.present = 0;
+        }
         for (const auto &asset : assets.take(card.id))
         {
             card.versions << asset.label();
+            if (asset.kind != "export")
+            {
+                ++card.files;
+                card.bytes += asset.file.bytes;
+            }
             if (asset.kind == "ugoira" && asset.preferred)
             {
                 card.animated = true;
@@ -467,18 +476,18 @@ Gallery Library::gallery(bool pendingOnly)
                 card.present = asset.file.available() && Ugoira::table(asset).available() ? 1 : 0;
                 card.pages = card.present;
                 card.highest = 0;
-                card.bytes += asset.file.bytes + Ugoira::table(asset).bytes;
+            }
+            if (asset.kind == "ugoira")
+            {
+                card.bytes += Ugoira::table(asset).bytes;
                 ++card.files;
             }
-            if (asset.kind == "backup" && asset.file.available()
-                && (card.cover.status != "ok" || (asset.preferred && card.cover.page == asset.file.page)))
+            if (!card.animated && asset.kind == "backup" && asset.file.available()
+                && (card.cover.status != "ok" || (asset.preferred && card.cover.page == asset.file.page)
+                    || card.cover.page > asset.file.page))
             {
                 card.cover = asset.file;
             }
-        }
-        if (card.animated && card.cover.id >= 0)
-        {
-            card.present = 0;
         }
         if (card.title.isEmpty() || !card.origins.isEmpty())
         {

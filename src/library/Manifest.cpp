@@ -20,7 +20,6 @@ void writeManifest(Database &db, const Root &root, qint64 work, const QString &t
     owner.identity = saved.text(4);
     const auto dest = checkedPath(owner, saved.text());
     const auto previousHash = saved.text(1);
-    // 不让读取清单的 WAL 快照跨过文件写入。其他页在此期间提交会使旧快照无法升级为写事务。
     saved.next();
     info.remove("saved");
     info.remove("followed");
