@@ -152,7 +152,7 @@ void Accounts::observe(const Session &session, qint64 work, const Observation &s
     // 来源只记录入口种类，避免将带临时授权参数的地址写进便携库。
     static const QStringList entries =
     {
-        "作品", "画师", "搜索", "排行", "收藏", "关注", "关注新作", "订阅", "清单", "公开收藏监控", "全库更新"
+        "作品", "画师", "搜索", "排行", "收藏", "关注", "关注新作", "订阅", "清单", "公开收藏监控", "全库更新", "收藏同步"
     };
     if (!entries.contains(source.entry) || ((!source.artist.isEmpty() || source.following) && !validPid(source.artist)))
     {
@@ -178,6 +178,10 @@ void Accounts::observe(const Session &session, qint64 work, const Observation &s
         INSERT INTO account_work VALUES(?,?,nullif(?,-1))
         ON CONFLICT(uid,work_id) DO UPDATE SET bookmarked=coalesce(excluded.bookmarked,bookmarked))",
         uid, work, source.bookmarked ? int(*source.bookmarked) : -1).next();
+    if (source.bookmarked == false)
+    {
+        Query(db_, "DELETE FROM bookmark_item WHERE uid=? AND work_id=?", uid, work).next();
+    }
     if (source.following)
     {
         Query(db_, R"(

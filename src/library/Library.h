@@ -72,6 +72,7 @@ struct Origin
     QString entry;
     qint64 lastSeen = 0;
     std::optional<bool> bookmarked;
+    QString visibility;
     std::optional<bool> following;
 };
 

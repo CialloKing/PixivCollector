@@ -490,8 +490,10 @@ Gallery Library::gallery(bool pendingOnly)
     // 先聚合来源，避免同一作品被多个账号取得时放大文件数或产生重复卡片。
     QHash<qint64, QList<Origin>> origins;
     Query sources(*db_, R"(
-        SELECT o.work_id,o.uid,a.name,o.kind,o.last_seen,coalesce(aw.bookmarked,-1),coalesce(aa.following,-1)
+        SELECT o.work_id,o.uid,a.name,o.kind,o.last_seen,coalesce(aw.bookmarked,-1),coalesce(aa.following,-1),
+               b.visibility
         FROM work_origin o JOIN account a USING(uid) JOIN account_work aw USING(uid,work_id)
+        LEFT JOIN bookmark_item b USING(uid,work_id)
         JOIN work w ON w.id=o.work_id
         LEFT JOIN account_artist aa ON aa.uid=o.uid AND aa.artist=w.artist_id
         ORDER BY o.work_id,o.uid,o.kind)");
@@ -502,6 +504,7 @@ Gallery Library::gallery(bool pendingOnly)
         origin.name = sources.text(2);
         origin.entry = sources.text(3);
         origin.lastSeen = sources.number(4);
+        origin.visibility = sources.text(7);
         if (sources.number(5) >= 0)
         {
             origin.bookmarked = sources.number(5) != 0;

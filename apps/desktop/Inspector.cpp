@@ -171,7 +171,8 @@ void Inspector::display(const Card &card, const QList<Location> &files)
         const auto time = QDateTime::fromMSecsSinceEpoch(origin.lastSeen).toString("yyyy-MM-dd HH:mm");
         info << "" << "Pixiv · " + origin.name + " (UID " + origin.uid + ")";
         field("最近取得", origin.entry + " · " + time);
-        field("站点收藏", !origin.bookmarked ? "未知" : *origin.bookmarked ? "已收藏" : "未收藏");
+        field("站点收藏", !origin.bookmarked ? "未知" : !*origin.bookmarked ? "未收藏"
+            : origin.visibility == "hide" ? "已收藏（非公开）" : origin.visibility == "show" ? "已收藏（公开）" : "已收藏");
         field("关注画师", !origin.following ? "未知" : *origin.following ? "已关注" : "未关注");
     }
     info_ = info.join('\n');

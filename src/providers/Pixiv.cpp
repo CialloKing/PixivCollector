@@ -222,6 +222,48 @@ Batch list(const QString &entry, const QJsonObject &options, const QJsonObject &
     return result;
 }
 
+QJsonObject bookmarkSummary(const QJsonObject &item)
+{
+    // 收藏列表可能含不可见作品的占位项。保留 PID，绝不把收藏标签或隐私标记写入共享资料。
+    QJsonObject work;
+    work.insert("id", id(item.value("id")));
+    const auto artist = item.value("userId").toVariant().toString();
+    if (validPid(artist))
+    {
+        work.insert("artistId", artist);
+    }
+    const auto text = [&](const char *key, const char *field)
+    {
+        const auto value = item.value(field).toString();
+        if (!value.isEmpty() && value != "-----")
+        {
+            work.insert(key, value);
+        }
+    };
+    text("title", "title");
+    text("artistName", "userName");
+    text("publishedAt", "createDate");
+    const int pages = item.value("pageCount").toInt();
+    if (pages > 0 && pages <= 10000)
+    {
+        work.insert("pageCount", pages);
+    }
+    const int type = item.value("illustType").toInt(-1);
+    if (type >= 0 && type <= 2)
+    {
+        work.insert("type", type == 2 ? "ugoira" : type == 1 ? "manga" : "illustration");
+    }
+    const auto tags = item.value("tags").toArray();
+    if (!tags.isEmpty() && std::all_of(tags.begin(), tags.end(), [](const QJsonValue &tag)
+    {
+        return tag.isString();
+    }))
+    {
+        work.insert("tags", tags);
+    }
+    return work;
+}
+
 QJsonObject detail(const QString &pid, const QJsonObject &reply)
 {
     const auto item = body(reply).toObject();

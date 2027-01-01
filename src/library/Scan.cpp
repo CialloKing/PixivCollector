@@ -400,10 +400,23 @@ void lookup(Database &db, qint64 root, Image &image, bool full, qint64 resume)
 void saveCompanion(Database &db, qint64 work, const Clues &clues, bool manual)
 {
     // 扫描旧侧车时不回退已联网更新的资料，也不把另一部作品的简介带到人工确认的 PID。
-    if (Query(db, "SELECT 1 FROM work_origin WHERE work_id=?", work).next()
+    // 只有收藏清单摘要时，仍需允许导入原图旁的完整 JSON 和简介。
+    Query origin(db, "SELECT min(kind='收藏同步') FROM work_origin WHERE work_id=? GROUP BY work_id", work);
+    const bool hasOrigin = origin.next();
+    if ((hasOrigin && !origin.number())
         || (manual && !Query(db, "SELECT 1 FROM work WHERE id=? AND external_id=?", work, clues.pid).next()))
     {
         return;
+    }
+    if (hasOrigin && !clues.source.isEmpty())
+    {
+        Query prior(db, "SELECT json_patch(data,?) FROM source_info WHERE work_id=?",
+            QString::fromUtf8(QJsonDocument(clues.source).toJson(QJsonDocument::Compact)), work);
+        if (prior.next())
+        {
+            saveSource(db, work, clues.pid, QJsonDocument::fromJson(prior.text().toUtf8()).object());
+            return;
+        }
     }
     if (clues.source.contains("id"))
     {

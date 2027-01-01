@@ -336,6 +336,12 @@ void Database::initialize()
     {
         verify(*this);
     }
+    // 在已有账号关系旁保存分页核对标记，旧图库可直接补建，无需重写收藏或作品表。
+    script(R"(
+        CREATE TABLE IF NOT EXISTS bookmark_item(
+            uid TEXT NOT NULL, work_id INTEGER NOT NULL, visibility TEXT NOT NULL, cycle TEXT NOT NULL,
+            PRIMARY KEY(uid,work_id), FOREIGN KEY(uid,work_id) REFERENCES account_work ON DELETE CASCADE);
+    )");
     script("UPDATE scan_run SET state='paused' WHERE state='scanning'; UPDATE library SET clean_exit=0;"
            "UPDATE inspection SET state='paused' WHERE state='running';"
            "UPDATE relocation SET state='paused' WHERE state='running';");
