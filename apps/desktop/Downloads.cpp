@@ -119,7 +119,12 @@ public:
         {
             auto *button = action(buttons, name == "确认" ? "下载勾选页" : name, [this, name]()
             {
-                tasks_.control(selected().id, name);
+                const auto run = selected();
+                if (name == "确认" && !DownloadForms::confirmNaming(this, library_, tasks_, run.root, run.options))
+                {
+                    return;
+                }
+                tasks_.control(run.id, name);
                 engine_.schedule();
                 reload();
             });

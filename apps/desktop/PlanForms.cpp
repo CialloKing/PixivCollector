@@ -228,6 +228,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
     form->addRow("归档目录", &root);
     Plan plan;
     auto &options = plan.source.options;
+    OutputFields output(form, root, tasks);
     auto *days = reviewField(form, options);
     plan.schedule.trigger = "每日";
     Timing timing(form, plan.schedule, true);
@@ -243,6 +244,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         begin.setVisible(history == "日期范围");
         end.setVisible(history == "日期范围");
         form->setRowVisible(&root, !catalog);
+        output.enable(!catalog);
         form->setRowVisible(days, !catalog);
         const auto scale = history == "最新 N 件" ? QString("首次最多 %1 件").arg(size * count.value())
             : history == "仅未来" ? QString("不补历史，按投稿时间核对") : QString("作品数待核对");
@@ -301,6 +303,11 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         {
             options.insert("begin", begin.date().toString(Qt::ISODate));
             options.insert("end", end.date().toString(Qt::ISODate));
+        }
+        output.apply(options);
+        if (history != "仅建档" && !confirmNaming(&dialog, library, tasks, plan.source.root, options))
+        {
+            return;
         }
         const auto added = tasks.subscribe(plan, parsed.pages.keys());
         if (added < parsed.pages.size())

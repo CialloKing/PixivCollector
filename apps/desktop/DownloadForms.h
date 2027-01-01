@@ -2,15 +2,30 @@
 
 #include "scheduler/Engine.h"
 #include "Style.h"
+#include <QCheckBox>
+#include <QLineEdit>
 
 class QPushButton;
 class QLayout;
 class QFormLayout;
-class QLineEdit;
+class QComboBox;
 
 namespace DownloadForms
 {
 using Style::action;
+bool confirmNaming(QWidget *parent, Library &library, Tasks &tasks, qint64 root, const QJsonObject &options);
+
+class OutputFields
+{
+public:
+    OutputFields(QFormLayout *form, QComboBox &root, Tasks &tasks, const QJsonObject &last = QJsonObject());
+    void enable(bool enabled);
+    void apply(QJsonObject &options) const;
+
+private:
+    QLineEdit pattern;
+    QCheckBox json, txt;
+};
 QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial);
 void network(QWidget *parent, Engine &engine, const Run &run);
 QLineEdit *reviewField(QFormLayout *form, const QJsonObject &options);

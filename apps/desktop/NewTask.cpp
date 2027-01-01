@@ -110,6 +110,109 @@ QString textFor(const QJsonObject &input)
     }
     return lines.join('\n');
 }
+
+QString sampleName(const QString &pattern)
+{
+    auto work = decode(R"({"artistName":"画师","artistId":"99","pageCount":2,"id":"12345","title":"星空"})");
+    const auto page = decode(R"({"page":0,"ext":"png"})");
+    const auto today = QDate::currentDate().toString(Qt::ISODate);
+    try
+    {
+        return targetName(pattern, work, page, today);
+    }
+    catch (const std::invalid_argument &)
+    {
+        work.insert("pageCount", 1);
+        return targetName(pattern, work, page, today) + "（仅适用于单页）";
+    }
+}
+}
+
+bool DownloadForms::confirmNaming(QWidget *parent, Library &library, Tasks &tasks, qint64 root,
+    const QJsonObject &options)
+{
+    const auto pattern = options.value("pattern").toString(legacyPattern);
+    const auto key = tasks.namingKey(root, pattern);
+    if (tasks.setting(key) == "1")
+    {
+        return true;
+    }
+    Query path(library.database(), "SELECT path FROM library_root WHERE id=?", root);
+    path.next();
+    const auto base = path.text();
+    path.next();
+    const auto message = QString("归档目录\n%1\n\n命名模板\n%2\n\n作品示例\n%3\n\n确认在此目录按以上规则保存？")
+        .arg(base, pattern, QDir(base).filePath(sampleName(pattern)));
+    if (!Style::confirm(parent, "确认目录结构与命名规则", message))
+    {
+        return false;
+    }
+    tasks.save(key, "1");
+    tasks.save("pattern/" + QString::number(root), pattern);
+    return true;
+}
+
+DownloadForms::OutputFields::OutputFields(QFormLayout *form, QComboBox &root, Tasks &tasks, const QJsonObject &last)
+    : json("元数据 JSON"), txt("简介 TXT")
+{
+    pattern.setObjectName("downloadPattern");
+    pattern.setToolTip("支持 {user}、{user_id}、{id_num}、{title}、{p_num}、{id} 等。用 / 建立目录，自动补扩展名。");
+    form->addRow("命名模板", &pattern);
+    auto *sample = Style::label("", Style::Text::Note);
+    sample->setTextFormat(Qt::PlainText);
+    sample->setWordWrap(true);
+    form->addRow("路径示例", sample);
+    QObject::connect(&pattern, &QLineEdit::textChanged, sample, [sample](const QString &value)
+    {
+        try
+        {
+            sample->setText(sampleName(value));
+        }
+        catch (const std::exception &e)
+        {
+            sample->setText(QString::fromUtf8(e.what()));
+        }
+    });
+    if (last.contains("pattern"))
+    {
+        pattern.setText(last.value("pattern").toString());
+    }
+    else
+    {
+        const auto load = [this, &tasks, &root]()
+        {
+            const auto saved = tasks.setting("pattern/" + root.currentData().toString());
+            pattern.setText(saved.isEmpty() ? defaultPattern : saved);
+        };
+        QObject::connect(&root, &QComboBox::currentIndexChanged, &pattern, load);
+        load();
+    }
+    auto *row = new QHBoxLayout;
+    json.setChecked(last.value("sidecar").toBool(true));
+    txt.setChecked(last.value("description").toBool());
+    row->addWidget(&json);
+    row->addWidget(&txt);
+    row->addWidget(Style::label("作品资料始终入库", Style::Text::Note));
+    row->addStretch();
+    form->addRow("另存文件", row);
+}
+
+void DownloadForms::OutputFields::enable(bool enabled)
+{
+    pattern.setEnabled(enabled);
+    json.setEnabled(enabled);
+    txt.setEnabled(enabled);
+}
+
+void DownloadForms::OutputFields::apply(QJsonObject &options) const
+{
+    if (pattern.isEnabled())
+    {
+        sampleName(pattern.text().trimmed());
+    }
+    options.insert("pattern", pattern.text().trimmed());
+    options.insert("sidecar", json.isChecked());
+    options.insert("description", txt.isChecked());
 }
 
 qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Run previous)
@@ -247,36 +350,8 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     root.setPlaceholderText("请先添加归档目录");
     form->addRow("执行方式", &mode);
     form->addRow("归档目录", &root);
-    QLineEdit pattern(last.value("pattern").toString(defaultPattern));
-    form->addRow("命名模板", &pattern);
-    auto *sample = Style::label("", Style::Text::Note);
-    sample->setTextFormat(Qt::PlainText);
-    sample->setWordWrap(true);
-    form->addRow("多页示例", sample);
-    const auto preview = [&]()
-    {
-        QJsonObject work, page;
-        work.insert("artistName", "画师");
-        work.insert("artistId", "99");
-        work.insert("pageCount", 2);
-        work.insert("id", "12345");
-        page.insert("page", 0);
-        page.insert("ext", "png");
-        try
-        {
-            sample->setText(targetName(pattern.text(), work, page, QDate::currentDate().toString(Qt::ISODate)));
-        }
-        catch (const std::exception &e)
-        {
-            sample->setText(QString::fromUtf8(e.what()));
-        }
-    };
-    preview();
-    QObject::connect(&pattern, &QLineEdit::textChanged, &dialog, preview);
-    QCheckBox json("写入作品 JSON");
-    json.setChecked(last.value("sidecar").toBool(true));
+    OutputFields output(form, root, tasks, last);
     auto *actions = new QHBoxLayout;
-    actions->addWidget(&json);
     auto preset = last.value("filter").toObject();
     QPushButton *filter = action(actions, preset.isEmpty() ? "添加筛选" : "编辑筛选", [&]()
     {
@@ -302,8 +377,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         const auto text = input.toPlainText().trimmed();
         QJsonObject options;
         options.insert("mode", mode.currentText());
-        options.insert("sidecar", json.isChecked());
-        options.insert("pattern", pattern.text());
+        output.apply(options);
         options.insert("filter", preset);
         options.insert("reviewDays", days->text().trimmed());
         if (name == "作品" || name == "画师")
@@ -371,6 +445,11 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
         {
             options.insert("limit", limit.value());
         }
+        if (name != "关注" && mode.currentText() == "直接下载"
+            && !confirmNaming(&dialog, library, tasks, root.currentData().toLongLong(), options))
+        {
+            return;
+        }
         const auto submitOne = [&](const QString &source)
         {
             options.remove("previous");
@@ -378,7 +457,7 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
             {
                 const QStringList general =
                 {
-                    "mode","pattern","file","today","sidecar","priority","rate","previous","reviewDays"
+                    "mode","pattern","file","today","sidecar","description","priority","rate","previous","reviewDays"
                 };
                 for (const auto &key : general)
                 {
@@ -411,11 +490,15 @@ qint64 DownloadForms::create(QWidget *parent, Library &library, Tasks &tasks, Ru
     submit->setDefault(true);
     submit->setEnabled(account.count() > 0);
     QObject::connect(&entry, &QComboBox::currentIndexChanged, &dialog, update);
-    QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, [&]()
+    const auto updateOutput = [&]()
     {
         root.setEnabled(entry.currentText() != "关注" && mode.currentText() != "仅建档");
-    });
+        output.enable(root.isEnabled());
+    };
+    QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, updateOutput);
+    QObject::connect(&entry, &QComboBox::currentIndexChanged, &dialog, updateOutput);
     update();
+    updateOutput();
     dialog.exec();
     return created;
 }

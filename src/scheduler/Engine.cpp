@@ -295,6 +295,16 @@ bool Engine::start(const Run &run)
         {
             continue;
         }
+        // 命令行、恢复的计划和热度重评也必须经过首次目录确认。
+        if (tasks.needsConfirmation(run))
+        {
+            Transaction tx(db);
+            Query(db, "UPDATE task_page SET state='preview' WHERE run=? AND state='queued'", run.id).next();
+            Query(db, "UPDATE task_run SET phase='preview',message='请确认归档目录和命名模板' WHERE id=?", run.id).next();
+            tx.commit();
+            emit changed();
+            return false;
+        }
         job.run = run;
         job.database = library_.databasePath();
         job.global = globalProxy;

@@ -60,6 +60,8 @@ public:
     void tune(qint64 run, int priority, int rate);
     QString setting(const QString &key);
     void save(const QString &key, const QString &value);
+    QString namingKey(qint64 root, const QString &pattern);
+    bool needsConfirmation(const Run &run);
     void throttle(int seconds);
     bool limited();
     bool current(const Session &session, qint64 run, const QString &phase);

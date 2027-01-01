@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "DownloadForms.h"
+#include "download/Input.h"
 #include "components/Layouts.h"
 #include "components/Feedback.h"
 #include "CompareView.h"
@@ -66,6 +68,35 @@ private slots:
         QVERIFY(!LoginView::allowed(QUrl("http://accounts.pixiv.net/")));
         QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net:8443/")));
         QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
+    }
+
+    void firstDownload()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        Tasks tasks(library);
+        Run run;
+        QDir(dir.path()).mkdir("images");
+        run.root = library.addRoot(dir.filePath("images"));
+        run.options.insert("pattern", defaultPattern);
+        const QList<QMessageBox::StandardButton> choices =
+        {
+            QMessageBox::No, QMessageBox::Yes
+        };
+        for (auto choice : choices)
+        {
+            QVERIFY(tasks.needsConfirmation(run));
+            QTimer::singleShot(0, [choice]()
+            {
+                auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                QVERIFY(box && box->text().contains("画师_pid12345_星空p0.png"));
+                box->button(choice)->click();
+            });
+            QCOMPARE(DownloadForms::confirmNaming(nullptr, library, tasks, run.root, run.options), choice == QMessageBox::Yes);
+        }
+        QVERIFY(!tasks.needsConfirmation(run));
+        run.options.insert("pattern", "{id}");
+        QVERIFY(tasks.needsConfirmation(run));
     }
 
     void downloads()

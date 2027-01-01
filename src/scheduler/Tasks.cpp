@@ -35,6 +35,22 @@ void Tasks::save(const QString &key, const QString &value)
     Query(db_, "INSERT OR REPLACE INTO download_setting VALUES(?,?)", key, value).next();
 }
 
+QString Tasks::namingKey(qint64 root, const QString &pattern)
+{
+    Query row(db_, "SELECT path,identity FROM library_root WHERE id=?", root);
+    if (!row.next())
+    {
+        throw std::invalid_argument("请先选择归档目录。");
+    }
+    return "naming/" + row.text(1) + "/" + row.text() + "/" + pattern;
+}
+
+bool Tasks::needsConfirmation(const Run &run)
+{
+    const auto pattern = run.options.value("pattern").toString(legacyPattern);
+    return run.root && setting(namingKey(run.root, pattern)) != "1";
+}
+
 void Tasks::throttle(int seconds)
 {
     const auto wake = QDateTime::currentSecsSinceEpoch() + qMax(1, seconds);
