@@ -35,7 +35,7 @@ private slots:
         QVERIFY(image.save(images.filePath("11_p0.png")));
         QVERIFY(image.scaled(240, 160).save(images.filePath("12_p0.png")));
         QVERIFY(image.save(images.filePath("13_p0.jpg"), "jpg", 70));
-        QVERIFY(image.flipped(Qt::Horizontal).save(images.filePath("14_p0.png")));
+        QVERIFY(image.transformed(QTransform::fromScale(-1, 1)).save(images.filePath("14_p0.png")));
         {
             Library library(path);
             ScanControl scan;

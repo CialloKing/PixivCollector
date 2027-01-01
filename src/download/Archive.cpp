@@ -1,6 +1,7 @@
 #include "Archive.h"
 #include "download/Input.h"
 #include "library/Content.h"
+#include "image/Tile.h"
 #include "providers/Pixiv.h"
 
 #include <QCryptographicHash>
@@ -299,7 +300,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         QImageReader reader(path);
         reader.setDecideFormatFromContent(true);
         const auto format = QString::fromLatin1(reader.format()).replace("jpeg", "jpg");
-        const QSize size = reader.size();
+        const auto size = orientedSize(reader);
         const auto expected = page.value("bytes").toInteger(-1);
         if (stamp.isEmpty() || size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
             || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull()

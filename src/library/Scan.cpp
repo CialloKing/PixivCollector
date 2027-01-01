@@ -1,6 +1,7 @@
 #include "Scan.h"
 #include "Library.h"
 #include "Recognition.h"
+#include "image/Tile.h"
 
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -167,15 +168,11 @@ bool inspect(Image &image, const QString &path, const Sidecars &index,
     }
     QImageReader reader(&file);
     reader.setDecideFormatFromContent(true);
-    image.size = reader.size();
+    image.size = orientedSize(reader);
     image.format = QString::fromLatin1(reader.format());
     if (!reader.canRead() || image.size.isEmpty())
     {
         return false;
-    }
-    if (reader.transformation() & QImageIOHandler::TransformationRotate90)
-    {
-        image.size.transpose();
     }
     image.bytes = file.size();
     QCryptographicHash digest(QCryptographicHash::Sha256);
@@ -257,7 +254,10 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
     {
         saveSource(db, work, clues.pid, clues.source);
     }
-    Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
+    // 旧版下载只记录了编码尺寸，全量复查时按显示方向修正。
+    Query(db, "INSERT INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(sha256,bytes) DO UPDATE SET width=excluded.width,height=excluded.height "
+        "WHERE width<>excluded.width OR height<>excluded.height",
         image.hash, image.bytes, image.format, image.size.width(), image.size.height()).next();
     Query(db, R"(
         INSERT INTO file_location(root_id,path,path_key,stamp,sidecar,seen,work_id,page_no,manual,

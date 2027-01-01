@@ -130,6 +130,16 @@ QImage decodeWindows(const QString &path, QRect region, QSize output, int orient
 }
 }
 
+QSize orientedSize(QImageReader &reader)
+{
+    auto size = reader.size();
+    if (reader.transformation() & QImageIOHandler::TransformationRotate90)
+    {
+        size.transpose();
+    }
+    return size;
+}
+
 QImage decodeTile(const Location &file, QRect region, QSize output)
 {
     if (!file.available() || region.isEmpty() || output.isEmpty() || output.width() > 2048
