@@ -15,6 +15,49 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void fileChanges()
+    {
+        QTemporaryDir dir;
+        QDir tree(dir.path());
+        QVERIFY(tree.mkdir("原") && tree.mkdir("目标"));
+        QImage image(32, 32, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QVERIFY(image.save(tree.filePath("原/123_p0.png")));
+        Library library(tree.filePath("index.db"));
+        ScanControl scan;
+        const auto id = library.addRoot(tree.filePath("原"));
+        library.addRoot(tree.filePath("目标"));
+        scanRoot(library.databasePath(), id, false, scan);
+        const auto plan = [&](Operation operation, const QString &arg)
+        {
+            return library.plan(library.gallery().cards, operation, arg).first();
+        };
+        auto rename = plan(Operation::Rename, "花园");
+        QVERIFY(rename.issue.isEmpty());
+        auto undo = library.apply(rename);
+        QVERIFY(QFileInfo::exists(tree.filePath("原/花园.png")));
+        QVERIFY(image.save(tree.filePath("原/123_p0.png")));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, library.apply(undo));
+        QVERIFY(QFileInfo::exists(tree.filePath("原/花园.png")));
+        auto reverse = library.apply(plan(Operation::Move, tree.filePath("目标")));
+        QVERIFY(QFileInfo::exists(tree.filePath("目标/花园.png")));
+        library.apply(reverse);
+        QVERIFY(QFileInfo::exists(tree.filePath("原/花园.png")));
+        QTemporaryDir other(QDir::current().filePath("move-XXXXXX"));
+        library.addRoot(other.path());
+        const auto back = library.apply(plan(Operation::Move, other.path()));
+        QVERIFY(!QFileInfo::exists(tree.filePath("原/花园.png")));
+        QVERIFY(back.source.available());
+        library.apply(back);
+        QVERIFY(!QFileInfo::exists(other.filePath("花园.png")));
+        library.apply(plan(Operation::Export, tree.filePath("目标")));
+        QVERIFY(QFileInfo::exists(tree.filePath("目标/花园.png.json")));
+        library.apply(plan(Operation::Copy, tree.filePath("目标")));
+        QCOMPARE(library.gallery().files, 2);
+        QVERIFY(!plan(Operation::Copy, tree.filePath("目标")).issue.isEmpty());
+        QVERIFY(!plan(Operation::Rename, "../越界").issue.isEmpty());
+    }
+
     void search()
     {
         Card item;

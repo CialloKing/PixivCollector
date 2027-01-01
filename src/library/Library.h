@@ -95,6 +95,27 @@ struct Gallery
     qint64 bytes = 0;
 };
 
+enum class Operation
+{
+    Mark, Rename, Move, Copy, Export
+};
+
+struct Change
+{
+    Operation operation = Operation::Mark;
+    qint64 work = 0;
+    Marks original;
+    Marks updated;
+    QString label;
+    Location source;
+    Location target;
+    QString issue;
+    int references = 0;
+    QByteArray manifest;
+
+    bool undoable() const;
+};
+
 QString fileStamp(const QString &path);
 QString directoryIdentity(const QString &path);
 qint64 assignWork(Database &db, const QString &pid, int page, qint64 localId = 0);
@@ -122,6 +143,8 @@ public:
     QMap<QString, QString> collections();
     void saveCollection(const QString &name, const QString &expression);
     void removeCollection(const QString &name);
+    QList<Change> plan(const QList<Card> &cards, Operation operation, const QString &argument);
+    Change apply(const Change &change);
 
 private:
     QString validateRoot(const QString &path, qint64 except = 0);

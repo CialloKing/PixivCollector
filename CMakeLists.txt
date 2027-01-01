@@ -17,6 +17,7 @@ add_library(collector_core STATIC
     src/database/Database.cpp
     src/library/Library.cpp
     src/library/Collection.cpp
+    src/library/FileChanges.cpp
     src/library/Scan.cpp
     src/library/Search.cpp
     src/library/Recognition.cpp)
