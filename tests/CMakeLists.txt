@@ -29,6 +29,12 @@ deploy_webview(desktop_test)
 add_test(NAME desktop COMMAND desktop_test -platform offscreen -o -,txt)
 set_tests_properties(desktop PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_SCALE_FACTOR=1")
 
+# 只在开发机已有 Node.js 时运行网页解析测试，桌面程序仍由 WebView2 执行脚本。
+find_program(NODE_EXECUTABLE node)
+if(NODE_EXECUTABLE)
+    add_test(NAME pixiv_viewer COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pixiv_viewer_test.js")
+endif()
+
 # 只在明确指定目标时构建，性能测量使用独立的可丢弃图库。
 add_executable(gallery_benchmark EXCLUDE_FROM_ALL ../tools/benchmark.cpp)
 target_link_libraries(gallery_benchmark PRIVATE collector_desktop Qt6::Test psapi)
