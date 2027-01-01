@@ -65,6 +65,12 @@ QString parse(const QByteArray &bytes, QJsonObject &root)
     {
         return "图库路径配置无效。";
     }
+    const auto cache = root.value("cache");
+    const auto limit = cache.toObject().value("limitMiB");
+    if ((!cache.isUndefined() && !cache.isObject()) || (!limit.isUndefined() && limit.toInt() < 1))
+    {
+        return "缓存容量必须为正整数（MiB）。";
+    }
     return QString();
 }
 

@@ -77,6 +77,7 @@ add_library(collector_desktop STATIC
     apps/desktop/PixivClient.cpp
     apps/desktop/Reader.cpp
     apps/desktop/Review.cpp
+    apps/desktop/Recovery.cpp
     apps/desktop/Similar.cpp
     apps/desktop/Tray.cpp
     apps/desktop/MainWindow.cpp

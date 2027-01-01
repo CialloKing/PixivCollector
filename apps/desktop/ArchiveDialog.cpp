@@ -1,5 +1,6 @@
 #include "ArchiveDialog.h"
 #include "Style.h"
+#include "archive/Relocate.h"
 #include "library/Recognition.h"
 
 #include <QCheckBox>
@@ -133,7 +134,7 @@ bool confirmImport(QWidget *parent, const QString &path, QString &rule, bool &ma
 }
 }
 
-ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
+ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settings)
     : QDialog(parent), library_(library)
 {
     setWindowTitle("归档管理");
@@ -147,6 +148,7 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
     auto *folders = new QVBoxLayout(page);
     tabs_->addTab(page, "图库目录");
     tabs_->addTab(inspectionPage(), "完整性巡检");
+    tabs_->addTab(backupPage(), "备份与恢复");
     auto *header = new QHBoxLayout;
     header->addWidget(Style::label("图库目录", "heading"));
     header->addStretch();
@@ -173,7 +175,36 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent)
     actions->addWidget(default_);
     actions->addWidget(locate_);
     folders->addLayout(actions);
+    transfers_ = new QWidget;
+    auto *transferRow = new QHBoxLayout(transfers_);
+    transferRow->setContentsMargins(0, 0, 0, 0);
+    folders->addWidget(transfers_);
+    transferRow->addWidget(Style::label("所选目录", "muted"));
+    Style::action(transferRow, "备份原图", [this]()
+    {
+        transfer(RootAction::Backup);
+    });
+    Style::action(transferRow, "映射到副本", [this]()
+    {
+        transfer(RootAction::Remap);
+    });
+    Style::action(transferRow, "迁移并移除旧件", [this]()
+    {
+        transfer(RootAction::Move);
+    });
+    transferRow->addStretch();
+    if (settings)
+    {
+        Style::action(header, "存储与缓存", [this, settings]()
+        {
+            storage(*settings);
+        })->setObjectName("storage");
+    }
     message_ = Style::label("扫描不改写原图。关闭此面板后可继续浏览图库。", "note");
+    if (!library_.backupWarning.isEmpty())
+    {
+        message_->setText(library_.backupWarning);
+    }
     message_->setWordWrap(true);
     message_->setTextFormat(Qt::PlainText);
     layout->addWidget(message_);
@@ -304,6 +335,8 @@ void ArchiveDialog::updateActions()
     const bool selected = !busy() && row >= 0 && row < roots_.size();
     add_->setEnabled(!busy());
     scan_->setText(selected && roots_[row].state == "paused" ? "继续扫描" : "增量扫描");
+    transfers_->setEnabled(selected);
+    tabs_->widget(2)->setEnabled(!busy());
     scan_->setEnabled(selected);
     full_->setEnabled(selected);
     default_->setEnabled(selected && roots_[row].online && !roots_[row].writable);

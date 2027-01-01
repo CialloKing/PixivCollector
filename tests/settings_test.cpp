@@ -46,6 +46,11 @@ private slots:
         Settings reopened(path);
         QVERIFY(reopened.load().isEmpty());
         QCOMPARE(reopened.appearance(), value);
+        auto storage = QJsonDocument::fromJson(R"({"cache":{"limitMiB":0,"thumbnails":"图库/thumbs"}})").object();
+        QVERIFY(!reopened.configure(storage).isEmpty());
+        storage.insert("cache", QJsonDocument::fromJson(R"({"limitMiB":8,"thumbnails":"图库/thumbs"})").object());
+        QVERIFY(reopened.configure(storage).isEmpty());
+        QCOMPARE(reopened.path("cache", "thumbnails", ""), dir.filePath("配置/图库/thumbs"));
         Appearance imported;
         QVERIFY(Settings::importAppearance(preset, imported).isEmpty());
         QCOMPARE(imported, value);

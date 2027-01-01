@@ -277,7 +277,7 @@ QWidget *MainWindow::makeCanvas()
 }
 
 MainWindow::MainWindow(Settings &settings, Library &library)
-    : settings_(settings), library_(library), archive_(new ArchiveDialog(library, this)),
+    : settings_(settings), library_(library), archive_(new ArchiveDialog(library, this, &settings)),
       accounts_(new AccountDialog(library.accounts(), this)),
       gallery_(new GalleryView(library.thumbnailPath(), settings.values().value("cache").toObject().value("limitMiB").toInt(1024))),
       inspector_(new Inspector),
@@ -303,6 +303,16 @@ MainWindow::MainWindow(Settings &settings, Library &library)
     layout->addWidget(makeFooter());
     setCentralWidget(body);
     setupDownloads();
+    connect(archive_, &ArchiveDialog::rebuildCache, gallery_, &GalleryView::rebuildCache);
+    connect(gallery_, &GalleryView::cacheRebuilt, this, [this](qint64 left)
+    {
+        progress_->setText(left ? "部分缓存未清理，已开始重建" : "缓存已清理，正在重建缩略图");
+    });
+    if (!library_.backupWarning.isEmpty())
+    {
+        progress_->setText(library_.backupWarning);
+        progress_->setToolTip(library_.backupWarning);
+    }
 
     connect(findChild<QPushButton *>("archive"), &QPushButton::clicked, archive_, &ArchiveDialog::manage);
     const QStringList scopes =

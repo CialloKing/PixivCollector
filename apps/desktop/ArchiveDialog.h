@@ -13,6 +13,7 @@ class QTreeWidget;
 class QSpinBox;
 class QTabWidget;
 struct Inspection;
+enum class RootAction;
 
 class QLabel;
 class QListWidget;
@@ -23,7 +24,7 @@ class ArchiveDialog final : public QDialog
     Q_OBJECT
 
 public:
-    ArchiveDialog(Library &library, QWidget *parent);
+    ArchiveDialog(Library &library, QWidget *parent, Settings *settings = nullptr);
     ~ArchiveDialog() override;
     void manage();
     void externalJob(bool running);
@@ -34,6 +35,7 @@ public:
 
 signals:
     void indexChanged();
+    void rebuildCache();
     void progress(const QString &message, bool running);
 
 private:
@@ -46,6 +48,9 @@ private:
     void showFindings();
     QWidget *inspectionPage();
     void scheduledCheck();
+    QWidget *backupPage();
+    void storage(Settings &settings);
+    void transfer(RootAction action);
     void report(const QString &message);
     void changeRoot(bool locate);
 
@@ -66,6 +71,7 @@ private:
     QTreeWidget *issues_;
     QSpinBox *rate_;
     QWidget *inspectionActions_;
+    QWidget *transfers_;
     QString operation_;
     ScanControl control_;
     qint64 active_ = 0;
