@@ -440,6 +440,38 @@ void Gallery::recount()
 
 namespace
 {
+void refreshShared(Database &db, bool initialized)
+{
+    if (initialized && !Query(db, "SELECT 1 FROM gallery_dirty").next())
+    {
+        return;
+    }
+    // 日常归档只检查新涉及的文件身份和原有共享项。限制临时候选量，大批导入直接顺序聚合。
+    if (initialized && !Query(db, R"(
+        SELECT 1 FROM gallery_dirty d CROSS JOIN file_ref x ON x.work_id=d.work_id AND x.active=1
+        LIMIT 1 OFFSET 4096)").next())
+    {
+        db.script(R"(
+            INSERT OR IGNORE INTO gallery_shared
+                SELECT f.stamp FROM gallery_dirty d
+                CROSS JOIN file_ref x ON x.work_id=d.work_id AND x.active=1
+                CROSS JOIN file_location f ON f.id=x.file_id;
+            DELETE FROM gallery_shared WHERE NOT EXISTS (
+                SELECT 1 FROM file_location f CROSS JOIN file_ref x ON x.file_id=f.id AND x.active=1
+                WHERE f.stamp=gallery_shared.stamp LIMIT 1 OFFSET 1);
+        )");
+        return;
+    }
+    db.script(R"(
+        CREATE TABLE IF NOT EXISTS gallery_shared(stamp TEXT PRIMARY KEY) WITHOUT ROWID;
+        DELETE FROM gallery_shared;
+        INSERT OR IGNORE INTO gallery_shared
+            SELECT stamp FROM file_location GROUP BY stamp HAVING count(*)>1
+            UNION ALL SELECT f.stamp FROM file_location f WHERE f.id IN (
+                SELECT file_id FROM file_ref WHERE active=1 GROUP BY file_id HAVING count(*)>1);
+    )");
+}
+
 void refreshGroups(Database &db)
 {
     // 旧图库可能已有完整的作品汇总，但尚未缓存硬链接和多重引用。
@@ -450,18 +482,8 @@ void refreshGroups(Database &db)
         return;
     }
     Transaction transaction(db);
-    if (!hasShared || Query(db, "SELECT 1 FROM gallery_dirty").next())
-    {
-        // 文件身份和引用随作品汇总一起提交。单纯切换离线状态不改变共享关系。
-        db.script(R"(
-            CREATE TABLE IF NOT EXISTS gallery_shared(stamp TEXT PRIMARY KEY) WITHOUT ROWID;
-            DELETE FROM gallery_shared;
-            INSERT OR IGNORE INTO gallery_shared
-                SELECT stamp FROM file_location GROUP BY stamp HAVING count(*)>1
-                UNION ALL SELECT f.stamp FROM file_location f WHERE f.id IN (
-                    SELECT file_id FROM file_ref WHERE active=1 GROUP BY file_id HAVING count(*)>1);
-        )");
-    }
+    // 单纯切换离线状态不改变共享关系。
+    refreshShared(db, hasShared);
     db.script(R"(
         INSERT OR IGNORE INTO gallery_dirty
         SELECT x.work_id FROM changed_root r
