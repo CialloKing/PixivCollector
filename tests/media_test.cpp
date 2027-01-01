@@ -7,6 +7,7 @@
 #include "library/Animation.h"
 #include "download/Archive.h"
 #include <QDir>
+#include <QImageReader>
 #include <QTemporaryDir>
 #include <QJsonDocument>
 #include <archive.h>
@@ -90,6 +91,19 @@ private slots:
             {
                 QCOMPARE(fileDigest(paths.first()), asset.file.hash);
                 QCOMPARE(Ugoira::read(paths.last(), true), timeline);
+            }
+            if (format == "gif")
+            {
+                QImageReader gif(paths.first());
+                const auto original = Ugoira::load(asset);
+                QCOMPARE(gif.imageCount(), original.frames.size());
+                for (int i = 0; i < gif.imageCount(); ++i)
+                {
+                    const auto frame = gif.read();
+                    QCOMPARE(frame.size(), original.size);
+                    QCOMPARE(frame.pixelColor(0, 0), original.image(i).pixelColor(0, 0));
+                    QCOMPARE(gif.nextImageDelay(), original.frames.at(i).delay);
+                }
             }
         }
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, Ugoira::convert(db, asset, dir.path(), "webp", stop));

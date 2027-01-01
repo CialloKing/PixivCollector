@@ -83,13 +83,16 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
     {
         throw std::runtime_error("无法创建转换清单。");
     }
+    bool alpha = false;
     for (int i = 0; i < animation.frames.size(); ++i)
     {
         check(stop);
         const auto name = QString::number(i) + ".png";
         const auto entry = "file " + name.toLatin1() + "\noption framerate 1000\nduration "
             + QByteArray::number(animation.frames.at(i).delay / 1000., 'f', 3) + "\n";
-        if (!animation.image(i).save(temp.filePath(name)) || list.write(entry) != entry.size())
+        const auto image = animation.image(i);
+        alpha |= image.hasAlphaChannel();
+        if (!image.save(temp.filePath(name)) || list.write(entry) != entry.size())
         {
             throw std::runtime_error("无法暂存帧，检查输出盘空间。");
         }
@@ -105,8 +108,12 @@ QStringList encode(const Animation &animation, const QDir &temp, const QString &
     const int last = animation.frames.last().delay;
     if (format == "gif")
     {
-        args << "-vf" << "split[a][b];[a]palettegen[p];[b][p]paletteuse" << "-loop" << "0"
-            << "-final_delay" << QString::number(qMax(1, (last + 5) / 10));
+        // 逐帧使用独立色表，避免跨帧抢占颜色和积压整段解码图像。透明帧需留一个色位。
+        const auto filter = QString("split[a][b];[a]palettegen=stats_mode=single:max_colors=256:"
+            "reserve_transparent=%1[p];[b][p]paletteuse=new=1:dither=sierra3").arg(int(alpha));
+        const auto ticks = (animation.duration + 5) / 10 - (animation.duration - last + 5) / 10;
+        args << "-vf" << filter << "-gifflags" << "0" << "-global_palette" << "0" << "-loop" << "0"
+            << "-final_delay" << QString::number(qMax(1, ticks));
     }
     else if (format == "apng")
     {
