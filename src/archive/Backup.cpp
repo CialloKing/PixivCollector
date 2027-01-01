@@ -92,7 +92,7 @@ void rotate(const QDir &dir, const QString &prefix, const QString &id)
         }
         catch (const Database::FormatError &)
         {
-            // 其他格式的文件不参与保留计数，也不能由当前版本清理。
+            // 文件名不能证明归属，轮换时只清理已核实的图库快照。
             continue;
         }
         const auto week = date.addDays(1 - date.dayOfWeek());

@@ -5,6 +5,9 @@
 
 namespace
 {
+constexpr int applicationId = 0x50435631; // PCV1
+constexpr int schemaVersion = 1;
+
 // 拆分字面量以适应 MSVC 长度限制，建库时整段 SQL 在同一个事务内执行。
 constexpr auto schema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
@@ -244,7 +247,7 @@ bool needsSchema(Database &db, bool create)
 {
     const auto app = scalar(db, "PRAGMA application_id");
     const auto version = scalar(db, "PRAGMA user_version");
-    if (app == Database::applicationId && version == Database::schemaVersion)
+    if (app == applicationId && version == schemaVersion)
     {
         return false;
     }
@@ -252,7 +255,7 @@ bool needsSchema(Database &db, bool create)
     {
         return true;
     }
-    throw Database::FormatError("图库格式不兼容，请保留原库，选择新文件重新建立索引。");
+    throw Database::FormatError("无法识别图库格式，请选择有效的 PixivCollector 图库或新建图库。");
 }
 
 void verify(Database &db)

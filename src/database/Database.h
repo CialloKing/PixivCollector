@@ -8,10 +8,6 @@
 class Database
 {
 public:
-    // 早期开发库也用过版本 1，必须同时匹配独立的文件标识。
-    static constexpr int applicationId = 0x50435631; // PCV1
-    static constexpr int schemaVersion = 1;
-
     class FormatError : public std::runtime_error
     {
     public:

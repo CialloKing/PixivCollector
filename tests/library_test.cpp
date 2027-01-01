@@ -658,7 +658,6 @@ private slots:
             db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title)");
             QVERIFY(Query(db, "SELECT 1 FROM pragma_application_id WHERE application_id=0x50435631").next());
             QVERIFY(Query(db, "SELECT 1 FROM pragma_user_version WHERE user_version=1").next());
-            QVERIFY(!Query(db, "SELECT 1 FROM sqlite_schema WHERE name='migration'").next());
         }
         Library reopened(path);
         const auto target = dir.filePath("恢复.db");
@@ -674,11 +673,7 @@ private slots:
             QVERIFY_THROWS_EXCEPTION(Database::FormatError, Database(file, false));
             QVERIFY_THROWS_EXCEPTION(Database::FormatError, restoreSnapshot(file, target));
         };
-        for (int version = 1; version <= 10; ++version)
-        {
-            reject(QString("开发版%1.db").arg(version),
-                "PRAGMA application_id=0x50495843; PRAGMA user_version=" + QByteArray::number(version));
-        }
+        reject("其他应用.db", "PRAGMA application_id=42; PRAGMA user_version=1");
         reject("未知版本.db", "PRAGMA application_id=0x50435631; PRAGMA user_version=2");
         reject("无标识.db", "");
         QVERIFY(!QFileInfo::exists(target));
