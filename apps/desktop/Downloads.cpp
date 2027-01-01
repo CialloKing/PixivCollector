@@ -267,7 +267,7 @@ private:
                 const auto state = run.paused || (run.held && active) ? "已暂停" : !live && active
                     ? "等待账号" : status(run.phase);
                 list_.addItem(QString("#%1  ·  %2 %3  ·  UID %4  ·  %5  ·  %6")
-                    .arg(run.id).arg(run.entry, run.options.value("query").toString(), run.uid, state, run.stats), run.id);
+                    .arg(run.id).arg(run.entry, run.options.value("owner").toString(run.options.value("query").toString()), run.uid, state, run.stats), run.id);
             }
             list_.setCurrentIndex(qMax(0, list_.findData(id)));
             if (select || old.id != selected().id || old.phase != selected().phase || old.paused != selected().paused
@@ -316,6 +316,11 @@ private:
             if (run.plan)
             {
                 summary << QString("计划 #%1 · %2").arg(run.plan).arg(run.kind);
+                if (options.contains("owner"))
+                {
+                    summary << "公开收藏 UID " + options.value("owner").toString()
+                            << (options.value("baseline").toBool() ? "首次登记，不下载历史" : "仅下载新增收藏");
+                }
             }
             if (options.contains("reviewOrigin"))
             {

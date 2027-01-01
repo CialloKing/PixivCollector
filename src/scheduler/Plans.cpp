@@ -83,7 +83,24 @@ qint64 Tasks::addPlan(Plan plan, qint64 now, bool restoring)
         run.rate = run.options.value("rate").toInt();
     }
     const auto &schedule = plan.schedule;
-    if (run.plan || run.options.contains("reviewOrigin") || (!run.id && !validPid(plan.artist)))
+    const auto owner = run.options.value("owner").toString();
+    const bool monitor = run.entry == "收藏" && validPid(owner);
+    if (monitor)
+    {
+        if (!validPid(run.uid) || owner == run.uid || !run.root || run.options.value("visibility") == "hide"
+            || run.options.value("limit").toInt() || !plan.artist.isEmpty() || run.id)
+        {
+            throw std::invalid_argument("请选择另一账号的公开收藏页、执行账号和归档目录。");
+        }
+        if (Query(db_, "SELECT 1 FROM task_plan WHERE cancelled=0 AND entry='收藏' AND json_extract(snapshot,'$.owner')=?",
+            owner).next())
+        {
+            throw std::invalid_argument("此收藏页已有监控计划。");
+        }
+        run.options.insert("visibility", "show");
+        run.options.insert("mode", "直接下载");
+    }
+    if (run.plan || run.options.contains("reviewOrigin") || (!run.id && !monitor && !validPid(plan.artist)))
     {
         throw std::invalid_argument("请从独立运行创建计划，或填写有效的画师编号。");
     }
@@ -225,6 +242,15 @@ void Tasks::launch(qint64 plan, qint64 now, bool full)
         options.insert("priority", 0);
         options.insert("initial", true);
     }
+    if (options.contains("owner"))
+    {
+        // 空收藏也可建立基线。分页异常、取消或断电均不能把下一次启动变成补历史。
+        const bool baseline = !Query(db_, R"(
+            SELECT 1 FROM plan_run h JOIN task_run t ON h.run=t.id
+            WHERE h.plan=? AND t.complete=1 AND t.phase='done' AND json_extract(t.snapshot,'$.baseline')=1)",
+            plan).next();
+        options.insert("baseline", baseline);
+    }
     const auto run = insert(row.text(1), row.text(), row.number(2), options);
     Query(db_, "INSERT INTO plan_run VALUES(?,?,?)", run, plan, QString(full ? "完整核对" : "增量")).next();
     Query(db_, "UPDATE task_plan SET next_due=?,full_due=? WHERE id=?", due, monthly, plan).next();
@@ -270,6 +296,17 @@ void Tasks::reconcile(const Run &run)
 {
     if (!run.plan || run.kind == "热度重评")
     {
+        return;
+    }
+    if (run.options.contains("owner"))
+    {
+        if (!run.options.value("baseline").toBool() || run.complete == 1)
+        {
+            Query(db_, R"(
+                INSERT OR IGNORE INTO plan_item(plan,pid,last_run)
+                SELECT ?,pid,run FROM discovery WHERE run=? AND state IN ('ready','excluded'))",
+                run.plan, run.id).next();
+        }
         return;
     }
     // 仅登记确实看见的关系。失败、分页不全、截断和可见性不明都不能据此取消收藏或订阅。

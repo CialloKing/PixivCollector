@@ -31,6 +31,7 @@ void network(QWidget *parent, Engine &engine, const Run &run);
 QLineEdit *reviewField(QFormLayout *form, const QJsonObject &options);
 void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id = 0);
 void automation(QWidget *parent, Library &library, Engine &engine, bool artists);
+void monitor(QWidget *parent, Library &library, Tasks &tasks);
 void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &uid = QString(),
     const QStringList &artists = QStringList());
 qint64 create(QWidget *parent, Library &library, Tasks &tasks, Run previous = Run());

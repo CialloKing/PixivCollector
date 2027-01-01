@@ -259,6 +259,45 @@ private slots:
         }
     }
 
+    void publicBookmarks()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "42", "小号");
+        Tasks tasks(library);
+        Plan plan;
+        plan.monthly = false;
+        plan.source.uid = "42";
+        plan.source.entry = "收藏";
+        plan.source.options.insert("owner", "77");
+        QDir(dir.path()).mkdir("images");
+        plan.source.root = library.addRoot(dir.filePath("images"));
+        const auto id = tasks.automate(plan);
+        const auto next = [&]()
+        {
+            return tasks.next(tasks.list().first());
+        };
+        auto request = next();
+        QCOMPARE(request.session.uid, "42");
+        QCOMPARE(request.url.path(), "/ajax/user/77/illusts/bookmarks");
+        QVERIFY(request.url.query().contains("rest=show"));
+        tasks.receive(request, decode(R"({"body":{"works":[{"id":"99"}],"total":1}})"));
+        QVERIFY(next().url.isEmpty());
+        QCOMPARE(tasks.list().first().phase, "done");
+        QVERIFY(library.gallery().cards.isEmpty());
+        tasks.manage(id, "立即执行");
+        tasks.receive(next(), decode(R"({"body":{"works":[{"id":"11"},{"id":"99"}],"total":50}})"));
+        request = next();
+        QCOMPARE(request.pid, "11");
+        tasks.receive(request, decode(R"({"body":{"id":"11","userId":"9","pageCount":1}})"));
+        tasks.receive(next(), decode(R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/11_p0.png"}}]})"));
+        QVERIFY(next().url.isEmpty());
+        QCOMPARE(tasks.list().first().phase, "queue");
+        QVERIFY(Query(library.database(), "SELECT 1 FROM account_work WHERE uid='42' AND bookmarked IS NULL").next());
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE state='queued' AND pid='11'").next());
+    }
+
     void engine()
     {
         QTemporaryDir dir;

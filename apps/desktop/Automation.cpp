@@ -191,7 +191,8 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                 const auto due = rows.number(7), full = rows.number(8);
                 const auto next = due && full ? qMin(due, full) : qMax(due, full);
                 const auto title = (plan.folder.isEmpty() ? "" : plan.folder + " / ")
-                    + (plan.artist.isEmpty() ? plan.source.entry + " " + options.value("query").toString()
+                    + (options.contains("owner") ? "公开收藏 · " + options.value("owner").toString()
+                        : plan.artist.isEmpty() ? plan.source.entry + " " + options.value("query").toString()
                         : "画师 " + plan.artist);
                 const auto live = library.accounts().active(library.accounts().session(plan.source.uid));
                 auto *item = new QTreeWidgetItem(&tree, QStringList() << title << plan.source.uid
@@ -245,6 +246,15 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
             {
                 detail->setText(QString::fromUtf8(e.what()));
             }
+        });
+    }
+    if (!artists)
+    {
+        action(top, "监控公开收藏", [&]()
+        {
+            monitor(&dialog, library, tasks);
+            engine.schedule();
+            reload();
         });
     }
     action(top, "热度重评", [&]()

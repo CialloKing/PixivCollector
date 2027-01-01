@@ -152,7 +152,7 @@ void Accounts::observe(const Session &session, qint64 work, const Observation &s
     // 来源只记录入口种类，避免将带临时授权参数的地址写进便携库。
     static const QStringList entries =
     {
-        "作品", "画师", "搜索", "排行", "收藏", "关注", "关注新作", "订阅", "清单"
+        "作品", "画师", "搜索", "排行", "收藏", "关注", "关注新作", "订阅", "清单", "公开收藏监控"
     };
     if (!entries.contains(source.entry) || ((!source.artist.isEmpty() || source.following) && !validPid(source.artist)))
     {

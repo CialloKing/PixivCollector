@@ -85,10 +85,11 @@ QUrl request(const QString &entry, const QString &uid, const QJsonObject &option
     else if (entry == "收藏" || entry == "关注")
     {
         const bool saved = entry == "收藏";
-        path = "/ajax/user/" + id(uid) + (saved ? "/illusts/bookmarks" : "/following");
+        const auto owner = saved ? options.value("owner").toString(uid) : uid;
+        path = "/ajax/user/" + id(owner) + (saved ? "/illusts/bookmarks" : "/following");
         args.addQueryItem("offset", QString::number(cursor));
         args.addQueryItem("limit", saved ? "48" : "24");
-        args.addQueryItem("rest", options.value("visibility").toString("show"));
+        args.addQueryItem("rest", owner == uid ? options.value("visibility").toString("show") : "show");
         args.addQueryItem("tag", word);
     }
     else if (entry == "关注新作")

@@ -1,5 +1,6 @@
 #include "DownloadForms.h"
 #include "download/Input.h"
+#include "library/Recognition.h"
 #include "Style.h"
 
 #include <QCheckBox>
@@ -167,6 +168,76 @@ void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id)
             tasks.automate(plan);
         }
         dialog.accept();
+    }, Style::Button::Primary);
+    dialog.exec();
+}
+
+void monitor(QWidget *parent, Library &library, Tasks &tasks)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle("监控公开收藏");
+    dialog.setMinimumWidth(580);
+    auto *column = new QVBoxLayout(&dialog);
+    auto *form = new QFormLayout;
+    column->addLayout(form);
+    QComboBox account, root;
+    for (const auto &item : library.accounts().list())
+    {
+        account.addItem(item.label(), item.uid);
+        if (item.selected)
+        {
+            account.setCurrentIndex(account.count() - 1);
+        }
+    }
+    QLineEdit owner;
+    owner.setPlaceholderText("大号 UID 或 https://www.pixiv.net/users/123/bookmarks/artworks");
+    form->addRow("收藏页所属账号", &owner);
+    form->addRow("执行账号（小号）", &account);
+    for (const auto &item : library.roots())
+    {
+        root.addItem(item.path + (item.online ? "" : " · 离线"), item.id);
+        if (item.writable)
+        {
+            root.setCurrentIndex(root.count() - 1);
+        }
+    }
+    root.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    root.setPlaceholderText("请先添加归档目录");
+    form->addRow("归档目录", &root);
+    OutputFields output(form, root, tasks);
+    Plan plan;
+    plan.schedule.trigger = "间隔";
+    plan.schedule.expression = "30";
+    Timing timing(form, plan.schedule, false);
+    auto *note = Style::label("首次只登记全部公开收藏，完成后由执行账号下载新增作品。\n大号无需登录。非公开收藏不可见，取消收藏不会删除本地文件。", Style::Text::Note);
+    note->setWordWrap(true);
+    form->addRow(note);
+    action(footer(dialog, column), "开始监控", [&]()
+    {
+        const auto text = owner.text().trimmed();
+        const QUrl url(text, QUrl::StrictMode);
+        static const QRegularExpression page("^/(?:[a-zA-Z-]+/)?users/([0-9]+)(?:/bookmarks/artworks)?/?$");
+        auto uid = text;
+        if (url.isValid() && url.scheme() == "https" && (url.host() == "www.pixiv.net" || url.host() == "pixiv.net"))
+        {
+            uid = page.match(url.path()).captured(1);
+        }
+        auto &run = plan.source;
+        run.uid = account.currentData().toString();
+        if (!validPid(uid) || !validPid(run.uid) || uid == run.uid)
+        {
+            throw std::invalid_argument("请填写有效的收藏页 UID，并选择不同的执行账号。");
+        }
+        timing.apply(plan);
+        run.entry = "收藏";
+        run.root = root.currentData().toLongLong();
+        run.options.insert("owner", uid);
+        output.apply(run.options);
+        if (confirmNaming(&dialog, library, tasks, run.root, run.options))
+        {
+            tasks.automate(plan);
+            dialog.accept();
+        }
     }, Style::Button::Primary);
     dialog.exec();
 }

@@ -216,7 +216,8 @@ Request Tasks::next(const Run &run)
     {
         const auto mode = run.options.value("mode").toString();
         const bool preview = Query(db_, "SELECT 1 FROM task_page WHERE run=? AND state='preview'", run.id).next();
-        const auto phase = preview ? "preview" : mode == "仅建档" || run.entry == "关注" ? "done" : "queue";
+        const auto phase = preview ? "preview" : mode == "仅建档" || run.entry == "关注"
+            || run.options.value("baseline").toBool() ? "done" : "queue";
         Transaction tx(db_);
         reconcile(run);
         Query(db_, "UPDATE task_run SET phase=? WHERE id=?", QString(phase), run.id).next();
@@ -235,8 +236,23 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
     options.insert("seen", seen);
     auto batch = Pixiv::list(run.entry, options, data, run.cursor);
     const int limit = options.value("limit").toInt();
+    const bool monitor = options.contains("owner");
+    const bool baseline = options.value("baseline").toBool();
+    bool overlap = false;
     for (const auto &pid : std::as_const(batch.ids))
     {
+        if (monitor)
+        {
+            // 收藏按新增时间倒序。只对比 PID，不能以作品投稿时间判断是否新收藏。
+            const bool known = !baseline && Query(db_, "SELECT 1 FROM plan_item WHERE plan=? AND pid=?",
+                run.plan, pid).next();
+            overlap |= known;
+            Query(db_, "INSERT OR IGNORE INTO discovery(run,pid,position,state,message) VALUES(?,?,?,?,?)",
+                run.id, pid, seen + 1, QString(baseline ? "excluded" : known ? "known" : "pending"),
+                QString(baseline ? "首次登记，不下载历史收藏" : known ? "已登记" : "")).next();
+            seen += sqlite3_changes(db_.handle());
+            continue;
+        }
         // 列表总是从头核对稳定 ID，旧作品今天被收藏也能进入队列。重查最近一批以捕捉增页和修订。
         const bool known = run.kind == "增量" && run.entry != "排行" && Query(db_, R"(
             SELECT 1 FROM plan_item i JOIN discovery d ON i.last_run=d.run AND i.pid=d.pid
@@ -260,7 +276,12 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
         Query(db_, "INSERT OR IGNORE INTO task_artist VALUES(?,?,?)", run.id, it.key(), it.value()).next();
         Query(db_, "INSERT OR REPLACE INTO account_artist VALUES(?,?,1)", run.uid, it.key()).next();
     }
-    if (run.plan && batch.complete && !limit && (run.entry == "收藏" || run.entry == "关注" || run.entry == "画师"))
+    if (overlap && run.kind == "增量")
+    {
+        // 遇到已记录的收藏后不再逐页扫描旧列表，完整核对才遍历所有页。
+        batch.complete = true;
+    }
+    else if (run.plan && batch.complete && !limit && (run.entry == "收藏" || run.entry == "关注" || run.entry == "画师"))
     {
         const auto total = data.value("body").toObject().value("total").toInt(-1);
         Query artists(db_, "SELECT count(*) FROM task_artist WHERE run=?", run.id);
@@ -279,7 +300,7 @@ void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
 {
     const auto &run = request.run;
     Observation source;
-    source.entry = run.options.contains("history") ? "订阅" : run.entry;
+    source.entry = run.options.contains("owner") ? "公开收藏监控" : run.options.contains("history") ? "订阅" : run.entry;
     source.artist = work.value("artistId").toString();
     if (work.value("saved").isBool() || (run.entry == "收藏" && !run.options.contains("owner")))
     {
