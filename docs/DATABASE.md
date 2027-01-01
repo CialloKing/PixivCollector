@@ -15,6 +15,8 @@ erDiagram
     PAGE_VERSION ||--o{ ASSET : uses
     BLOB_CONTENT ||--o{ ASSET : shared
     BLOB_CONTENT ||--o{ FILE_LOCATION : stored
+    FILE_LOCATION ||--o{ FILE_REF : referenced
+    WORK ||--o{ FILE_REF : uses
     LIBRARY_ROOT ||--o{ FILE_LOCATION : holds
     ACCOUNT ||--o{ ACCOUNT_WORK : observes
     WORK ||--o{ ACCOUNT_WORK : linked
@@ -52,6 +54,13 @@ erDiagram
 | `source_link` | 作品、可空的页、实际来源、站内对象、原始链接、证据、审核状态。确认后才允许产生第三方版本 |
 
 旧图库允许在后台计算哈希，初始 `file_location.content_id` 可空，显示“待校验”。实际文件读取成功并验证后再绑定内容。相同页的两个未知版本在取得证据之前各保留候选，不能仅凭同名合并。
+
+### 第 7 版图库的共享与审核记录
+
+- `file_location` 保留原始识别信息，`file_ref` 按路径、作品、页号保存关联。未知页在关联表中为 `-1`。升级时为原路径补一条有效关联。移出把该行的 `active` 改为 0，同内容复扫保留决定，路径换成其他内容时重新识别。
+- 统一引用先复核内容与关联快照，再在事务中迁移有效关联和对应的 `original` 版本。原路径留在索引，清理需另行确认。相同物理文件的路径按卷、文件编号和扫描时的文件状态去重计数。操作路径、摘要和结果记录在 `file_operation`。
+- `exclusion` 分别保存忽略页、作品 PID 和画师 UID。所有账号共用，筛选和归档时复核。解除图库关联与撤销排除互相独立。
+- `fingerprint` 按内容与算法版本缓存指纹。`similarity_review` 以两个按 ID 升序排列的内容及算法版本为键，记录汉明距离、决定与时间。重新编码后取得新的内容 ID，旧审核不会套用到新内容。
 
 ### 账号、线上关系与个人整理
 
