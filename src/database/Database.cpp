@@ -275,8 +275,9 @@ Database::Database(const QString &path, bool create, bool readOnly)
     check(result);
     check(sqlite3_busy_timeout(db, 3000));
     script("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
-    // 拒绝不兼容的库时，关闭最后一个连接也不能把残留 WAL 写回主文件。
-    check(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr));
+    // 拒绝打开时保留已有 WAL，未带日志的库则让 SQLite 清理本次读取产生的空日志。
+    const bool hasWal = QFileInfo::exists(path + "-wal");
+    check(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, int(hasWal), nullptr));
     needsSchema(*this, create && !readOnly);
     check(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 0, nullptr));
 }
