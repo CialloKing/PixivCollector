@@ -8,6 +8,16 @@
 class Database
 {
 public:
+    // 早期开发库也用过版本 1，必须同时匹配独立的文件标识。
+    static constexpr int applicationId = 0x50435631; // PCV1
+    static constexpr int schemaVersion = 1;
+
+    class FormatError : public std::runtime_error
+    {
+    public:
+        using std::runtime_error::runtime_error;
+    };
+
     explicit Database(const QString &path, bool create = false, bool readOnly = false);
     void initialize();
     void copyTo(const QString &path);
@@ -19,7 +29,6 @@ public:
     void check(int result) const;
 
 private:
-    void snapshot(int version);
     std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> db_;
 };
 

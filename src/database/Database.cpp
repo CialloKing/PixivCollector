@@ -1,24 +1,20 @@
 #include "Database.h"
 
-#include <QDateTime>
-#include <QDir>
 #include <QFileInfo>
 #include <QUuid>
 
 namespace
 {
-constexpr int applicationId = 0x50495843; // PIXC
-constexpr int schemaVersion = 10;
-constexpr auto initialSchema = R"(
+// 拆分字面量以适应 MSVC 长度限制，建库时整段 SQL 在同一个事务内执行。
+constexpr auto schema = R"(
     CREATE TABLE library(uuid TEXT PRIMARY KEY, clean_exit INTEGER NOT NULL);
-    CREATE TABLE migration(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
     CREATE TABLE library_root(
         id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, identity TEXT NOT NULL UNIQUE,
         pattern TEXT NOT NULL, writable INTEGER NOT NULL DEFAULT 0, last_success INTEGER);
     CREATE UNIQUE INDEX default_root ON library_root(writable) WHERE writable = 1;
     CREATE TABLE work(
         id INTEGER PRIMARY KEY, site TEXT NOT NULL, external_id TEXT NOT NULL,
-        added_at INTEGER NOT NULL, UNIQUE(site, external_id));
+        added_at INTEGER NOT NULL, artist_id TEXT, UNIQUE(site, external_id));
     CREATE INDEX work_order ON work(added_at, id);
     CREATE TABLE page(
         work_id INTEGER REFERENCES work NOT NULL, page_no INTEGER NOT NULL CHECK(page_no >= 0),
@@ -33,29 +29,18 @@ constexpr auto initialSchema = R"(
         content_id INTEGER REFERENCES blob_content NOT NULL, work_id INTEGER REFERENCES work NOT NULL,
         page_no INTEGER, evidence TEXT NOT NULL, manual INTEGER NOT NULL DEFAULT 0,
         title TEXT NOT NULL, artist TEXT NOT NULL, metadata TEXT NOT NULL,
+        seen INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ok',
         UNIQUE(root_id, path_key), FOREIGN KEY(work_id, page_no) REFERENCES page);
     CREATE INDEX work_files ON file_location(work_id, page_no);
     CREATE INDEX content_files ON file_location(content_id);
-)";
-constexpr auto scanSchema = R"(
-    ALTER TABLE file_location ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE file_location ADD COLUMN status TEXT NOT NULL DEFAULT 'ok';
+
     CREATE TABLE hash_candidate(
         file_id INTEGER PRIMARY KEY REFERENCES file_location,
         pid TEXT NOT NULL, evidence TEXT NOT NULL);
-    -- 临时本地身份只为待识别文件占位。人工确认和摘要匹配后不能每轮都留下空作品。
-    CREATE TRIGGER release_local AFTER UPDATE OF work_id ON file_location
-    WHEN old.work_id <> new.work_id BEGIN
-        DELETE FROM work WHERE id=old.work_id AND site='local'
-            AND NOT EXISTS(SELECT 1 FROM file_location WHERE work_id=old.work_id);
-    END;
     CREATE TABLE scan_run(
         root_id INTEGER PRIMARY KEY REFERENCES library_root, generation INTEGER NOT NULL,
         state TEXT NOT NULL, full_scan INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');
-    INSERT INTO scan_run(root_id, generation, state) SELECT id, 0, 'new' FROM library_root;
-)";
 
-constexpr auto collectionSchema = R"(
     CREATE TABLE source_info(
         work_id INTEGER PRIMARY KEY REFERENCES work ON DELETE CASCADE,
         data TEXT NOT NULL, past_tags TEXT NOT NULL DEFAULT '[]');
@@ -67,9 +52,7 @@ constexpr auto collectionSchema = R"(
     CREATE TABLE file_operation(
         id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL REFERENCES file_location,
         source TEXT NOT NULL,target TEXT NOT NULL,hash TEXT NOT NULL,state TEXT NOT NULL);
-)";
 
-constexpr auto accountSchema = R"(
     -- 便携库只保存身份和选择。登录状态必须在本机重新验证。
     CREATE TABLE account(
         uid TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, profile TEXT NOT NULL UNIQUE,
@@ -86,10 +69,8 @@ constexpr auto accountSchema = R"(
         first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY(uid,work_id,kind),
         FOREIGN KEY(uid,work_id) REFERENCES account_work);
     CREATE INDEX origins_by_work ON work_origin(work_id,uid);
-    ALTER TABLE work ADD COLUMN artist_id TEXT;
-)";
-
-constexpr auto downloadSchema = R"(
+)"
+R"(
     CREATE TABLE task_run(
         id INTEGER PRIMARY KEY, uid TEXT NOT NULL REFERENCES account, entry TEXT NOT NULL,
         root_id INTEGER REFERENCES library_root, snapshot TEXT NOT NULL, created INTEGER NOT NULL,
@@ -106,11 +87,13 @@ constexpr auto downloadSchema = R"(
         data TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, selected INTEGER NOT NULL,
         state TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
         wake INTEGER NOT NULL DEFAULT 0, part TEXT NOT NULL UNIQUE, digest TEXT NOT NULL DEFAULT '',
+        received INTEGER NOT NULL DEFAULT 0,
         UNIQUE(run,pid,page), FOREIGN KEY(run,pid) REFERENCES discovery);
     CREATE INDEX pending_page ON task_page(run,state,wake);
     CREATE TABLE original(
         work_id INTEGER NOT NULL, page_no INTEGER NOT NULL, version TEXT NOT NULL,
         file_id INTEGER NOT NULL REFERENCES file_location, content_id INTEGER NOT NULL REFERENCES blob_content,
+        preferred INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(work_id,page_no,version), FOREIGN KEY(work_id,page_no) REFERENCES page);
     CREATE TABLE manifest(
         work_id INTEGER PRIMARY KEY REFERENCES work, root_id INTEGER NOT NULL REFERENCES library_root,
@@ -118,10 +101,7 @@ constexpr auto downloadSchema = R"(
     CREATE TABLE download_setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE task_artist(
         run INTEGER NOT NULL REFERENCES task_run, uid TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(run,uid));
-)";
 
-constexpr auto automationSchema = R"(
-    ALTER TABLE original ADD COLUMN preferred INTEGER NOT NULL DEFAULT 0;
     CREATE UNIQUE INDEX preferred_original ON original(work_id,page_no) WHERE preferred=1;
     -- 入口、账号、范围和规则固定在计划内。修改周期不会清空范围内的核对记录。
     CREATE TABLE task_plan(
@@ -145,9 +125,7 @@ constexpr auto automationSchema = R"(
     CREATE INDEX due_review ON reevaluation(state,due);
     CREATE INDEX running_review ON reevaluation(active);
     CREATE INDEX active_run ON task_run(phase,paused);
-)";
 
-constexpr auto reviewSchema = R"(
     -- 路径保留扫描时的识别依据。关联可单独移出，不把其他 PID 的标题改成主文件标题。
     CREATE TABLE file_ref(
         file_id INTEGER NOT NULL REFERENCES file_location ON DELETE CASCADE,
@@ -155,8 +133,6 @@ constexpr auto reviewSchema = R"(
         active INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL DEFAULT '', artist TEXT NOT NULL DEFAULT '',
         PRIMARY KEY(file_id,work_id,page));
     CREATE INDEX refs_by_work ON file_ref(work_id,page,file_id) WHERE active=1;
-    INSERT INTO file_ref(file_id,work_id,page)
-        SELECT id,work_id,coalesce(page_no,-1) FROM file_location;
     CREATE TRIGGER file_added AFTER INSERT ON file_location BEGIN
         INSERT INTO file_ref(file_id,work_id,page) VALUES(new.id,new.work_id,coalesce(new.page_no,-1));
     END;
@@ -167,7 +143,7 @@ constexpr auto reviewSchema = R"(
             (old.content_id<>new.content_id OR (work_id=old.work_id AND page=coalesce(old.page_no,-1)));
         INSERT OR IGNORE INTO file_ref(file_id,work_id,page) VALUES(new.id,new.work_id,coalesce(new.page_no,-1));
     END;
-    DROP TRIGGER release_local;
+    -- 仅在路径和共享引用都解除后，才可释放临时本地身份。
     CREATE TRIGGER release_local AFTER UPDATE OF work_id ON file_location
     WHEN old.work_id<>new.work_id BEGIN
         DELETE FROM work WHERE id=old.work_id AND site='local'
@@ -185,9 +161,8 @@ constexpr auto reviewSchema = R"(
         a INTEGER NOT NULL REFERENCES blob_content,b INTEGER NOT NULL REFERENCES blob_content,
         algorithm TEXT NOT NULL,distance INTEGER NOT NULL,decision TEXT NOT NULL,reviewed INTEGER NOT NULL,
         PRIMARY KEY(a,b,algorithm), CHECK(a<b));
-)";
-
-constexpr auto mediaSchema = R"(
+)"
+R"(
     CREATE TABLE availability(
         id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL REFERENCES work,
         uid TEXT NOT NULL REFERENCES account, checked INTEGER NOT NULL,
@@ -205,9 +180,7 @@ constexpr auto mediaSchema = R"(
         CHECK(kind='export' OR root_id IS NOT NULL));
     CREATE INDEX media_by_work ON media(work_id,kind,page,id);
     CREATE UNIQUE INDEX preferred_media ON media(work_id,kind,page) WHERE preferred=1;
-)";
 
-constexpr auto maintenanceSchema = R"(
     CREATE TABLE command_log(
         request TEXT PRIMARY KEY, digest TEXT NOT NULL, started INTEGER NOT NULL, result TEXT NOT NULL DEFAULT '');
     CREATE TABLE inspection(
@@ -219,18 +192,13 @@ constexpr auto maintenanceSchema = R"(
         status TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
     CREATE INDEX inspection_queue ON inspection_item(run,status,id);
     CREATE TABLE visit(work_id INTEGER PRIMARY KEY REFERENCES work ON DELETE CASCADE, viewed INTEGER NOT NULL);
-    ALTER TABLE task_page ADD COLUMN received INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE relocation(
         id INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES library_root,
         destination TEXT NOT NULL, moving INTEGER NOT NULL,
         state TEXT NOT NULL, UNIQUE(source,destination,moving));
-)";
 
-// 仅保存可从有效引用重建的汇总。写入可能来自独立扫描、下载连接，
-// 因此失效记录必须和业务变更一起提交或回滚。
-constexpr auto gallerySchema = R"(
+    -- 独立扫描和下载连接也会写入，汇总失效必须和业务变更一起提交或回滚。
     CREATE TABLE gallery_dirty(work_id INTEGER PRIMARY KEY);
-    INSERT INTO gallery_dirty SELECT id FROM work;
     CREATE TABLE gallery_root(root_id INTEGER PRIMARY KEY, offline INTEGER, state TEXT, generation INTEGER);
     CREATE TABLE gallery_group(
         work_id INTEGER PRIMARY KEY, count_files INTEGER, pages INTEGER, pending INTEGER,
@@ -272,6 +240,21 @@ qint64 scalar(Database &db, const char *sql)
     return query.number();
 }
 
+bool needsSchema(Database &db, bool create)
+{
+    const auto app = scalar(db, "PRAGMA application_id");
+    const auto version = scalar(db, "PRAGMA user_version");
+    if (app == Database::applicationId && version == Database::schemaVersion)
+    {
+        return false;
+    }
+    if (create && app == 0 && version == 0 && !Query(db, "SELECT 1 FROM sqlite_schema").next())
+    {
+        return true;
+    }
+    throw Database::FormatError("图库格式不兼容，请保留原库，选择新文件重新建立索引。");
+}
+
 void verify(Database &db)
 {
     Query check(db, "PRAGMA quick_check");
@@ -292,6 +275,10 @@ Database::Database(const QString &path, bool create, bool readOnly)
     check(result);
     check(sqlite3_busy_timeout(db, 3000));
     script("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
+    // 拒绝不兼容的库时，关闭最后一个连接也不能把残留 WAL 写回主文件。
+    check(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr));
+    needsSchema(*this, create && !readOnly);
+    check(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 0, nullptr));
 }
 
 void Database::check(int result) const
@@ -305,18 +292,6 @@ void Database::check(int result) const
 void Database::script(const char *sql)
 {
     check(sqlite3_exec(handle(), sql, nullptr, nullptr, nullptr));
-}
-
-void Database::snapshot(int version)
-{
-    const QFileInfo source(QString::fromUtf8(sqlite3_db_filename(handle(), "main")));
-    const auto path = source.absoluteDir().filePath("backups/" + source.fileName()
-        + QString(".v%1-%2.db").arg(version).arg(QUuid::createUuid().toString(QUuid::Id128)));
-    if (!source.absoluteDir().mkpath("backups"))
-    {
-        throw std::runtime_error("无法创建升级备份目录。");
-    }
-    copyTo(path);
 }
 
 void Database::copyTo(const QString &path)
@@ -336,79 +311,24 @@ void Database::copyTo(const QString &path)
     copy.check(sqlite3_backup_finish(backup));
     if (result != SQLITE_DONE)
     {
-        throw std::runtime_error("未能完整备份旧图库。");
+        throw std::runtime_error("未能完整备份图库。");
     }
     verify(copy);
 }
 
 void Database::initialize()
 {
-    const int version = int(scalar(*this, "PRAGMA user_version"));
-    const auto app = scalar(*this, "PRAGMA application_id");
-    if (version > schemaVersion)
-    {
-        throw std::runtime_error("图库由更高版本创建，请升级应用。");
-    }
-    if (version == 0 ? app != 0 || scalar(*this, "SELECT count(*) FROM sqlite_schema") != 0
-                     : app != applicationId || version < 0)
-    {
-        throw std::runtime_error("无法识别此图库，已停止写入。");
-    }
-    const bool unclean = version && !scalar(*this, "SELECT clean_exit FROM library WHERE length(uuid)=36");
-    if (version && version < schemaVersion)
-    {
-        snapshot(version);
-    }
+    const bool fresh = needsSchema(*this, true);
     script("PRAGMA journal_mode=WAL;");
     Transaction transaction(*this);
-    for (int i = version + 1; i <= schemaVersion; ++i)
+    if (fresh)
     {
-        if (i == 1)
-        {
-            script(initialSchema);
-            script(("PRAGMA application_id=" + QByteArray::number(applicationId)).constData());
-            Query(*this, "INSERT INTO library VALUES(?,1)", QUuid::createUuid().toString(QUuid::WithoutBraces)).next();
-        }
-        else if (i == 2)
-        {
-            script(scanSchema);
-        }
-        else if (i == 3)
-        {
-            script(collectionSchema);
-        }
-        else if (i == 4)
-        {
-            script(accountSchema);
-        }
-        else if (i == 5)
-        {
-            script(downloadSchema);
-        }
-        else if (i == 6)
-        {
-            script(automationSchema);
-        }
-        else if (i == 7)
-        {
-            script(reviewSchema);
-        }
-        else if (i == 8)
-        {
-            script(mediaSchema);
-        }
-        else if (i == 9)
-        {
-            script(maintenanceSchema);
-        }
-        else if (i == 10)
-        {
-            script(gallerySchema);
-        }
-        Query(*this, "INSERT INTO migration VALUES(?,?)", i, QDateTime::currentMSecsSinceEpoch()).next();
-        script(("PRAGMA user_version=" + QByteArray::number(i)).constData());
+        script(schema);
+        script(("PRAGMA application_id=" + QByteArray::number(applicationId)).constData());
+        script(("PRAGMA user_version=" + QByteArray::number(schemaVersion)).constData());
+        Query(*this, "INSERT INTO library VALUES(?,1)", QUuid::createUuid().toString(QUuid::WithoutBraces)).next();
     }
-    if (version != schemaVersion || unclean)
+    if (fresh || !scalar(*this, "SELECT clean_exit FROM library WHERE length(uuid)=36"))
     {
         verify(*this);
     }

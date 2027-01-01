@@ -255,10 +255,7 @@ void store(Database &db, qint64 root, qint64 generation, const Image &image,
     {
         saveSource(db, work, clues.pid, clues.source);
     }
-    // 旧版下载只记录了编码尺寸，全量复查时按显示方向修正。
-    Query(db, "INSERT INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?) "
-        "ON CONFLICT(sha256,bytes) DO UPDATE SET width=excluded.width,height=excluded.height "
-        "WHERE width<>excluded.width OR height<>excluded.height",
+    Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
         image.hash, image.bytes, image.format, image.size.width(), image.size.height()).next();
     Query(db, R"(
         INSERT INTO file_location(root_id,path,path_key,stamp,sidecar,seen,work_id,page_no,manual,

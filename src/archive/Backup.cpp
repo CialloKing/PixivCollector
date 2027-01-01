@@ -37,7 +37,7 @@ QString snapshot(Database &db, const QString &target, bool restoring)
         Database copy(path);
         if (restoring)
         {
-            // 仅迁移副本，并解除本机浏览器目录绑定，避免切库后自动联网。
+            // 仅在副本上解除本机浏览器目录绑定，避免切库后自动联网。
             copy.initialize();
             copy.script(R"(
                 UPDATE account SET profile=lower(hex(randomblob(16))),verified_at=0;
@@ -81,6 +81,20 @@ void rotate(const QDir &dir, const QString &prefix, const QString &id)
         {
             continue;
         }
+        const auto path = dir.filePath(file);
+        try
+        {
+            Database old(canonicalDatabase(path), false, true);
+            if (identifier(old) != id)
+            {
+                continue;
+            }
+        }
+        catch (const Database::FormatError &)
+        {
+            // 其他格式的文件不参与保留计数，也不能由当前版本清理。
+            continue;
+        }
         const auto week = date.addDays(1 - date.dayOfWeek());
         const auto month = date.addDays(1 - date.day());
         const bool keep = ++days <= 7 || (weeks.size() < 4 && !weeks.contains(week))
@@ -89,12 +103,7 @@ void rotate(const QDir &dir, const QString &prefix, const QString &id)
         months.insert(month);
         if (!keep)
         {
-            const auto path = dir.filePath(file);
-            Database old(canonicalDatabase(path), false, true);
-            if (identifier(old) == id)
-            {
-                expired.append(path);
-            }
+            expired.append(path);
         }
     }
     for (const auto &path : expired)

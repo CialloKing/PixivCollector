@@ -216,7 +216,7 @@ Library::Library(const QString &path, const Settings *settings, Backup mode)
     )");
     if (settings_ && mode == Backup::Background)
     {
-        // 升级前快照仍由 initialize 同步完成。每日校验只使用独立只读连接。
+        // 每日快照使用独立只读连接，避免阻塞图库首屏。
         const bool create = settings_->values().value("library").toObject().value("backups").toString().trimmed().isEmpty();
         daily = QtConcurrent::run([path = path_, folder = backupFolder(*this), create, date = QDate::currentDate()]()
         {

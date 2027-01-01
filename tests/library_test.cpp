@@ -592,45 +592,41 @@ private slots:
         QCOMPARE(findings(db, inspectLibrary(path, options, control)).size(), 1);
     }
 
-    void migration()
+    void databaseFormat()
     {
         QTemporaryDir dir;
-        Database db(dir.filePath("图库.db"), true);
-        db.initialize();
-        db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
-                  "DROP TABLE gallery_group; DROP TABLE gallery_dirty; DROP TABLE gallery_root;"
-                  "DROP INDEX location_stamp; DROP TRIGGER location_update;"
-                  "DROP TABLE media; DROP TABLE availability;"
-                  "DROP TABLE command_log; DROP TABLE inspection_item; DROP TABLE inspection;"
-                  "DROP TABLE visit; DROP TABLE relocation;"
-                  "DROP TABLE similarity_review; DROP TABLE fingerprint; DROP TABLE exclusion;"
-                  "DROP TRIGGER release_local; DROP TRIGGER file_changed; DROP TRIGGER file_added; DROP TABLE file_ref;"
-                  "DROP TABLE reevaluation; DROP TABLE plan_item; DROP TABLE plan_run; DROP TABLE task_plan;"
-                  "DROP TABLE task_artist; DROP TABLE task_page; DROP TABLE discovery; DROP TABLE task_run;"
-                  "DROP TABLE original; DROP TABLE manifest; DROP TABLE download_setting;"
-                  "DROP TABLE work_origin; DROP TABLE account_work; DROP TABLE account_artist;"
-                  "DROP TABLE account; ALTER TABLE work DROP COLUMN artist_id;"
-                  "DROP TABLE source_info; DROP TABLE local_work; DROP TABLE dictionary;"
-                  "DROP TABLE smart_collection; DROP TABLE file_operation;"
-                  "DROP TABLE scan_run; DROP TABLE hash_candidate;"
-                  "ALTER TABLE file_location DROP COLUMN seen;"
-                  "ALTER TABLE file_location DROP COLUMN status; DELETE FROM migration WHERE version>=2;"
-                  "INSERT INTO library_root(id,path,identity,pattern) VALUES(1,'test','id','');"
-                  "PRAGMA user_version=1;");
-        // 升级冲突必须回滚已执行的 ALTER TABLE，旧版仍能打开。
-        db.script("CREATE TABLE scan_run(dummy)");
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, db.initialize());
-        QVERIFY(!Query(db, "SELECT 1 FROM pragma_table_info('file_location') WHERE name='seen'").next());
-        db.script("DROP TABLE scan_run");
-        db.initialize();
-        QVERIFY(Query(db, "SELECT 1 FROM scan_run WHERE root_id=1 AND state='new'").next());
-        const QDir backups(dir.filePath("backups"));
-        QCOMPARE(backups.entryList(QDir::Files).size(), 2);
-        Database copy(backups.filePath(backups.entryList(QDir::Files).first()));
-        QVERIFY(Query(copy, "SELECT 1 FROM pragma_user_version WHERE user_version=1").next());
-        db.script("PRAGMA user_version=99");
-        QVERIFY_THROWS_EXCEPTION(std::runtime_error, db.initialize());
-        QVERIFY(Query(db, "SELECT 1 FROM pragma_user_version WHERE user_version=99").next());
+        const auto path = dir.filePath("图库.db");
+        {
+            Library library(path);
+            auto &db = library.database();
+            db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title)");
+            QVERIFY(Query(db, "SELECT 1 FROM pragma_application_id WHERE application_id=0x50435631").next());
+            QVERIFY(Query(db, "SELECT 1 FROM pragma_user_version WHERE user_version=1").next());
+            QVERIFY(!Query(db, "SELECT 1 FROM sqlite_schema WHERE name='migration'").next());
+        }
+        Library reopened(path);
+        const auto target = dir.filePath("恢复.db");
+        const auto reject = [&](const QString &name, const QByteArray &header)
+        {
+            const auto file = dir.filePath(name);
+            {
+                Database sample(file, true);
+                sample.script("CREATE TABLE marker(id INTEGER)");
+                sample.script(header.constData());
+            }
+            QVERIFY_THROWS_EXCEPTION(Database::FormatError, Library(file, nullptr));
+            QVERIFY_THROWS_EXCEPTION(Database::FormatError, Database(file, false));
+            QVERIFY_THROWS_EXCEPTION(Database::FormatError, restoreSnapshot(file, target));
+        };
+        for (int version = 1; version <= 10; ++version)
+        {
+            reject(QString("开发版%1.db").arg(version),
+                "PRAGMA application_id=0x50495843; PRAGMA user_version=" + QByteArray::number(version));
+        }
+        reject("未知版本.db", "PRAGMA application_id=0x50435631; PRAGMA user_version=2");
+        reject("无标识.db", "");
+        QVERIFY(!QFileInfo::exists(target));
+        QVERIFY(!QDir(dir.filePath("backups")).exists());
     }
 };
 
