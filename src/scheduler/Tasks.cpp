@@ -352,7 +352,7 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
         const bool excluded = previous && Query(db_, R"(
             SELECT 1 FROM task_page WHERE run=? AND pid=? AND page=? AND selected=0 AND reason LIKE '手动排除%')",
             previous, pid, i).next();
-        const auto reason = exclusionReason(db_, pid, work.value("artistId").toString(), i);
+        const auto reason = exclusionReason(db_, pid, uid, i);
         if (!reason.isEmpty())
         {
             decision.match = 0;

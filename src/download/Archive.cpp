@@ -176,11 +176,9 @@ bool shareFile(Database &db, qint64 work, int page, const QString &version, cons
         {
             continue;
         }
-        // 共享之后，即使出现多份指向同一路径的 JSON，也不能让复扫覆盖原归属。
         const auto file = copy.file.id;
         Query(db, "INSERT OR IGNORE INTO page VALUES(?,?)", work, page).next();
-        Query(db, "UPDATE file_location SET manual=1 WHERE id=?", file).next();
-        Query(db, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
+        pinLocation(db, file);
         Query(db, "INSERT INTO file_ref(file_id,work_id,page) VALUES(?,?,?) "
             "ON CONFLICT(file_id,work_id,page) DO UPDATE SET active=1", file, work, page).next();
         Query(db, "INSERT OR REPLACE INTO original(work_id,page_no,version,file_id,content_id) VALUES(?,?,?,?,?)",

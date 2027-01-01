@@ -2,16 +2,10 @@
 
 namespace
 {
-void pin(Database &db, qint64 file)
-{
-    Query(db, "UPDATE file_location SET manual=1 WHERE id=?", file).next();
-    Query(db, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
-}
-
 void unify(Database &db, const Copy &item, qint64 keep)
 {
     const auto file = item.file.id;
-    pin(db, keep);
+    pinLocation(db, keep);
     Query(db, R"(
         INSERT INTO file_ref(file_id,work_id,page,title,artist)
         SELECT ?,x.work_id,x.page,CASE WHEN x.work_id=f.work_id THEN f.title ELSE x.title END,
@@ -87,7 +81,8 @@ CopyPlan planCopy(const QList<Copy> &group, CopyAction action, int index, int re
     {
         plan.last = std::none_of(group.cbegin(), group.cend(), [&](const Copy &other)
         {
-            return other.file.id != item.file.id && other.content == item.content && verified(other.file);
+            return other.file.id != item.file.id && other.content == item.content
+                && other.activeCount() && verified(other.file);
         });
     }
     return plan;
@@ -135,7 +130,7 @@ void applyCopy(Database &db, const CopyPlan &plan, bool confirmedLast, bool (*re
             {
                 throw std::runtime_error("文件离线、已改变或摘要不符，已停止操作。");
             }
-            pin(db, file.id);
+            pinLocation(db, file.id);
             if (action == CopyAction::Unify)
             {
                 unify(db, item, group.at(plan.keep).file.id);

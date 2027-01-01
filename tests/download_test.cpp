@@ -1,4 +1,5 @@
 #include "download/Input.h"
+#include "library/Copies.h"
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
 #include "scheduler/Tasks.h"
@@ -340,6 +341,23 @@ private slots:
         queue();
         QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE id=4 AND state='skipped' AND reason='已忽略此页'").next());
         QCOMPARE(hits, 2);
+        auto &db = library.database();
+        db.script("DELETE FROM exclusion");
+        const auto content = duplicateContents(db).first();
+        applyCopy(db, planCopy(copies(db, content), CopyAction::Remove, 0, 0));
+        QVERIFY(library.gallery().cards.first().cover.available());
+        const auto moveAside = [](const Location &file)
+        {
+            return QFile::rename(file.path(), file.path() + ".bin");
+        };
+        applyCopy(db, planCopy(copies(db, content), CopyAction::Trash, 0, 0), true, moveAside);
+        queue();
+        QCOMPARE(archive(job, serve).state, Network::Result::Success);
+        QCOMPARE(hits, 3);
+        QVERIFY(library.gallery().cards.first().cover.available());
+        queue();
+        QCOMPARE(archive(job, serve).state, Network::Result::Success);
+        QCOMPARE(hits, 3);
     }
 
     void preview()

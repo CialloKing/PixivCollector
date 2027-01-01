@@ -29,6 +29,13 @@ bool verified(const Location &file)
     }
 }
 
+void pinLocation(Database &db, qint64 file)
+{
+    // 多个 PID 可指向同一张图片，不能让复扫根据其中一份 JSON 重置归属。
+    Query(db, "UPDATE file_location SET manual=1 WHERE id=?", file).next();
+    Query(db, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
+}
+
 int Copy::activeCount() const
 {
     return int(std::count_if(refs.cbegin(), refs.cend(), [](const Reference &ref)

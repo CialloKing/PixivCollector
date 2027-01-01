@@ -28,6 +28,7 @@ struct Copy
 
 QString fileDigest(const QString &path);
 bool verified(const Location &file);
+void pinLocation(Database &db, qint64 file);
 QList<Copy> copies(Database &db, qint64 content);
 QList<qint64> duplicateContents(Database &db);
 QString exclusionReason(Database &db, const QString &pid, const QString &artist, int page);
