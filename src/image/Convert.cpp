@@ -295,7 +295,8 @@ void Conversion::write(const QStringList &paths, const QString &format, const Ro
     output.file.relative = root.id ? QDir(root.path).relativeFilePath(paths.first()) : paths.first();
     check(stop);
     if (!QFileInfo(staged).size() || identity != directoryIdentity(directory)
-        || (root.id && checkedPath(root, output.file.relative) != paths.first()))
+        || (root.id && (checkedPath(root, output.file.relative) != paths.first()
+            || !asset.file.available() || !table(asset).available())))
     {
         throw std::runtime_error("输出为空或目录已变化。");
     }
@@ -349,19 +350,12 @@ void convert(Database &db, const Media &asset, const QString &directory, const Q
     conversion.write(targets(asset, directory, format), format);
 }
 
-void convertDownload(Database &db, qint64 work, const Root &root, const QString &relative,
+void convertDownload(Database &db, const Package &package, const Root &root, const QString &relative,
     const QJsonValue &formats, const std::atomic_bool &stop, const QString &scratch)
 {
-    const auto existing = versions(db, work);
-    const auto current = std::find_if(existing.cbegin(), existing.cend(), [](const Media &item)
-    {
-        return item.kind == "ugoira" && item.preferred;
-    });
-    if (current == existing.cend())
-    {
-        throw std::runtime_error("找不到已归档的动图。");
-    }
-    Conversion conversion(db, *current, stop, scratch);
+    // 新包复用刚校验的帧。旧包在确实要补做时才解压，绑定本次选中的版本。
+    Conversion conversion(db, package.media, stop, scratch, package.animation);
+    const auto existing = versions(db, package.media.work);
     QStringList failures;
     for (const auto &format : selectedFormats(formats))
     {
@@ -369,7 +363,7 @@ void convertDownload(Database &db, qint64 work, const Root &root, const QString 
         const auto target = relative.left(relative.lastIndexOf('.') + 1) + format;
         if (std::any_of(existing.cbegin(), existing.cend(), [&](const Media &item)
             {
-                return item.parent == current->id && item.root == root.id && item.file.relative == target
+                return item.parent == package.media.id && item.root == root.id && item.file.relative == target
                     && item.details.value("format") == format && verified(item.file);
             }))
         {

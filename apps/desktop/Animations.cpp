@@ -345,7 +345,7 @@ void MainWindow::animations(bool open)
         background(&dialog, "正在核对动图…", [&](const std::atomic_bool &stop)
         {
             Database db(database);
-            focus = Ugoira::save(db, root, pid, QString(), package, timeline, "local", &stop);
+            focus = Ugoira::save(db, root, pid, QString(), package, timeline, "local", &stop).media.work;
         });
         reload();
     });

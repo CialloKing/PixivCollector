@@ -50,7 +50,7 @@ Animation load(const Media &media, const std::atomic_bool *stop)
     return open(zip, timeline, stop);
 }
 
-qint64 save(Database &db, const Root &root, const QString &pid, const QString &relative,
+Package save(Database &db, const Root &root, const QString &pid, const QString &relative,
     const QByteArray &zip, const QByteArray &timeline, const QString &source, const std::atomic_bool *stop,
     QJsonObject embedded)
 {
@@ -58,7 +58,9 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
     {
         throw std::invalid_argument("需要有效的 PID。");
     }
-    const auto animation = open(zip, timeline, stop);
+    Package result;
+    auto &animation = result.animation;
+    animation = open(zip, timeline, stop);
     auto package = zip;
     if (!embedded.isEmpty())
     {
@@ -98,12 +100,17 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
         info.insert("frames", frames(timeline));
         metadata.insert("ugoiraInfo", info);
     }
-    Media media;
+    auto &media = result.media;
+    media.pid = pid;
+    media.root = root.id;
     media.kind = "ugoira";
     media.preferred = true;
     auto &file = media.file;
     file.page = 0;
     file.root = root.path;
+    file.identity = root.identity;
+    file.status = "ok";
+    file.bytes = package.size();
     file.hash = hash(package);
     file.size = animation.size;
     const auto digest = hash(timeline);
@@ -152,7 +159,7 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
     }
     else
     {
-        recordMedia(db, media, root.id);
+        media.id = recordMedia(db, media, root.id);
     }
     if (source == "local")
     {
@@ -164,6 +171,7 @@ qint64 save(Database &db, const Root &root, const QString &pid, const QString &r
         updateManifest(db, media.work, root.id);
     }
     tx.commit();
-    return media.work;
+    file.id = -media.id;
+    return result;
 }
 }

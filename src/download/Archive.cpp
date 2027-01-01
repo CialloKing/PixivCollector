@@ -142,7 +142,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         throw std::runtime_error("原图路径或来源与快照不符。");
     }
     bool reuse = false;
-    qint64 package = 0;
+    Ugoira::Package package;
     QByteArray timeline;
     if (animated)
     {
@@ -163,7 +163,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
                 && asset.details.value("timelineHash") == page.value("timelineHash")
                 && verified(asset.file) && verified(Ugoira::table(asset)))
             {
-                package = asset.id;
+                package.media = asset;
                 reuse = true;
                 break;
             }
@@ -289,7 +289,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
                 }
                 const auto embedded = job.run.options.value("embedTimeline").toBool(true)
                     ? BatchDownloader::animationInfo(info) : QJsonObject();
-                Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop, embedded);
+                package = Ugoira::save(db, root, job.pid, relative, zip, timeline, version, &job.budget->stop, embedded);
             }
             catch (const std::exception &)
             {
@@ -328,11 +328,10 @@ Result process(const Job &job, Transfer transfer, Database &db)
     }
     QMutexLocker lock(&writer);
     // 只有经过磁盘校验的版本才能成为当前版本，也允许站点恢复先前的原图。
-    if (package)
+    if (animated && reuse)
     {
         Transaction tx(db);
-        Query(db, "UPDATE media SET preferred=0 WHERE work_id=? AND kind='ugoira'", work).next();
-        Query(db, "UPDATE media SET preferred=1 WHERE id=?", package).next();
+        preferMedia(db, package.media);
         tx.commit();
     }
     else if (!animated)
@@ -353,7 +352,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         lock.unlock();
         try
         {
-            Ugoira::convertDownload(db, work, root, relative, options.value("ugoiraFormats"), job.budget->stop, job.scratch);
+            Ugoira::convertDownload(db, package, root, relative, options.value("ugoiraFormats"), job.budget->stop, job.scratch);
         }
         catch (const std::exception &e)
         {
