@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Search.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -204,6 +205,7 @@ void Library::saveCollection(const QString &name, const QString &expression)
     {
         throw std::runtime_error("智能分类名称与条件不能为空。");
     }
+    const Search validated(expression);
     Query(*db_, "INSERT OR REPLACE INTO smart_collection VALUES(?,?)", name.trimmed(), expression).next();
 }
 

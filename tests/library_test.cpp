@@ -2,6 +2,7 @@
 #include "library/Recognition.h"
 #include "library/Library.h"
 #include "library/Scan.h"
+#include "library/Search.h"
 
 #include <QImageReader>
 #include <QTemporaryDir>
@@ -13,6 +14,31 @@ class LibraryTest : public QObject
     Q_OBJECT
 
 private slots:
+    void search()
+    {
+        Card item;
+        item.tags << "猫耳";
+        item.artist = "初音 未来";
+        item.pid = "123";
+        item.marks.rating = 4;
+        item.source.insert("publishedAt", "2026-03-31");
+        item.source.insert("pageCount", 8);
+        item.source.insert("type", "manga");
+        item.source.insert("ai", false);
+        item.cover.size = QSize(2000, 3000);
+        QVERIFY(Search("猫 初音").matches(item));
+        QVERIFY(!Search("tag:猫").matches(item));
+        QVERIFY(Search(item.link()).matches(item));
+        const Search query(R"((artist:"初音 未来" OR tag:猫) -tag:海 rating:>=4 type:manga pages:8
+            status:incomplete date:2025..2026 ai:false width:>1920)");
+        QVERIFY(query.matches(item));
+        QVERIFY(Search(Search::expression(query.rules())).matches(item));
+        item.source.remove("ai");
+        QVERIFY(!query.matches(item));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, Search("坏字段:猫"));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, Search("a OR (tag:猫"));
+    }
+
     void import()
     {
         QTemporaryDir dir;
