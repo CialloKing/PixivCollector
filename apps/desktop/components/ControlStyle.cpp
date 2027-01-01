@@ -8,6 +8,7 @@
 #include <QDialogButtonBox>
 #include <QFocusEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QProxyStyle>
 #include <QStyledItemDelegate>
 #include <QStyleOption>
@@ -55,6 +56,7 @@ public:
             item.palette.setColor(QPalette::Text, accent);
             painter->setPen(QPen(accent, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter->translate(item.rect.right() - px(14), item.rect.center().y());
+            painter->scale(zoom, zoom);
             painter->drawPolyline(QPolygon() << QPoint(-4, 0) << QPoint(-1, 3) << QPoint(4, -4));
         }
         painter->restore();
@@ -316,8 +318,10 @@ void Style::configureControls(int scale, int height)
     zoom = scale / 100.0;
     rowHeight = height;
     // QSS 会包装底层风格，预览时保留同一个代理及其事件过滤器。
-    if (qApp->styleSheet().isEmpty())
+    static QPointer<ControlStyle> controls;
+    if (!controls)
     {
-        qApp->setStyle(new ControlStyle);
+        controls = new ControlStyle;
+        qApp->setStyle(controls);
     }
 }

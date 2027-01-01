@@ -143,14 +143,29 @@ QPalette themePalette(bool dark, const QColor &accent)
     return palette;
 }
 
-QIcon glyph(const QString &name, bool solid = false)
+QPixmap glyphImage(const QString &name, const QColor &color)
 {
-    const auto color = qApp->palette().color(solid ? QPalette::HighlightedText : QPalette::PlaceholderText);
     const QString source = QString(R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
         <path fill="none" stroke="%1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="%2"/>
         </svg>)").arg(color.name(), paths.value(name));
     QSvgRenderer svg(source.toUtf8());
-    return QIcon(render(svg, QSize(24, 24)));
+    return render(svg, QSize(24, 24));
+}
+
+QIcon glyph(const QString &name, const QString &role = QString())
+{
+    const auto palette = qApp->palette();
+    const bool primary = role == "primary";
+    QIcon icon(glyphImage(name, primary ? palette.highlightedText().color() : palette.placeholderText().color()));
+    if (role == "nav")
+    {
+        icon.addPixmap(glyphImage(name, palette.highlight().color()), QIcon::Normal, QIcon::On);
+    }
+    if (primary)
+    {
+        icon.addPixmap(glyphImage(name, palette.placeholderText().color()), QIcon::Disabled);
+    }
+    return icon;
 }
 }
 
@@ -173,7 +188,7 @@ void refreshIcon(QPushButton &button)
     const auto role = button.property("role").toString();
     const int size = qMax(14, qRound(qApp->font().pixelSize() * 1.3));
     button.setIconSize(QSize(size, size));
-    button.setIcon(glyph(name, role == "primary"));
+    button.setIcon(glyph(name, role));
 }
 
 void setupSearch(QLineEdit &field, const QString &prompt)
@@ -218,7 +233,6 @@ void applyTheme(bool dark, const QString &density, int scale, const QString &pag
     css.replace("@danger", danger.name())
         .replace("@warning", mix(palette.base().color(), danger, 9).name())
         .replace("@success", dark ? "#77dab2" : "#14734d")
-        .replace("@brand", accent.name())
         .replace("@accent", accent.name())
         .replace("@hover", mix(accent, dark ? Qt::white : Qt::black, 15).name())
         .replace("@onAccent", palette.highlightedText().color().name())

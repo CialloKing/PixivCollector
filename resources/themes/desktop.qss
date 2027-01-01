@@ -3,4 +3,8 @@ QFrame[role="panel"], QFrame#header, QFrame#footer, QWidget#navigation { backgro
 QFrame#header { border-bottom: 1px solid @line; }
 QFrame#footer { border-top: 1px solid @line; }
 QSplitter::handle { background: @line; }
-QSplitter::handle:hover { background: @brand; }
+QSplitter::handle:hover { background: @accent; }
+QScrollArea#sidebar { background: @panel; }
+QScrollArea#sidebar QScrollBar:vertical { width: 7px; }
+QScrollArea#sidebar QScrollBar::handle:vertical { background: @line; border-radius: 3px; margin: 2px 1px; }
+QScrollArea#sidebar QScrollBar::handle:vertical:hover { background: @secondary; }

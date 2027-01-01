@@ -32,7 +32,7 @@ QWidget *navigation()
     list->setObjectName("navigation");
     auto *rows = new QVBoxLayout(list);
     rows->setContentsMargins(12, 12, 12, 16);
-    rows->setSpacing(2);
+    rows->setSpacing(1);
     auto *home = button("首页", "home", Style::Button::Nav);
     home->setObjectName("home");
     rows->addWidget(home);
@@ -77,6 +77,7 @@ QWidget *navigation()
     rows->addWidget(manage);
     rows->addStretch();
     auto *scroll = new QScrollArea;
+    scroll->setObjectName("sidebar");
     scroll->setWidgetResizable(true);
     scroll->setWidget(list);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
