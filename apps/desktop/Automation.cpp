@@ -4,6 +4,7 @@
 #include <QDialog>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSystemTrayIcon>
@@ -17,6 +18,30 @@ QString date(qint64 at, const QTimeZone &zone = QTimeZone::systemTimeZone())
     return at ? QDateTime::fromSecsSinceEpoch(at, zone).toString("yyyy-MM-dd HH:mm") : "—";
 }
 
+QString period(const Schedule &schedule)
+{
+    const auto &mode = schedule.trigger;
+    if (mode == "间隔")
+    {
+        return "每 " + schedule.expression + " 分钟";
+    }
+    if (mode == "Cron")
+    {
+        return "Cron " + schedule.expression;
+    }
+    const auto fields = schedule.expression.split(' ');
+    if (fields.size() != 5)
+    {
+        return mode;
+    }
+    const auto time = QTime(fields[1].toInt(), fields[0].toInt()).toString("HH:mm");
+    if (mode == "每周")
+    {
+        return "每" + QLocale(QLocale::Chinese).dayName(fields[4].toInt(), QLocale::ShortFormat) + " " + time;
+    }
+    return mode + (mode == "每月" ? " " + fields[2] + " 日 " : " ") + time;
+}
+
 void reviews(QWidget *parent, Database &db, Tasks &tasks)
 {
     QDialog dialog(parent);
@@ -25,6 +50,7 @@ void reviews(QWidget *parent, Database &db, Tasks &tasks)
     auto *column = new QVBoxLayout(&dialog);
     column->addWidget(Style::label("按投稿时间计算，本机时间显示。达标后自动下载，过期时点合并一次。", "note"));
     QTreeWidget list;
+    list.setObjectName("reviews");
     list.setHeaderLabels(QStringList() << "任务 / 账号" << "作品" << "下次重评" << "最近判断");
     list.setColumnWidth(0, 160);
     list.setColumnWidth(1, 110);
@@ -179,7 +205,7 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
                 notes << QString("计划 #%1").arg(rows.number()) << options.value("mode").toString() << history
                     << options.value("begin").toString() << options.value("end").toString()
                     << (preset.isEmpty() ? "无筛选" : "规则 v1 · " + preset.value("mode").toString())
-                    << plan.schedule.trigger + " " + plan.schedule.expression
+                    << period(plan.schedule)
                     << "下次触发 " + date(due, zone) << "完整核对 " + date(full, zone) << plan.note << rows.text(14);
                 if (rows.number(18))
                 {

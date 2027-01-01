@@ -242,8 +242,8 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         count.setVisible(history == "最新 N 件");
         begin.setVisible(history == "日期范围");
         end.setVisible(history == "日期范围");
-        root.setEnabled(!catalog);
-        days->setEnabled(!catalog);
+        form->setRowVisible(&root, !catalog);
+        form->setRowVisible(days, !catalog);
         const auto scale = history == "最新 N 件" ? QString("首次最多 %1 件").arg(size * count.value())
             : history == "仅未来" ? QString("不补历史，按投稿时间核对") : QString("作品数待核对");
         estimate->setText(QString("%1 位画师 · %2 · %3\n已有订阅将跳过。取消线上关注不影响这里的订阅。")
@@ -296,7 +296,7 @@ void subscribe(QWidget *parent, Library &library, Tasks &tasks, const QString &u
         options.insert("history", history);
         options.insert("latest", count.value());
         options.insert("mode", history == "仅建档" ? "仅建档" : "直接下载");
-        options.insert("reviewDays", days->isEnabled() ? days->text().trimmed() : QString(""));
+        options.insert("reviewDays", history != "仅建档" ? days->text().trimmed() : QString(""));
         if (history == "日期范围")
         {
             options.insert("begin", begin.date().toString(Qt::ISODate));

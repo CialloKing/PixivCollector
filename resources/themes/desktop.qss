@@ -47,15 +47,18 @@ QPushButton:pressed:enabled { background: @line; }
 QPushButton:focus, QComboBox:focus { border: 1px solid #3478f6; }
 QScrollArea { border: none; }
 QPlainTextEdit { background: @background; color: @text; border: none; border-radius: 6px; padding: 5px; font-size: @smallpx; }
-QPlainTextEdit#taskInput, QDialog#newTask QLineEdit, QDialog#downloadFilters QLineEdit,
+QPlainTextEdit#taskInput, QPlainTextEdit#artistIds, QDialog#newTask QLineEdit, QDialog#downloadFilters QLineEdit,
+QDialog#subscribe > QLineEdit, QDialog#schedule > QLineEdit,
+QDialog#subscribe QAbstractSpinBox, QDialog#schedule QAbstractSpinBox,
 QDialog#downloadNetwork QLineEdit, QDialog#downloadNetwork QSpinBox, QDialog#newTask QSpinBox {
     background: @panel; color: @text; border: 1px solid @line; border-radius: 6px;
 }
-QTreeWidget#taskPages, QDialog#downloadFilters QTreeWidget {
+QTreeWidget#taskPages, QDialog#downloadFilters QTreeWidget, QTreeWidget#plans, QTreeWidget#reviews {
     background: @panel; color: @text; border: 1px solid @line;
     selection-background-color: @selected; selection-color: @text;
 }
-QTreeWidget#taskPages::item, QDialog#downloadFilters QTreeWidget::item { padding: 4px; }
+QTreeWidget#taskPages::item, QDialog#downloadFilters QTreeWidget::item,
+QTreeWidget#plans::item, QTreeWidget#reviews::item { padding: 4px; }
 QScrollBar:vertical { background: @panel; width: 8px; }
 QScrollBar::handle:vertical { background: @line; border-radius: 4px; min-height: 32px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
