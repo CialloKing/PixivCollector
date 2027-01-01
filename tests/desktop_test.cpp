@@ -17,6 +17,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QDoubleSpinBox>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPushButton>
@@ -68,6 +69,47 @@ private slots:
         QVERIFY(!LoginView::allowed(QUrl("http://accounts.pixiv.net/")));
         QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net:8443/")));
         QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
+    }
+
+    void refreshEstimate()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        QDir root(dir.filePath("images"));
+        QVERIFY(root.mkpath("."));
+        QImage image(8, 6, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(root.filePath("11_p0.png")));
+        QVERIFY(image.save(root.filePath("11_p1.png")));
+        QVERIFY(image.save(root.filePath("12_p0.png")));
+        ScanControl scan;
+        scanRoot(library.databasePath(), library.addRoot(root.path()), false, scan);
+        Engine engine(library);
+        QTimer::singleShot(0, []()
+        {
+            auto *plans = QApplication::activeModalWidget();
+            for (auto *button : plans->findChildren<QPushButton *>())
+            {
+                if (button->text() == "全库资料更新")
+                {
+                    QTimer::singleShot(0, []()
+                    {
+                        auto *dialog = QApplication::activeModalWidget();
+                        auto *estimate = dialog->findChild<QLabel *>("refreshEstimate");
+                        auto *speed = dialog->findChild<QDoubleSpinBox *>("refreshSpeed");
+                        QCOMPARE(speed->value(), 2.0);
+                        QVERIFY(estimate->text().contains("一轮约 1 分钟"));
+                        speed->setValue(1);
+                        QVERIFY(estimate->text().contains("一轮约 2 分钟"));
+                        dialog->close();
+                    });
+                    button->click();
+                    break;
+                }
+            }
+            plans->close();
+        });
+        DownloadForms::automation(nullptr, library, engine, false);
     }
 
     void firstDownload()

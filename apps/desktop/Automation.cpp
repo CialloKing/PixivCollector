@@ -4,6 +4,9 @@
 #include "Style.h"
 
 #include <QDialog>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
@@ -42,6 +45,141 @@ QString period(const Schedule &schedule)
         return "每" + QLocale(QLocale::Chinese).dayName(fields[4].toInt(), QLocale::ShortFormat) + " " + time;
     }
     return mode + (mode == "每月" ? " " + fields[2] + " 日 " : " ") + time;
+}
+
+QString duration(qint64 milliseconds)
+{
+    const auto seconds = (milliseconds + 999) / 1000;
+    QStringList parts;
+    if (seconds >= 86400)
+    {
+        parts << QString("%1 天").arg(seconds / 86400);
+    }
+    if (seconds / 3600 % 24)
+    {
+        parts << QString("%1 小时").arg(seconds / 3600 % 24);
+    }
+    if (seconds / 60 % 60)
+    {
+        parts << QString("%1 分钟").arg(seconds / 60 % 60);
+    }
+    if (seconds % 60 || parts.isEmpty())
+    {
+        parts << QString("%1 秒").arg(seconds % 60);
+    }
+    return parts.join(" ");
+}
+
+void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
+{
+    QDialog dialog(parent);
+    dialog.setObjectName("libraryRefresh");
+    dialog.setWindowTitle("全库资料更新");
+    dialog.setMinimumWidth(530);
+    auto &tasks = engine.tasks;
+    const auto config = decode(tasks.setting("refresh.config"));
+    auto *form = new QFormLayout(&dialog);
+    QCheckBox enabled("持续更新已识别的 Pixiv 作品");
+    enabled.setChecked(config.value("enabled").toBool());
+    form->addRow(&enabled);
+    QComboBox account;
+    for (const auto &item : library.accounts().list())
+    {
+        account.addItem(item.label(), item.uid);
+        if (config.contains("uid") ? config.value("uid") == item.uid : item.selected)
+        {
+            account.setCurrentIndex(account.count() - 1);
+        }
+    }
+    account.setPlaceholderText("请先添加账号");
+    DownloadForms::WorkerField workers(library, account, config);
+    auto *accounts = new QHBoxLayout;
+    accounts->addWidget(&account, 1);
+    accounts->addWidget(&workers);
+    form->addRow("执行账号", accounts);
+    QDoubleSpinBox speed;
+    speed.setObjectName("refreshSpeed");
+    speed.setDecimals(1);
+    speed.setRange(0.1, 12);
+    speed.setSingleStep(0.5);
+    speed.setValue(config.value("speed").toDouble(2));
+    speed.setSuffix(" 件 / 分钟");
+    form->addRow("合计速度", &speed);
+    auto *estimate = Style::label("", Style::Text::Heading);
+    estimate->setObjectName("refreshEstimate");
+    estimate->setWordWrap(true);
+    form->addRow(estimate);
+    const auto total = [&]()
+    {
+        Query count(library.database(), "SELECT count(*) FROM refresh_work");
+        count.next();
+        return count.number();
+    }();
+    const auto recalculate = [&]()
+    {
+        const auto interval = tasks.refreshInterval(speed.value());
+        estimate->setText(QString("%1 件作品 · 每 %2 秒一件 · 一轮约 %3").arg(total)
+            .arg(interval / 1000.0, 0, 'f', 1).arg(duration(total * interval)));
+    };
+    QObject::connect(&speed, &QDoubleSpinBox::valueChanged, &dialog, recalculate);
+    recalculate();
+    auto *status = Style::label("", Style::Text::Body);
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    form->addRow("当前进度", status);
+    const auto update = [&]()
+    {
+        const auto state = decode(tasks.setting("refresh.progress"));
+        QStringList notes;
+        if (!config.value("enabled").toBool() || tasks.setting("pauseAll") == "1")
+        {
+            notes << "已暂停";
+        }
+        else if (tasks.limited())
+        {
+            notes << "站点限流，等待至 " + QDateTime::fromSecsSinceEpoch(tasks.setting("pixiv.wait").toLongLong())
+                .toString("MM-dd HH:mm:ss");
+        }
+        else if (state.isEmpty())
+        {
+            notes << "等待作品或账号验证";
+        }
+        if (!state.isEmpty())
+        {
+            notes << QString("第 %1 轮 · 已处理 %2 / %3 件 · 异常 %4 件")
+                .arg(state.value("round").toInteger()).arg(state.value("processed").toInteger())
+                .arg(state.value("total").toInteger()).arg(state.value("failed").toInteger());
+            notes << QString("PID %1 · 账号 %2 · %3").arg(state.value("pid").toString(),
+                state.value("uid").toString(), state.value("message").toString());
+        }
+        status->setText(notes.join("\n"));
+    };
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &dialog, update);
+    timer.start(2000);
+    update();
+    auto *hint = Style::label("多页只计一件，新入库作品从下一轮开始更新。只更新数据库，不重下原图。\n估算计入全局请求间隔，登录、限流、休眠和其他任务会延长耗时。", Style::Text::Note);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto *buttons = new QHBoxLayout;
+    form->addRow(buttons);
+    buttons->addStretch();
+    DownloadForms::action(buttons, "取消", [&]()
+    {
+        dialog.reject();
+    });
+    DownloadForms::action(buttons, "应用", [&]()
+    {
+        QJsonObject next;
+        next.insert("enabled", enabled.isChecked());
+        next.insert("speed", speed.value());
+        next.insert("uid", account.currentData().toString());
+        workers.apply(next);
+        tasks.configureRefresh(next);
+        engine.schedule();
+        dialog.accept();
+    }, Style::Button::Primary);
+    dialog.exec();
 }
 
 void reviews(QWidget *parent, Database &db, Tasks &tasks)
@@ -250,6 +388,11 @@ void DownloadForms::automation(QWidget *parent, Library &library, Engine &engine
     }
     if (!artists)
     {
+        action(top, "全库资料更新", [&]()
+        {
+            refreshLibrary(&dialog, library, engine);
+            reload();
+        });
         action(top, "监控公开收藏", [&]()
         {
             monitor(&dialog, library, tasks);
