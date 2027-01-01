@@ -117,7 +117,7 @@ bool readName(Clues &clues, const QString &relative, const QRegularExpression &p
 void Clues::embedded(QImageReader &reader)
 {
     static const QRegularExpression origin(
-        R"((?:pixiv\.net/(?:[a-z]{2}/)?artworks/|illust_id=|\bpid[ :=_]*|pximg\.net/[^\s]*?/)([0-9]+)(?:_p([0-9]+))?)",
+        R"((?:pixiv\.net/(?:[a-z]{2}/)?artworks/|illust_id=|\bpid[ :=_]*|pximg\.net/(?:[^/\s]+/)*)([0-9]+)(?:_p([0-9]+))?)",
         QRegularExpression::CaseInsensitiveOption);
     for (const auto &key : reader.textKeys())
     {

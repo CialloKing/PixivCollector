@@ -43,6 +43,12 @@ constexpr auto scanSchema = R"(
     CREATE TABLE hash_candidate(
         file_id INTEGER PRIMARY KEY REFERENCES file_location,
         pid TEXT NOT NULL, evidence TEXT NOT NULL);
+    -- 临时本地身份只为待识别文件占位。人工确认和摘要匹配后不能每轮都留下空作品。
+    CREATE TRIGGER release_local AFTER UPDATE OF work_id ON file_location
+    WHEN old.work_id <> new.work_id BEGIN
+        DELETE FROM work WHERE id=old.work_id AND site='local'
+            AND NOT EXISTS(SELECT 1 FROM file_location WHERE work_id=old.work_id);
+    END;
     CREATE TABLE scan_run(
         root_id INTEGER PRIMARY KEY REFERENCES library_root, generation INTEGER NOT NULL,
         state TEXT NOT NULL, full_scan INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');

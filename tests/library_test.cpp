@@ -27,7 +27,7 @@ private slots:
             image.fill(QColor(10, ++i * 25, 180));
             if (name == "内嵌.png")
             {
-                image.setText("Source", "https://www.pixiv.net/artworks/777");
+                image.setText("Source", "https://i.pximg.net/img-original/img/2024/01/01/777_p3.png");
             }
             QVERIFY(image.save(root.filePath(name)));
         }
@@ -46,7 +46,7 @@ private slots:
         const auto gallery = library.gallery();
         QCOMPARE(gallery.files, 9);
         QCOMPARE(gallery.cards.size(), 7);
-        QCOMPARE(library.gallery(true).cards.size(), 4);
+        QCOMPARE(library.gallery(true).cards.size(), 3);
         QMap<QString, int> pages;
         qint64 conflict = 0;
         for (const auto &card : gallery.cards)
@@ -69,6 +69,7 @@ private slots:
                 if (file.relative == "内嵌.png")
                 {
                     QCOMPARE(card.pid, "777");
+                    QCOMPARE(file.page, 3);
                 }
             }
         }
@@ -79,12 +80,14 @@ private slots:
         library.confirm(conflict, "111", 2);
         ScanControl second;
         QCOMPARE(scanRoot(db, id, false, second).state, "ready");
-        QCOMPARE(second.skipped.load(), 6);
+        QCOMPARE(second.skipped.load(), 7);
         QCOMPARE(library.gallery().cards.size(), 6);
         ScanControl full;
         QCOMPARE(scanRoot(db, id, true, full).state, "ready");
         QCOMPARE(full.processed.load(), 9);
         QCOMPARE(library.gallery().cards.size(), 6);
+        Database check(db);
+        QVERIFY(!Query(check, "SELECT 1 FROM work WHERE NOT EXISTS(SELECT 1 FROM file_location WHERE work_id=work.id)").next());
     }
 
     void resume()
@@ -185,7 +188,8 @@ private slots:
         Database db(dir.filePath("图库.db"), true);
         db.initialize();
         db.script("CREATE VIRTUAL TABLE temp.search USING fts5(title);"
-                  "DROP TABLE scan_run; DROP TABLE hash_candidate; ALTER TABLE file_location DROP COLUMN seen;"
+                  "DROP TABLE scan_run; DROP TABLE hash_candidate; DROP TRIGGER release_local;"
+                  "ALTER TABLE file_location DROP COLUMN seen;"
                   "ALTER TABLE file_location DROP COLUMN status; DELETE FROM migration WHERE version=2;"
                   "INSERT INTO library_root(id,path,identity,pattern) VALUES(1,'test','id','');"
                   "PRAGMA user_version=1;");
