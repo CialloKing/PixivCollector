@@ -179,7 +179,7 @@ QJsonObject execute(QStringList args)
     {
         library = std::make_unique<Library>(path, &settings);
     }
-    catch (const std::exception &e)
+    catch (const Library::LockError &e)
     {
         // 只向持锁实例交付。握手失败绝不绕开图库锁。
         QLocalSocket socket;

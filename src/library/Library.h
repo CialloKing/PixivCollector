@@ -148,6 +148,12 @@ struct ScanControl;
 class Library
 {
 public:
+    class LockError : public std::runtime_error
+    {
+    public:
+        using std::runtime_error::runtime_error;
+    };
+
     enum class Backup
     {
         Wait, Background

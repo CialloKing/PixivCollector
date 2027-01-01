@@ -13,7 +13,9 @@
 QString Commands::endpoint(const QString &database)
 {
     const auto key = canonicalDatabase(database).toCaseFolded();
-    return "PixivCollector-" + Ugoira::hash(key.toUtf8());
+    // 路径锁仍跨版本互斥，但不能向使用另一种图库格式的进程转发命令。
+    return QString("PixivCollector-%1-%2-%3").arg(Database::applicationId).arg(Database::schemaVersion)
+        .arg(Ugoira::hash(key.toUtf8()));
 }
 
 QJsonObject Commands::reply(int code, const QString &message)

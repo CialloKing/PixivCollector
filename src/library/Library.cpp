@@ -175,7 +175,7 @@ Library::Library(const QString &path, const Settings *settings, Backup mode)
     lock_.setStaleLockTime(0);
     if (!lock_.tryLock())
     {
-        throw std::runtime_error("图库正在使用或锁文件不可写。");
+        throw LockError("图库正在使用或锁文件不可写。");
     }
     db_ = std::make_unique<Database>(path_, true);
     db_->initialize();
