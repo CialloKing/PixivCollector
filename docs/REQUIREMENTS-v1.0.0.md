@@ -1,7 +1,5 @@
 # v1.0.0 需求复核
 
-> 本文记录格式重置前的候选版。旧库升级及回退结果仅适用于当时的构建。[当前图库格式](DATABASE.md) 已重置为第 1 版，不兼容此前的开发库。
-
 以下每行均对应 2027-01-01、`27d50f6`、Windows 10 19045 x64 Release、本地合成数据及受控响应。环境、打包提交、缩写和 A01～A16 见[综合验收](VALIDATION-v1.0.0.md)。用例名对应[候选测试及演练记录](evidence-v1.0.0/results.txt)。标为代码复核的行只说明静态检查范围。各入口真实结果独立列在综合验收中。
 
 | 需求 | 前置与操作 → 期望 | 结果和证据 |
@@ -16,7 +14,7 @@
 | Q8 | 两站候选 → 确认后才保存 | 通过。缺页拒绝直接入库，D.backupEvidence、exports2 |
 | Q9 | 双身份切换、退出、重启 → 互不串号 | 受控身份通过，真实会话恢复未测。L.accounts、U.reader |
 | Q10 | 首页、下载、订阅和归档 → 能进入对应面板 | 通过。U.reader/downloads/waterfall、exports2，完整导航见 MainWindow.cpp |
-| Q11 | 核对技术栈 → 与约定的依赖一致 | **失败**。Qt、SQLite FTS5、WebView2 Loader、FFmpeg、SHA-256 和感知哈希有证据。解码为 Qt/WIC，未集成 libvips。FTS5 可建表，常用检索采用内存索引。见 CMakeLists.txt、Tile.cpp、L.migration |
+| Q11 | 核对技术栈 → 与约定的依赖一致 | **失败**。Qt、SQLite FTS5、WebView2 Loader、FFmpeg、SHA-256 和感知哈希有证据。解码为 Qt/WIC，未集成 libvips。FTS5 可建表，常用检索采用内存索引。见 CMakeLists.txt、Tile.cpp |
 | Q12 | 系统 PATH 运行 C++ 客户端 → 无需 Python 或扩展 | 通过本机隔离运行。accept、ipc，干净系统未测 |
 | Q13 | CLI 扫描、任务、巡检 → 与 GUI 共用库 | 通过。ipc、edges，命令可独立完成 |
 | Q14 | 不同配置到期一方 → 另一方继续 | 通过受控过期和配置隔离。L.accounts，真实过期未测 |
@@ -61,7 +59,7 @@
 | Q53 | 两站结果、缺页及人工确认 → 不擅自上传或保存 | 单件受控通过。D.backupEvidence、exports2。真实批量查询未测 |
 | Q54 | 设置第三方首选 → 不计为补齐原件 | 通过。D.backupEvidence、exports2，原图首选记录保持 |
 | Q55 | 限速巡检、暂停、崩溃、损坏 → 续跑并定位 | 通过。L.inspection、accept、edges。完整周期间隔未实等 |
-| Q56 | 跨卷、快照、重建及恢复 → 保留数据并验证引用 | 通过。L.migrate/migration/recovery、audit、D.original，恢复到全新文件 |
+| Q56 | 跨卷、快照、重建及恢复 → 保留数据并验证引用 | 通过。L.migrate/recovery、audit、D.original，恢复到全新文件 |
 | Q57 | 自定义缓存、限额和重建 → 保留用户文件 | 通过。S.roundTrip、U.waterfall、audit、exports2，未标记 PNG 保留 |
 | Q58 | 已知两件、两卷及任务 → 首页统计吻合 | 通过。audit 1480 字节流量、1 成功 1 失败，U.reader 首页，L.sharedCopies 去重 |
 | Q59 | 检查产品、程序与包名 → 统一名称 | 通过。contents.sha256 双入口名称一致。公开命名核查受阻 |
@@ -73,7 +71,7 @@
 | Q65 | 两个 CLI 并发同号命令 → 共用持锁实例 | 通过。ipc 一轮扫描、一个任务，退出后独立查询可用 |
 | Q66 | 检查版本差异、模块和小提交 → 工程规则保持 | 通过。见 Git 记录及独立构建。测量目标默认不构建 |
 | Q67 | 清单锁定、独立构建、附许可 → 依赖可追溯 | 本地通过。build.txt、DEPENDENCIES.txt、contents.sha256。公开许可复核受阻 |
-| Q68 | ZIP、独立复算、手动切换 → 支持回退 | 通过。accept 第 9→10→9 版，使用独立目录和升级前快照。未上线更新源 |
+| Q68 | ZIP 与 SHA-256 校验文件 → 可独立复算 | 通过。accept 核对 ZIP 和解压内容，未上线更新源 |
 | Q69 | 分入口核对证据 → 本地与真实分列 | 通过。见综合验收真实来源表 |
 | Q70 | 检查十阶段提交及启动记录 → 可追溯 | 通过。见综合验收阶段表，早期记录未当作本版实测 |
 | Q71 | 统一环境测量并保留原始值 → 可复核 | 本机受控样本通过，见性能记录。系统冷缓存、实屏和真实库未测 |

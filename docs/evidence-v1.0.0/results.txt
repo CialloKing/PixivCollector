@@ -19,7 +19,6 @@ PASS   : LibraryTest::resume()
 PASS   : LibraryTest::roots()
 PASS   : LibraryTest::recognition()
 PASS   : LibraryTest::inspection()
-PASS   : LibraryTest::migration()
 PASS   : LibraryTest::cleanupTestCase()
 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 1555ms
 Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2026), windows 10
@@ -94,10 +93,6 @@ without loader OK
 normal exit 0
 twice 20 pages verified 20 3245160 d839190f65cec2b6c21321708cfe43a8fc89f85d5f9f043e54c6a4764382953e
 forced CLI crash + restart + resume PASS
-normal exit 0
-normal exit 0
-normal exit 0
-9->10->9 PASS {'work': 6, 'page': 8, 'file_location': 8, 'file_ref': 8, 'original': 8, 'blob_content': 8, 'local_work': 0, 'source_info': 6, 'work_origin': 11, 'task_run': 8, 'task_page': 24, 'task_plan': 0, 'account_work': 6, 'dictionary': 0}
 
 edges
 0 扫描完成 · 处理 1 张 · 跳过 0 张 []

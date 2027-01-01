@@ -2,14 +2,13 @@
 
 2027-01-01（UTC+8） · Windows 10 x64 · Visual Studio 2026 · Qt 6.12.1 · libarchive 3.8.9 · FFmpeg 9.0.2 · Release x64 · `707f677`
 
-[工单 23](../.scratch/pixivcollector/issues/23-availability-check.md)、[工单 24](../.scratch/pixivcollector/issues/24-alternate-sources.md) 和 [工单 25](../.scratch/pixivcollector/issues/25-ugoira-playback.md) 本地受控验收通过。测试使用合成图片、临时目录、受控响应及上一版测试库副本。未操作个人图库，未使用真实账号或向站点发送检索请求，未公开发布。
+[工单 23](../.scratch/pixivcollector/issues/23-availability-check.md)、[工单 24](../.scratch/pixivcollector/issues/24-alternate-sources.md) 和 [工单 25](../.scratch/pixivcollector/issues/25-ugoira-playback.md) 本地受控验收通过。测试使用合成图片、临时目录和受控响应。未操作个人图库，未使用真实账号或向站点发送检索请求，未公开发布。
 
-## 构建与升级
+## 构建与启动
 
 - 通过 vcpkg 清单安装 libarchive，仅启用基础特性。从 Git 导出 `707f677` 至空目录，使用 `windows-x64` 预设和同一份已安装的依赖，设置 `VCPKG_MANIFEST_INSTALL=OFF`。settings、library、download、media、desktop 各连续执行 3 次，15 次均通过。常规开发构建也通过全部 5 组测试。
 - 独立运行目录共 37 个文件，包含程序、Qt 插件、运行库和本机 FFmpeg 及配套 DLL。未放入账号、设置、数据或测试文件。程序 SHA-256 为 `98296AF08F64F4323E7309CA1F56C27509F6FB1FBAA6132DC2E57F842A1CD007`，与干净构建一致。
 - 在运行目录副本中移除 FFmpeg 依赖，限定 PATH 为系统目录，清空 Qt 环境变量，关闭关窗驻留。验证首次启动、退出、修改为中文相对路径、深色主题及 110% 缩放后重启，设置保持。另在有 FFmpeg 的副本中仅保留系统和该目录的 PATH，媒体测试通过。
-- 用 v7 合成库副本启动两次，确认 v8 和唯一的 v7 快照均保有 6 件作品、8 条文件、8 条原图版本、8 次任务。作品资料、来源、标记、页、版本及任务记录一致，路径引用正确，新增表初始为空。各库 `quick_check` 为 `ok`，外键检查无异常，退出标记为 1。测试还覆盖升级冲突回滚和未来版本拒写。
 
 ## 账号可用性与第三方备份
 

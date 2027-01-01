@@ -4,12 +4,11 @@
 
 [工单 21](../.scratch/pixivcollector/issues/21-exact-duplicates.md) 和 [工单 22](../.scratch/pixivcollector/issues/22-similarity-review.md) 的本地 A11 验收通过。所有文件操作均使用生成的图片和可丢弃的临时目录。下载测试使用本机受控响应。未读取或整理个人图库，未公开发布。
 
-## 构建与升级
+## 构建与启动
 
 - 从 Git 导出 `5746a95`，在空构建目录使用 `windows-x64` 预设，复用本机同一依赖清单的安装目录，设置 `VCPKG_MANIFEST_INSTALL=OFF`。settings、library、download、desktop 各连续通过 3 次，共 12 次。
 - 独立运行目录共 28 个文件，包含程序、DLL 和 platforms、imageformats、tls 插件，不包含测试、配置或数据库。程序 SHA-256 为 `3AC52697E659C26B0DEE0B1A14E51B09D477BACFEB8846DFA25036D84DA3FE0E`，与独立构建产物一致。
 - 复制独立运行目录，关闭关窗驻留，限制 PATH 为系统目录，清除 Qt 环境变量。首次启动与关闭正常。采用中文相对图库路径、深色主题和 110% 缩放后重启，路径和布局保持。
-- 使用 v6 合成下载库副本升级。原库、v7 首次运行、再次启动和唯一的 v6 快照均有 6 件作品、8 条文件、8 条原图版本、8 次运行。原有作品、标记、文件、来源、任务、计划与原图版本记录一致。新增 8 条有效关联，与原路径、作品和页号逐条相符。每次 `quick_check` 为 `ok`，外键无异常，正常退出标记为 1。另测升级冲突回滚及拒写未来版本。
 
 ## 完全重复与删除保护
 

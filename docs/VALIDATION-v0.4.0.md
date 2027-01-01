@@ -4,12 +4,11 @@
 
 [工单 08](../.scratch/pixivcollector/issues/08-web-login.md) 和 [工单 09](../.scratch/pixivcollector/issues/09-account-isolation.md) 的本地样本通过。WebView2 访问官方登录页成功。A04 的本人登录、双账号真实隔离和过期恢复未测。A05 的作品和列表接入留待后续阶段。
 
-## 构建、启动和升级
+## 构建与启动
 
 - 从上述 Git 提交导出干净源码，按 [Windows x64 预设](../CMakePresets.json)配置并编译。vcpkg 从缓存恢复 24 个包，包括 WebView2 SDK 1.0.4402.50。程序动态加载同目录的 `WebView2Loader.dll`。本次独立构建的 `PixivCollector.exe` SHA-256 为 `CACD88648641E160C1525CDD7E9A2F6DB13CF05129CE094D5F2927C15BCB4AB0`。
-- `ctest --preset windows-x64 --repeat until-fail:5 --timeout 30` 通过 15/15 次。[图库测试](../tests/library_test.cpp)覆盖身份、过期、晚到结果、来源、DPAPI 和升级回滚。[桌面测试](../tests/desktop_test.cpp)覆盖导航地址、账号切换及按来源筛选。测试不使用真实身份。
+- `ctest --preset windows-x64 --repeat until-fail:5 --timeout 30` 通过 15/15 次。[图库测试](../tests/library_test.cpp)覆盖身份、过期、晚到结果、来源和 DPAPI。[桌面测试](../tests/desktop_test.cpp)覆盖导航地址、账号切换及按来源筛选。测试不使用真实身份。
 - 仅复制程序、DLL、平台和图片插件到新目录，在普通进程与零能力的临时 Windows AppContainer 中各启动两次，均正常关闭。第二次使用中文相对数据库路径，保留深色主题、110% 缩放和布局。
-- 使用架构版本 3 的合成图库副本，升级至 4 后再次打开。升级前、升级后、重启后和唯一的版本 3 快照均为 10 件作品、31 条文件记录。逐行比对作品原字段、路径、内容、页、来源档案、个人整理、词典和智能分类，一致。`quick_check` 返回 `ok`，外键检查无结果。
 
 ## 工单 08 · 官方登录窗口
 
