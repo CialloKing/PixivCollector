@@ -288,7 +288,11 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
             AND NOT EXISTS(SELECT 1 FROM work_origin o WHERE o.uid=a.uid AND o.work_id=a.work_id
                 AND o.kind<>'收藏同步' AND o.last_seen>=?))",
             run.uid, pass.value("cycle").toString(), pass.value("start").toInteger()).next();
-        Query(db_, "DELETE FROM bookmark_item WHERE uid=? AND cycle<>?", run.uid, pass.value("cycle").toString()).next();
+        Query(db_, R"(
+            DELETE FROM bookmark_item AS b WHERE uid=? AND cycle<>?
+            AND NOT EXISTS(SELECT 1 FROM work_origin o WHERE o.uid=b.uid AND o.work_id=b.work_id
+                AND o.kind='自动收藏' AND o.last_seen>=?))",
+            run.uid, pass.value("cycle").toString(), pass.value("start").toInteger()).next();
         state.insert("verified", now);
         state.remove("audit");
     }

@@ -44,6 +44,8 @@ struct Request
     QString pid;
     QJsonObject work;
     QUrl url;
+    bool addBookmark = false;
+    qint64 sent = 0;
 };
 
 class Tasks
@@ -81,6 +83,8 @@ public:
     QJsonObject bookmarkStatus(const QString &uid);
     void setBookmarkSync(const QString &uid, bool enabled, bool full = false);
     Request nextBookmarks();
+    Request nextArtistBookmark();
+    bool canBookmark(const Request &request);
     void startup();
     bool tick(qint64 now = QDateTime::currentSecsSinceEpoch());
     void exclude(qint64 origin, const QString &pid);
@@ -88,6 +92,7 @@ public:
 private:
     void receiveRefresh(const Request &request, const QJsonObject &data, int status);
     void receiveBookmarks(const Request &request, const QJsonObject &data, int status);
+    void receiveArtistBookmark(const Request &request, const QJsonObject &data, int status);
     void bookmarkPage(const Request &request, const QJsonObject &data, QJsonObject &state);
     bool reviewDue(qint64 now);
     void recordReview(const Request &request, const QDateTime &published, const QString &reason, bool passed);
@@ -102,6 +107,7 @@ private:
     void plan(const Request &request, const QJsonArray &pages);
     Library &library_;
     Database &db_;
+    Request checkedBookmark_;
 };
 
 QString workerFor(const QString &uid, const QJsonObject &options, const QString &pid);

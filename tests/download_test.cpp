@@ -167,6 +167,77 @@ private slots:
         QVERIFY(Tasks(other).list().isEmpty());
     }
 
+    void artistBookmarks()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("artist.db"));
+        auto &db = library.database();
+        auto &accounts = library.accounts();
+        accounts.verify(accounts.begin(), "42", "下载");
+        accounts.verify(accounts.begin(), "43", "收藏");
+        QDir(dir.path()).mkdir("images");
+        Plan plan;
+        plan.source.uid = "42";
+        plan.source.root = library.addRoot(dir.filePath("images"));
+        plan.source.options = decode(R"({"mode":"直接下载","autoBookmark":{"uid":"43"}})");
+        Tasks tasks(library);
+        tasks.save(tasks.namingKey(plan.source.root, defaultPattern), "1");
+        QCOMPARE(tasks.subscribe(plan, QStringList() << "9"), 1);
+        const auto next = [&]()
+        {
+            return tasks.next(tasks.list().first());
+        };
+        tasks.receive(next(), decode(R"({"body":{"illusts":{"11":null,"12":null},"manga":[]}})"));
+        auto detail = decode(R"({"error":false,"body":{"id":"12","userId":"9","userName":"画师","title":"海",
+            "pageCount":1,"bookmarkData":null,"createDate":"2099-01-01T08:00:00+08:00"}})");
+        for (const QString pid : {"12", "11"})
+        {
+            auto reply = detail;
+            auto body = reply.value("body").toObject();
+            body.insert("id", pid);
+            if (pid == "11")
+            {
+                body.insert("createDate", "2020-01-01T00:00:00Z");
+            }
+            reply.insert("body", body);
+            tasks.receive(next(), reply);
+            tasks.receive(next(), decode(QString(
+                R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/%1_p0.png"}}]})").arg(pid)));
+        }
+        QVERIFY(next().url.isEmpty());
+        QVERIFY(Query(db, "SELECT 1 FROM task_page WHERE state='queued' GROUP BY run HAVING count(*)=2").next());
+        QVERIFY(!Query(db, "SELECT 1 FROM artist_bookmark WHERE pid='11'").next());
+        tasks.manage(1, "暂停");
+        QVERIFY(tasks.nextArtistBookmark().url.isEmpty());
+        tasks.manage(1, "继续");
+        auto check = tasks.nextArtistBookmark();
+        QCOMPARE(check.pid, "12");
+        QCOMPARE(check.session.uid, "43");
+        QVERIFY(!check.addBookmark);
+        tasks.receive(check, detail);
+        tasks.save("pixiv.lastRequest", "0");
+        auto add = tasks.nextArtistBookmark();
+        QVERIFY(add.addBookmark);
+        QVERIFY(add.run.options.value("private").toBool());
+        tasks.receive(add, QJsonObject(), 408);
+        QVERIFY(!Query(db, "SELECT 1 FROM account_work WHERE bookmarked=1").next());
+        // 写入成功但未收到回包。重启后复查，不能覆盖已存在的公开收藏。
+        db.script("UPDATE artist_bookmark SET wake=0");
+        tasks.save("artistBookmark.last", "0");
+        tasks.save("pixiv.lastRequest", "0");
+        Tasks restarted(library);
+        check = restarted.nextArtistBookmark();
+        QVERIFY(!check.addBookmark);
+        auto body = detail.value("body").toObject();
+        body.insert("bookmarkData", decode(R"({"private":false})"));
+        detail.insert("body", body);
+        restarted.receive(check, detail);
+        QVERIFY(Query(db, "SELECT 1 FROM bookmark_item WHERE uid='43' AND visibility='show'").next());
+        QVERIFY(!Query(db, "SELECT 1 FROM account_work WHERE uid='42' AND bookmarked=1").next());
+        QVERIFY(Query(db, "SELECT 1 FROM artist_bookmark WHERE state='done'").next());
+        QVERIFY(restarted.nextArtistBookmark().url.isEmpty());
+    }
+
     void popularity()
     {
         QTemporaryDir dir;

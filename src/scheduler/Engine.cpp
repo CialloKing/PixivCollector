@@ -110,7 +110,9 @@ void Engine::receive(const Request &request, const QJsonObject &data, int status
 {
     const auto pending = requests_.find(request.run.id);
     if (pending == requests_.end() || pending->session.generation != request.session.generation
-        || pending->url != request.url)
+        || pending->url != request.url || pending->session.uid != request.session.uid
+        || pending->pid != request.pid || pending->run.plan != request.run.plan
+        || pending->addBookmark != request.addBookmark || pending->sent != request.sent)
     {
         return;
     }
@@ -263,18 +265,18 @@ void Engine::dispatch()
         {
             return;
         }
-        // 首次启动留出恢复登录的时间。两种后台任务轮流尝试，共用前台的请求间隔。
-        for (int attempt = 0; attempt < 2; ++attempt)
+        // 首次启动给收藏同步留出恢复登录的时间。三种后台任务轮流尝试，共用前台的请求间隔。
+        for (int attempt = 0; attempt < 3; ++attempt)
         {
-            const bool bookmarks = attempt ? bookmarksLast_ : !bookmarksLast_;
-            if (requests_.contains(bookmarks ? -2 : -1) || (bookmarks && !bookmarksStart_.hasExpired()))
+            const int kind = (backgroundNext_ + attempt) % 3;
+            if (requests_.contains(-1 - kind) || (kind == 1 && !bookmarksStart_.hasExpired()))
             {
                 continue;
             }
-            const auto refresh = bookmarks ? tasks.nextBookmarks() : tasks.nextRefresh();
+            const auto refresh = kind == 0 ? tasks.nextRefresh() : kind == 1 ? tasks.nextBookmarks() : tasks.nextArtistBookmark();
             if (!refresh.url.isEmpty())
             {
-                bookmarksLast_ = bookmarks;
+                backgroundNext_ = (kind + 1) % 3;
                 refreshLast_ = true;
                 requests_.insert(refresh.run.id, refresh);
                 busy.insert(refresh.run.id);

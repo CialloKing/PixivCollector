@@ -56,7 +56,7 @@ private:
     qint64 finishedBytes_ = 0;
     qint64 sampledBytes_ = 0;
     bool refreshLast_ = false;
-    bool bookmarksLast_ = false;
+    int backgroundNext_ = 1;
     QDeadlineTimer bookmarksStart_ = QDeadlineTimer(30000);
     bool working_ = false;
     bool stopped_ = false;

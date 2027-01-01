@@ -95,6 +95,7 @@ Request Tasks::nextRefresh()
         return request;
     }
     request.run.id = -1; // 复用网络通道，不为每件作品生成永久任务历史。
+    request.sent = now;
     request.run.entry = "全库更新";
     request.run.uid = uid;
     request.run.options = config;

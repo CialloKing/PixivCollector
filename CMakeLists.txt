@@ -30,6 +30,7 @@ add_library(collector_core STATIC
     src/providers/Booru.cpp
     src/scheduler/Engine.cpp
     src/scheduler/Bookmarks.cpp
+    src/scheduler/ArtistBookmarks.cpp
     src/scheduler/Plans.cpp
     src/scheduler/Reviews.cpp
     src/scheduler/Refresh.cpp

@@ -358,6 +358,7 @@ Request Tasks::next(const Run &run)
 {
     Request request;
     request.run = run;
+    request.sent = QDateTime::currentMSecsSinceEpoch();
     request.session = library_.accounts().session(run.uid);
     if (!current(request.session, run.id, "discover") || limited() || run.wake > QDateTime::currentSecsSinceEpoch())
     {
@@ -480,6 +481,13 @@ void Tasks::recordDetail(const Request &request, qint64 id, QJsonObject &work)
     if (work.value("saved").isBool() || (run.entry == "收藏" && !run.options.contains("owner")))
     {
         source.bookmarked = work.take("saved").toBool(true);
+        // 早于自动收藏发出的详情可能稍后才返回，不能用旧状态撤销已确认的收藏。
+        if (source.bookmarked == false && Query(db_, R"(
+            SELECT 1 FROM work_origin WHERE uid=? AND work_id=? AND kind='自动收藏' AND last_seen>=?)",
+            request.session.uid, id, request.sent).next())
+        {
+            source.bookmarked.reset();
+        }
     }
     if (work.value("followed").isBool())
     {
@@ -697,6 +705,11 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
     {
         // 即使用户刚暂停任务，已到达的站点限流信号仍对其他任务有效。
         throttle(delay);
+    }
+    if (run.id == -3)
+    {
+        receiveArtistBookmark(request, data, status);
+        return;
     }
     if (run.id == -2)
     {
