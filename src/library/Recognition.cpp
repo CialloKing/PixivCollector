@@ -188,6 +188,10 @@ void readSidecar(Sidecars &index, const QJsonObject &json, const QString &direct
             data.hash = obj.value("sha256").toString().toLower();
             data.bytes = obj.value("bytes").toInteger(-1);
             // 只收录可用于浏览和本地检索的字段，不保存任意外部路径和下载地址。
+            // 即使新档案删除了所有标签，也要能区分它和根本没有档案的图片。
+            data.source.insert("id", pid);
+            data.source.insert("title", data.title);
+            data.source.insert("artistName", data.artist);
             static const QStringList fields =
             {
                 "tags", "description", "type", "publishedAt", "ai", "pageCount", "bookmarks"

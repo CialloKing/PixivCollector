@@ -294,7 +294,7 @@ Search::Predicate Search::term(const Rule &rule)
             return false;
         };
         return contains(card.tags) || contains(card.aliases) || contains(card.translations) || contains(marks.tags)
-            || (field == "text" && (card.pid == value || key(card.name()).contains(value)
+            || (field == "text" && (card.pid == value || contains(card.pastTags) || key(card.name()).contains(value)
                 || key(card.artist).contains(value) || key(card.source.value("description").toString()).contains(value)
                 || key(marks.note).contains(value)));
     };

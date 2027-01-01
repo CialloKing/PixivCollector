@@ -166,6 +166,8 @@ private slots:
         tag.translation = "ねこ";
         tag.aliases << "猫咪";
         library.defineTag("猫", tag);
+        tag.aliases = QStringList() << "猫咪";
+        library.defineTag("小猫", tag);
         const auto updated = library.gallery();
         for (const auto &item : updated.cards)
         {
@@ -177,6 +179,7 @@ private slots:
             if (item.pid == "555")
             {
                 QCOMPARE(item.total(), 5);
+                QVERIFY(Search("tag:小猫 tag:ねこ").matches(item));
                 QVERIFY(item.incomplete() && item.translations.contains("ねこ") && item.aliases.contains("猫咪"));
             }
         }
@@ -198,6 +201,14 @@ private slots:
         QCOMPARE(scanRoot(db, id, false, changed).state, "ready");
         QCOMPARE(changed.skipped.load(), 5); // 两个待识别文件，另两条 JSON 引用有变化。
         QVERIFY(Query(check, "SELECT 1 FROM file_location WHERE path='插画.webp' AND page_no=4").next());
+        for (const auto &item : library.gallery().cards)
+        {
+            if (item.pid == "555")
+            {
+                QVERIFY(item.tags.isEmpty() && item.pastTags.contains("猫"));
+                QVERIFY(Search("猫").matches(item) && !Search("tag:猫").matches(item));
+            }
+        }
     }
 
     void resume()

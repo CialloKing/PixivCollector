@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QJsonDocument>
+#include <QSet>
 #include <QUuid>
 #include <qt_windows.h>
 
@@ -75,6 +76,48 @@ Location readFile(const Query &row)
     file.bytes = row.number(9);
     file.page = int(row.number(10));
     return file;
+}
+
+QHash<QString, QStringList> aliasGroups(const QMap<QString, TagEntry> &words)
+{
+    // 合并关系双向生效，原始词条仍按用户录入的方向保存，便于撤回某次合并。
+    QHash<QString, QStringList> edges;
+    for (auto it = words.cbegin(); it != words.cend(); ++it)
+    {
+        for (const auto &alias : it->aliases)
+        {
+            edges[it.key()] << alias;
+            edges[alias] << it.key();
+        }
+    }
+    QHash<QString, QStringList> groups;
+    for (const auto &tag : words.keys())
+    {
+        if (groups.contains(tag))
+        {
+            continue;
+        }
+        QStringList group;
+        QSet<QString> seen;
+        group << tag;
+        seen.insert(tag);
+        for (int i = 0; i < group.size(); ++i)
+        {
+            for (const auto &alias : edges.value(group.at(i)))
+            {
+                if (!seen.contains(alias))
+                {
+                    seen.insert(alias);
+                    group << alias;
+                }
+            }
+        }
+        for (const auto &name : std::as_const(group))
+        {
+            groups.insert(name, group);
+        }
+    }
+    return groups;
 }
 }
 
@@ -301,6 +344,7 @@ Gallery Library::gallery(bool pendingOnly)
         }
     }
     const auto words = dictionary();
+    const auto groups = aliasGroups(words);
     Query rows(*db_, R"(
         WITH groups AS (
             SELECT work_id, count(*) AS count_files, count(DISTINCT nullif(page,-1)) AS pages,
@@ -336,16 +380,30 @@ Gallery Library::gallery(bool pendingOnly)
         card.present = int(rows.number(21));
         card.marks = Marks::decode(rows.text(22), rows.number(23));
         card.source = QJsonDocument::fromJson(rows.text(24).toUtf8()).object();
+        if (card.title.isEmpty())
+        {
+            card.title = card.source.value("title").toString();
+        }
+        if (card.artist.isEmpty())
+        {
+            card.artist = card.source.value("artistName").toString();
+        }
         card.tags = card.source.value("tags").toVariant().toStringList();
         card.pastTags = QJsonDocument::fromJson(rows.text(25).toUtf8()).toVariant().toStringList();
         for (const auto &tag : std::as_const(card.tags))
         {
-            const auto entry = words.value(tag);
-            if (!entry.translation.isEmpty())
+            for (const auto &name : groups.value(tag))
             {
-                card.translations << entry.translation;
+                const auto translation = words.value(name).translation;
+                if (!translation.isEmpty() && !card.translations.contains(translation))
+                {
+                    card.translations << translation;
+                }
+                if (!card.tags.contains(name) && !card.aliases.contains(name))
+                {
+                    card.aliases << name;
+                }
             }
-            card.aliases << entry.aliases;
         }
         result.cards.append(card);
     }
