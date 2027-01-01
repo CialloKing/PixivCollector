@@ -99,11 +99,7 @@ void refreshLibrary(QWidget *parent, Library &library, Engine &engine)
     form->addRow("执行账号", accounts);
     QDoubleSpinBox speed;
     speed.setObjectName("refreshSpeed");
-    speed.setDecimals(1);
-    speed.setRange(0.1, 12);
-    speed.setSingleStep(0.5);
-    speed.setValue(config.value("speed").toDouble(2));
-    speed.setSuffix(" 件 / 分钟");
+    DownloadForms::configureWorkSpeed(speed, config.value("speed").toDouble(2));
     form->addRow("合计速度", &speed);
     auto *estimate = Style::label("", Style::Text::Heading);
     estimate->setObjectName("refreshEstimate");

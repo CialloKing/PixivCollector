@@ -24,6 +24,7 @@
 #include <QPlainTextEdit>
 #include <QScreen>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QScrollBar>
 #include <QSplitter>
 #include <QTableWidget>
@@ -69,6 +70,32 @@ private slots:
         QVERIFY(!LoginView::allowed(QUrl("http://accounts.pixiv.net/")));
         QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net:8443/")));
         QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
+    }
+
+    void downloadLimits()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("test.db"));
+        Engine engine(library);
+        for (const int limit : {2048, 0})
+        {
+            QTimer::singleShot(0, [limit]()
+            {
+                auto *dialog = QApplication::activeModalWidget();
+                auto *bandwidth = dialog->findChild<QSpinBox *>("downloadBandwidth");
+                auto *speed = dialog->findChild<QDoubleSpinBox *>("downloadSpeed");
+                auto *estimate = dialog->findChild<QLabel *>("downloadInterval");
+                QCOMPARE(bandwidth->value(), limit ? 0 : 2048);
+                QCOMPARE(speed->value(), limit ? 2.0 : 0.5);
+                bandwidth->setValue(limit);
+                speed->setValue(0.5);
+                QVERIFY(estimate->text().contains("120.0 秒"));
+                dialog->findChild<QPushButton *>()->click();
+            });
+            DownloadForms::network(nullptr, engine, Run());
+            QCOMPARE(engine.tasks.networkValue("rate", -1), limit);
+            QCOMPARE(engine.tasks.downloadSpeed(), 0.5);
+        }
     }
 
     void refreshEstimate()

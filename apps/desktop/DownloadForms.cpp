@@ -4,6 +4,7 @@
 
 #include <QComboBox>
 #include <QDialog>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
@@ -258,6 +259,15 @@ QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial)
     return result;
 }
 
+void configureWorkSpeed(QDoubleSpinBox &field, double value)
+{
+    field.setDecimals(1);
+    field.setRange(0.1, 12);
+    field.setSingleStep(0.5);
+    field.setValue(value);
+    field.setSuffix(" 件 / 分钟");
+}
+
 void network(QWidget *parent, Engine &engine, const Run &run)
 {
     QDialog dialog(parent);
@@ -273,16 +283,34 @@ void network(QWidget *parent, Engine &engine, const Run &run)
         return field;
     };
     auto &tasks = engine.tasks;
+    QDoubleSpinBox speed;
+    speed.setObjectName("downloadSpeed");
+    configureWorkSpeed(speed, tasks.downloadSpeed());
+    auto *pace = new QHBoxLayout;
+    auto *estimate = Style::label("", Style::Text::Note);
+    estimate->setObjectName("downloadInterval");
+    pace->addWidget(&speed);
+    pace->addWidget(estimate, 1);
+    form->addRow("作品下载频率", pace);
+    form->addRow(Style::label("所有账号合计，多页作品只计一次。本地复用不计入。收到站点限流时统一等待。", Style::Text::Note));
     auto *parallel = number("并行任务", tasks.networkValue("parallelTasks", 2), 1, 8);
     auto *files = number("并行原图", tasks.networkValue("parallelFiles", 1), 1, 12);
+    auto *interval = number("资料请求间隔（秒）", tasks.networkValue("requestInterval", 3), 1, 3600);
+    auto *fileInterval = number("原图启动间隔（秒）", tasks.networkValue("fileInterval", 5), 1, 3600);
+    const auto recalculate = [&]()
+    {
+        const auto seconds = qMax(workInterval(speed.value()) / 1000.0, double(fileInterval->value()));
+        estimate->setText(QString("新作品至少间隔 %1 秒").arg(seconds, 0, 'f', 1));
+    };
+    QObject::connect(&speed, &QDoubleSpinBox::valueChanged, &dialog, recalculate);
+    QObject::connect(fileInterval, &QSpinBox::valueChanged, &dialog, recalculate);
+    recalculate();
     auto *global = number("总带宽上限（KiB/s）", tasks.networkValue("rate", 0), 0, 1000000);
     global->setObjectName("downloadBandwidth");
     global->setSpecialValueText("不限速");
-    auto *interval = number("资料请求间隔（秒）", tasks.networkValue("requestInterval", 3), 1, 3600);
-    auto *fileInterval = number("原图启动间隔（秒）", tasks.networkValue("fileInterval", 5), 1, 3600);
-    form->addRow(Style::label("所有账号共用间隔和总带宽。带宽填 0 取消上限。收到站点限流时统一等待。", Style::Text::Note));
     auto *rate = number("所选任务带宽上限（KiB/s）", run.rate, 0, 1000000);
     rate->setSpecialValueText("跟随全局");
+    form->addRow(Style::label("带宽填 0 取消对应上限。调整带宽不会改变作品下载频率。", Style::Text::Note));
     auto *priority = number("所选优先级（0 低，2 高）", run.priority, 0, 2);
     rate->setEnabled(run.id != 0);
     priority->setEnabled(run.id != 0);
@@ -296,6 +324,7 @@ void network(QWidget *parent, Engine &engine, const Run &run)
     action(buttons, "应用", [&]()
     {
         engine.updateNetwork(general.value(), pixiv.value());
+        tasks.save("downloadSpeed", QString::number(speed.value()));
         tasks.save("parallelTasks", QString::number(parallel->value()));
         tasks.save("parallelFiles", QString::number(files->value()));
         tasks.save("rate", QString::number(global->value()));

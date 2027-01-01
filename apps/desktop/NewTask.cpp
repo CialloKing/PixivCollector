@@ -159,7 +159,7 @@ DownloadForms::WorkerField::WorkerField(Library &library, QComboBox &primary, co
     setObjectName("workers");
     setPopupMode(QToolButton::InstantPopup);
     setMenu(new QMenu(this));
-    setToolTip("列表由绑定账号读取，勾选的账号参与作品详情和原图分工。每个 PID 固定使用一个账号，共享总限速。");
+    setToolTip("列表由绑定账号读取，勾选的账号参与作品详情和原图分工。每个 PID 固定使用一个账号，所有账号共用作品频率和带宽上限。");
     for (const auto &account : library.accounts().list())
     {
         const bool live = library.accounts().active(library.accounts().session(account.uid));

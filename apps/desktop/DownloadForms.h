@@ -10,6 +10,7 @@ class QPushButton;
 class QLayout;
 class QFormLayout;
 class QComboBox;
+class QDoubleSpinBox;
 
 namespace DownloadForms
 {
@@ -38,6 +39,7 @@ private:
     QCheckBox json, txt;
 };
 QJsonObject filters(QWidget *parent, Tasks &tasks, const QJsonObject &initial);
+void configureWorkSpeed(QDoubleSpinBox &field, double value);
 void network(QWidget *parent, Engine &engine, const Run &run);
 QLineEdit *reviewField(QFormLayout *form, const QJsonObject &options);
 void schedule(QWidget *parent, Tasks &tasks, Plan plan, qint64 id = 0);
