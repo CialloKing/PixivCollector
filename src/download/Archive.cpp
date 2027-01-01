@@ -135,7 +135,6 @@ void registerFile(Database &db, const Job &job, const Root &root, qint64 work, c
     {
         throw std::runtime_error("无法复查已归档原图。");
     }
-    Transaction tx(db);
     assignWork(db, job.pid, job.page);
     Query(db, "INSERT OR IGNORE INTO blob_content(sha256,bytes,format,width,height) VALUES(?,?,?,?,?)",
         hash, bytes, format, size.width(), size.height()).next();
@@ -156,8 +155,39 @@ void registerFile(Database &db, const Job &job, const Root &root, qint64 work, c
         INSERT OR REPLACE INTO original(work_id,page_no,version,file_id,content_id)
         SELECT work_id,page_no,?,id,content_id FROM file_location
         WHERE root_id=? AND path_key=?)", version, root.id, relative.toCaseFolded()).next();
-    Query(db, "DELETE FROM download_setting WHERE key=?", "etag/" + QString::number(job.id)).next();
-    tx.commit();
+    Query(db, R"(
+        UPDATE file_ref SET active=1 WHERE work_id=? AND page=?
+        AND file_id=(SELECT id FROM file_location WHERE root_id=? AND path_key=?))",
+        work, job.page, root.id, relative.toCaseFolded()).next();
+}
+
+bool shareFile(Database &db, qint64 work, int page, const QString &version, const QString &hash,
+               qint64 bytes, const QString &existing)
+{
+    Query row(db, "SELECT id FROM blob_content WHERE sha256=? AND bytes=?", hash, bytes);
+    if (!row.next())
+    {
+        return false;
+    }
+    for (const auto &copy : copies(db, row.number()))
+    {
+        if (!copy.activeCount() || (!existing.isEmpty() && copy.file.path().compare(existing, Qt::CaseInsensitive))
+            || !verified(copy.file))
+        {
+            continue;
+        }
+        // 共享之后，即使出现多份指向同一路径的 JSON，也不能让复扫覆盖原归属。
+        const auto file = copy.file.id;
+        Query(db, "INSERT OR IGNORE INTO page VALUES(?,?)", work, page).next();
+        Query(db, "UPDATE file_location SET manual=1 WHERE id=?", file).next();
+        Query(db, "DELETE FROM hash_candidate WHERE file_id=?", file).next();
+        Query(db, "INSERT INTO file_ref(file_id,work_id,page) VALUES(?,?,?) "
+            "ON CONFLICT(file_id,work_id,page) DO UPDATE SET active=1", file, work, page).next();
+        Query(db, "INSERT OR REPLACE INTO original(work_id,page_no,version,file_id,content_id) VALUES(?,?,?,?,?)",
+            work, page, version, file, copy.content).next();
+        return true;
+    }
+    return false;
 }
 
 Result process(const Job &job, Transfer transfer, Database &db)
@@ -197,6 +227,20 @@ Result process(const Job &job, Transfer transfer, Database &db)
         }
     }
     const QUrl url(page.value("url").toString(), QUrl::StrictMode);
+    const auto excluded = [&]()
+    {
+        const auto reason = exclusionReason(db, job.pid, info.value("artistId").toString(), job.page);
+        if (reason.isEmpty())
+        {
+            return false;
+        }
+        Query(db, "UPDATE task_page SET state='skipped',selected=0,reason=? WHERE id=?", reason, job.id).next();
+        return true;
+    };
+    if (excluded())
+    {
+        return result;
+    }
     const auto version = page.value("version").toString();
     if (!Pixiv::image(url) || url.path() != version || !QRegularExpression("^[a-f0-9]{32}$").match(part).hasMatch()
         || relative != targetName(job.run.options.value("pattern").toString(defaultPattern), info, page,
@@ -278,22 +322,36 @@ Result process(const Job &job, Transfer transfer, Database &db)
         // 摘要先落库。改名后立即掉电，重启仍能识别属于本次操作的目标。
         Query(db, "UPDATE task_page SET digest=? WHERE id=?", hash, job.id).next();
         QMutexLocker lock(&writer);
-        checkedPath(root, relative);
-        if (QFileInfo::exists(dest))
+        Transaction tx(db);
+        if (excluded())
         {
-            if (fileDigest(dest) != hash)
+            tx.commit();
+            if (staged && fileStamp(temp) == stamp)
             {
-                throw std::runtime_error("同名文件内容不同，已保留，请更改模板。");
+                QFile::remove(temp);
             }
-            reuse = staged;
+            return result;
         }
-        else if (!staged || fileStamp(temp) != stamp
-            || !MoveFileW(QDir::toNativeSeparators(temp).toStdWString().c_str(),
-                          QDir::toNativeSeparators(dest).toStdWString().c_str()))
+        checkedPath(root, relative);
+        const bool exists = QFileInfo::exists(dest);
+        if (exists && fileDigest(dest) != hash)
         {
-            throw std::runtime_error("移动原图失败，已保留临时文件。");
+            throw std::runtime_error("同名文件内容不同，已保留，请更改模板。");
         }
-        registerFile(db, job, root, work, relative, hash, version, size, format);
+        reuse = shareFile(db, work, job.page, version, hash, QFileInfo(path).size(), exists ? dest : QString());
+        if (!reuse)
+        {
+            if (!exists && (!staged || fileStamp(temp) != stamp
+                || !MoveFileW(QDir::toNativeSeparators(temp).toStdWString().c_str(),
+                              QDir::toNativeSeparators(dest).toStdWString().c_str())))
+            {
+                throw std::runtime_error("移动原图失败，已保留临时文件。");
+            }
+            registerFile(db, job, root, work, relative, hash, version, size, format);
+            reuse = staged && exists;
+        }
+        Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
+        tx.commit();
         if (staged && reuse && fileStamp(temp) == stamp)
         {
             QFile::remove(temp);

@@ -3,6 +3,7 @@
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
 #include "library/Recognition.h"
+#include "library/Content.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -351,7 +352,13 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
         const bool excluded = previous && Query(db_, R"(
             SELECT 1 FROM task_page WHERE run=? AND pid=? AND page=? AND selected=0 AND reason LIKE '手动排除%')",
             previous, pid, i).next();
-        if (skipped || excluded || ignored)
+        const auto reason = exclusionReason(db_, pid, work.value("artistId").toString(), i);
+        if (!reason.isEmpty())
+        {
+            decision.match = 0;
+            decision.reason = reason;
+        }
+        else if (skipped || excluded || ignored)
         {
             decision.match = 0;
             decision.reason = ignored ? "本计划永久排除" : excluded ? "手动排除 · 沿用上次选择" : "清单未选中此页";
@@ -366,7 +373,7 @@ void Tasks::plan(const Request &request, const QJsonArray &pages)
             decision.reason += " · 含 AI 标签，站点标记 " + work.value("ai").toString();
         }
         QString target;
-        QString state = archive ? "archived" : mode == "预览" || decision.match < 0
+        QString state = !reason.isEmpty() ? "skipped" : archive ? "archived" : mode == "预览" || decision.match < 0
             ? "preview" : decision.match ? "queued" : "skipped";
         if (!archive)
         {

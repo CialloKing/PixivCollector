@@ -315,6 +315,31 @@ private slots:
         QCOMPARE(card.cover.bytes, png.size());
         QCOMPARE(card.cover.hash, QString::fromLatin1(QCryptographicHash::hash(png, QCryptographicHash::Sha256).toHex()));
         QVERIFY(card.cover.available());
+        options.insert("input", parseInput("12").pages);
+        const auto queue = [&]()
+        {
+            tasks.create("作品", "42", root, options);
+            tasks.receive(tasks.next(tasks.list().first()), decode(R"({"body":{"id":"12","userId":"9","pageCount":1}})"));
+            tasks.receive(tasks.next(tasks.list().first()), decode(
+                R"({"body":[{"urls":{"original":"https:\/\/i.pximg.net/img-original/2020/12_p0.png"}}]})"));
+            tasks.next(tasks.list().first());
+            job.run = tasks.list().first();
+            job.pid = "12";
+            ++job.id;
+        };
+        queue();
+        QCOMPARE(archive(job, serve).state, Network::Result::Success);
+        QCOMPARE(hits, 2);
+        QCOMPARE(library.gallery().cards.first().cover.id, card.cover.id);
+        QVERIFY(!QFile::exists(dir.filePath("images/12_p0.png")));
+        queue();
+        library.database().script("INSERT INTO exclusion VALUES('画师','9',-1)");
+        QCOMPARE(archive(job, serve).state, Network::Result::Success);
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE id=3 AND reason='画师黑名单'").next());
+        library.database().script("DELETE FROM exclusion; INSERT INTO exclusion VALUES('忽略页','12',0)");
+        queue();
+        QVERIFY(Query(library.database(), "SELECT 1 FROM task_page WHERE id=4 AND state='skipped' AND reason='已忽略此页'").next());
+        QCOMPARE(hits, 2);
     }
 
     void preview()
