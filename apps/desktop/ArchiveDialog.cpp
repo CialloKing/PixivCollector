@@ -245,10 +245,10 @@ ArchiveDialog::ArchiveDialog(Library &library, QWidget *parent, Settings *settin
         changeRoot(true);
     });
     connect(pause_, &QPushButton::clicked, this, &ArchiveDialog::pause);
-    auto *schedule = new QTimer(this);
-    connect(schedule, &QTimer::timeout, this, &ArchiveDialog::scheduledCheck);
-    schedule->start(60000);
-    QTimer::singleShot(3000, this, &ArchiveDialog::scheduledCheck);
+    inspectionClock_.setSingleShot(true);
+    inspectionClock_.setTimerType(Qt::PreciseTimer);
+    connect(&inspectionClock_, &QTimer::timeout, this, &ArchiveDialog::scheduledCheck);
+    inspectionClock_.start(3000);
     connect(&timer_, &QTimer::timeout, this, [this]()
     {
         report(QString("%1 · 已处理 %2 项 · 跳过 %3 项").arg(control_.pause ? "正在暂停" : operation_)

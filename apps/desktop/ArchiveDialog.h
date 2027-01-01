@@ -65,6 +65,8 @@ private:
     QPushButton *locate_;
     QPushButton *pause_;
     QTimer timer_;
+    QTimer inspectionClock_;
+    QLabel *inspectionDue_;
     QFutureWatcher<QString> watcher_;
     QTabWidget *tabs_;
     QComboBox *runs_;

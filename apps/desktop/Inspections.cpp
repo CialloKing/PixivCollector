@@ -1,5 +1,6 @@
 #include "components/Views.h"
 #include "ArchiveDialog.h"
+#include "Timing.h"
 #include "Style.h"
 #include "archive/Inspection.h"
 #include "scheduler/Tasks.h"
@@ -45,6 +46,7 @@ QWidget *ArchiveDialog::inspectionPage()
     });
     actions->addStretch();
     auto *weekly = new QCheckBox("每周完整巡检");
+    weekly->setObjectName("weeklyInspection");
     weekly->setChecked(Tasks(library_).setting("inspect.weekly") == "1");
     actions->addWidget(weekly);
     rate_ = new QSpinBox;
@@ -66,8 +68,41 @@ QWidget *ArchiveDialog::inspectionPage()
             report(QString::fromUtf8(e.what()));
         }
     };
-    connect(weekly, &QCheckBox::toggled, this, save);
+    connect(weekly, &QCheckBox::toggled, this, [this, save](bool enabled)
+    {
+        save();
+        inspectionDue_->clear();
+        if (enabled)
+        {
+            inspectionClock_.start(60000);
+        }
+        else
+        {
+            inspectionClock_.stop();
+        }
+    });
     connect(rate_, &QSpinBox::editingFinished, this, save);
+    auto *timing = new QHBoxLayout;
+    column->addLayout(timing);
+    timing->addWidget(Style::label("每周巡检时间", Style::Text::Body));
+    const auto plan = decode(Tasks(library_).setting("inspect.plan"));
+    auto *window = new WindowField(TimeWindow::read(plan.value("window")));
+    timing->addWidget(window, 1);
+    Style::action(timing, "应用时间", [this, window]()
+    {
+        Tasks tasks(library_);
+        auto state = decode(tasks.setting("inspect.plan"));
+        const auto choice = window->value();
+        if (TimeWindow::read(state.value("window")) != choice)
+        {
+            state = QJsonObject();
+            state.insert("window", choice.json());
+            tasks.save("inspect.plan", encode(state));
+        }
+        scheduledCheck();
+    })->setObjectName("applyInspectionTime");
+    inspectionDue_ = Style::label("", Style::Text::Note);
+    column->addWidget(inspectionDue_);
     column->addWidget(Style::label("逐盘检查全部归档目录。完整巡检复算 SHA-256，手动巡检另查孤立文件。继续时沿用原限速。", Style::Text::Note));
     runs_ = new QComboBox;
     column->addWidget(runs_);
@@ -123,17 +158,61 @@ void ArchiveDialog::inspect(Inspection options)
 
 void ArchiveDialog::scheduledCheck()
 {
+    // 日常每分钟复查一次，临近预约时精确唤醒，避免秒级窗口被整分钟轮询抹平。
+    inspectionClock_.start(60000);
     if (busy())
     {
         return;
     }
     try
     {
-        // 只补一次逾期检查，已暂停的计划留给用户决定何时继续。
-        if (Tasks(library_).setting("inspect.weekly") == "1"
-            && !Query(library_.database(), "SELECT 1 FROM inspection WHERE manual=0 AND (state='paused' OR started>?)",
-            QDateTime::currentSecsSinceEpoch() - 7 * 86400).next())
+        Tasks tasks(library_);
+        if (tasks.setting("inspect.weekly") != "1")
         {
+            inspectionClock_.stop();
+            inspectionDue_->clear();
+            return;
+        }
+        if (Query(library_.database(), "SELECT 1 FROM inspection WHERE manual=0 AND state='paused'").next())
+        {
+            inspectionDue_->setText("上次定期巡检已暂停，请先继续该次巡检。");
+            return;
+        }
+        Query last(library_.database(), "SELECT id,started FROM inspection WHERE manual=0 ORDER BY id DESC LIMIT 1");
+        const bool started = last.next();
+        const auto run = started ? last.number() : 0;
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        auto state = decode(tasks.setting("inspect.plan"));
+        // 只在巡检记录实际落盘后推进预约。启动失败、关机或切换页面不重新抽取。
+        if (!state.contains("due") || state.value("run").toInteger() != run)
+        {
+            const auto window = TimeWindow::read(state.value("window"));
+            constexpr int week = 7 * 86400;
+            Appointment slot;
+            if (started || window.whole)
+            {
+                const auto previous = window == TimeWindow() ? 0 : state.value("nominal").toInteger();
+                slot = window.interval(started ? last.number(1) : now, week, previous);
+            }
+            else
+            {
+                slot.nominal = now;
+                slot.due = window.pick(now, now, now + week - 1);
+            }
+            state.insert("run", run);
+            state.insert("nominal", slot.nominal);
+            state.insert("due", slot.due);
+            tasks.save("inspect.plan", encode(state));
+        }
+        const auto due = state.value("due").toInteger();
+        if (due > now)
+        {
+            inspectionDue_->setText("下次巡检 " + QDateTime::fromSecsSinceEpoch(due).toString("yyyy-MM-dd HH:mm:ss"));
+            inspectionClock_.start(int(qBound(1LL, due * 1000 - QDateTime::currentMSecsSinceEpoch(), 60000LL)));
+        }
+        else
+        {
+            inspectionDue_->setText("定期巡检进行中");
             Inspection options;
             options.deep = true;
             options.manual = false;

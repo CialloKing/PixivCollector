@@ -491,6 +491,16 @@ private slots:
         QVERIFY(manager.busy());
         QTRY_VERIFY(!manager.busy());
         QVERIFY(Query(library.database(), "SELECT 1 FROM inspection WHERE state='done'").next());
+        manager.findChild<QComboBox *>("randomMode")->setCurrentText("周期内随机");
+        manager.findChild<QCheckBox *>("weeklyInspection")->click();
+        auto *apply = manager.findChild<QPushButton *>("applyInspectionTime");
+        apply->click();
+        Tasks tasks(library);
+        const auto plan = decode(tasks.setting("inspect.plan"));
+        QVERIFY(plan.value("window").toObject().value("whole").toBool());
+        QVERIFY(plan.value("due").toInteger() <= plan.value("nominal").toInteger());
+        apply->click();
+        QCOMPARE(decode(tasks.setting("inspect.plan")), plan);
         manager.close();
         auto cards = library.gallery().cards;
         std::sort(cards.begin(), cards.end(), [](const Card &a, const Card &b)
