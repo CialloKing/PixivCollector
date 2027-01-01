@@ -145,7 +145,7 @@ PixivCollector/
   "cache": {"thumbnails": "cache/thumbnails", "temp": "temp"},
   "network": {"proxyMode": "system"},
   "download": {"parallelTasks": 2, "parallelFiles": 3, "bytesPerSecond": 0},
-  "ui": {"language": "zh-CN", "theme": "system", "density": "standard"},
+  "ui": {"language": "zh-CN", "theme": "system", "density": "standard", "scale": 100, "accent": "", "animations": true},
   "background": {"closeToTray": true, "startAtLogin": false}
 }
 ```
