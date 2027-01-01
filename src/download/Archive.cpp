@@ -226,7 +226,8 @@ Result process(const Job &job, Transfer transfer, Database &db)
             {
                 return result;
             }
-            hash = fileDigest(temp);
+            // 完整响应已边传输边计算摘要。下方仍需独立复读磁盘，核对接收内容与实际文件。
+            hash = result.sha256.isEmpty() ? fileDigest(temp) : result.sha256;
         }
         const bool staged = QFileInfo::exists(temp);
         const auto path = staged ? temp : dest;

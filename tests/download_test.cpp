@@ -13,6 +13,7 @@
 #include "scheduler/Schedule.h"
 
 #include <QJsonArray>
+#include <QCryptographicHash>
 #include <QtTest>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -441,6 +442,7 @@ private slots:
             });
             QCOMPARE(result.state, Network::Result::Success);
             QCOMPARE(requests.size(), i < 2 ? 1 : 2);
+            QCOMPARE(result.sha256.isEmpty(), i == 0);
             QVERIFY(requests.first().toLower().contains("range: bytes=3-"));
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), "abcdef");
@@ -459,6 +461,7 @@ private slots:
             });
             QCOMPARE(result.state, Network::Result::Success);
             QVERIFY(!rate || clock.elapsed() >= 240);
+            QCOMPARE(result.sha256, QString::fromLatin1(QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex()));
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), body);
         }

@@ -24,6 +24,7 @@ struct Result
     QString message;
     int seconds = 0;
     qint64 resumeAt = 0;
+    QString sha256;
 };
 
 QNetworkProxy proxyFor(const QUrl &url, const QNetworkProxy &global, const QNetworkProxy &overrideProxy);

@@ -1,6 +1,7 @@
 #include "Transfer.h"
 #include "library/Library.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QDir>
@@ -121,7 +122,9 @@ Result attempt(const QUrl &url, const QString &path, const QNetworkProxy &proxy,
         request.setRawHeader("If-Range", etag);
     }
     auto *reply = manager.get(request);
-    reply->setReadBufferSize(128 * 1024);
+    QByteArray buffer(128 * 1024, Qt::Uninitialized);
+    reply->setReadBufferSize(buffer.size());
+    QCryptographicHash digest(QCryptographicHash::Sha256);
     QEventLoop loop;
     QTimer timer;
     QElapsedTimer last, elapsed;
@@ -178,21 +181,26 @@ Result attempt(const QUrl &url, const QString &path, const QNetworkProxy &proxy,
         auto remaining = rate ? qMin(reply->bytesAvailable(), qint64(available)) : reply->bytesAvailable();
         while (remaining > 0)
         {
-            const auto bytes = reply->read(qMin<qint64>(128 * 1024, remaining));
-            if (bytes.isEmpty())
+            const auto count = reply->read(buffer.data(), qMin<qint64>(buffer.size(), remaining));
+            if (count <= 0)
             {
                 break;
             }
-            if (file.write(bytes) != bytes.size())
+            if (file.write(buffer.constData(), count) != count)
             {
                 return error(Result::Storage, "空间不足或写入失败", 30);
             }
-            remaining -= bytes.size();
+            // 只有完整响应能给出整份文件的摘要。206 缺少本地前缀，仍由归档端读取全文件。
+            if (status == 200)
+            {
+                digest.addData(QByteArrayView(buffer.constData(), count));
+            }
+            remaining -= count;
             if (rate)
             {
-                available -= bytes.size();
+                available -= count;
             }
-            budget.bytes += bytes.size();
+            budget.bytes += count;
             last.restart();
         }
         if (reply->isFinished() && !reply->bytesAvailable())
@@ -235,6 +243,10 @@ Result attempt(const QUrl &url, const QString &path, const QNetworkProxy &proxy,
     QObject::connect(&timer, &QTimer::timeout, &loop, drain);
     timer.start(10);
     loop.exec();
+    if (result.state == Result::Success && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
+    {
+        result.sha256 = QString::fromLatin1(digest.result().toHex());
+    }
     return result;
 }
 }
