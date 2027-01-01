@@ -276,6 +276,18 @@ private slots:
         QCOMPARE(index.select("heart", "bookmark:11 OR bookmark:22", 0).cards.size(), 1);
         QVERIFY(index.select("heart", "bookmark:11 AND bookmark:22", 0).cards.isEmpty());
         QVERIFY(index.select("all", "favorite:true", 0).cards.isEmpty());
+        const auto cached = index.catalog().cards;
+        Database worker(path);
+        reopened.database().script("INSERT INTO download_setting VALUES('probe','')");
+        worker.script("DELETE FROM download_setting WHERE key='probe'");
+        QVERIFY(index.catalog().cards.constData() == cached.constData());
+        worker.script("UPDATE account_work SET bookmarked=1 WHERE uid='22'");
+        QCOMPARE(index.select("heart", "bookmark:11 AND bookmark:22", 0).cards.size(), 1);
+        auto marks = card.marks;
+        marks.hidden = true;
+        reopened.setMarks(card.id, marks);
+        QVERIFY(index.select("all", "", 0).cards.isEmpty());
+        QCOMPARE(index.select("hidden", "", 0).cards.size(), 1);
     }
 
     void fileChanges()

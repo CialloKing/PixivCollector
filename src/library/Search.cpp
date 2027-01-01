@@ -393,12 +393,14 @@ QString document(const Card &card)
 }
 }
 
-Gallery GalleryIndex::select(const QString &scope, const QString &text, int order)
+const Gallery &GalleryIndex::catalog()
 {
-    const Search search(text);
     auto &db = library_.database();
-    Query version(db, "PRAGMA data_version");
-    version.next();
+    Query version(db, "SELECT value FROM gallery_revision WHERE id=1");
+    if (!version.next())
+    {
+        throw std::runtime_error("缺少图库修订记录。");
+    }
     const auto revision = version.number();
     version.next();
     QList<qint64> offline;
@@ -409,16 +411,18 @@ Gallery GalleryIndex::select(const QString &scope, const QString &text, int orde
             offline.append(root.id);
         }
     }
-    // data_version 只反映其他连接的提交，本连接的整理操作另看 total_changes。
-    if (changes_ != sqlite3_total_changes64(db.handle()) || dataVersion_ != revision || offline_ != offline)
+    if (revision_ != revision || offline_ != offline)
     {
+        invalidate();
         catalog_ = library_.gallery();
         pidIndex_.clear();
         documents_.clear();
         documents_.reserve(catalog_.cards.size());
+        hasHidden_ = false;
         for (qsizetype i = 0; i < catalog_.cards.size(); ++i)
         {
             const auto &card = catalog_.cards.at(i);
+            hasHidden_ |= card.marks.hidden;
             documents_.append(document(card));
             const auto &pid = card.pid;
             if (!pid.isEmpty())
@@ -426,9 +430,20 @@ Gallery GalleryIndex::select(const QString &scope, const QString &text, int orde
                 pidIndex_.insert(pid, i);
             }
         }
-        changes_ = sqlite3_total_changes64(db.handle());
-        dataVersion_ = revision;
+        // 记住加载前的版本，加载期间其他连接提交的变动会在下次查询时生效。
+        revision_ = sqlite3_get_autocommit(db.handle()) ? revision : -1;
         offline_ = offline;
+    }
+    return catalog_;
+}
+
+Gallery GalleryIndex::select(const QString &scope, const QString &text, int order)
+{
+    const Search search(text);
+    catalog();
+    if (text.isEmpty() && scope == "all" && order == 0 && !hasHidden_)
+    {
+        return catalog_;
     }
     Gallery result;
     result.shared = catalog_.shared;
@@ -441,15 +456,7 @@ Gallery GalleryIndex::select(const QString &scope, const QString &text, int orde
         }
     };
     const auto pid = search.exactPid();
-    if (text.isEmpty() && scope == "all" && order == 0
-        && std::none_of(catalog_.cards.cbegin(), catalog_.cards.cend(), [](const Card &card)
-        {
-            return card.marks.hidden;
-        }))
-    {
-        return catalog_;
-    }
-    else if (!pid.isEmpty())
+    if (!pid.isEmpty())
     {
         const auto found = pidIndex_.constFind(pid);
         if (found != pidIndex_.cend())

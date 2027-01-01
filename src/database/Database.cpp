@@ -267,6 +267,40 @@ void verify(Database &db)
         throw std::runtime_error("图库完整性检查失败，请保留现场并恢复备份。");
     }
 }
+
+void trackGallery(Database &db)
+{
+    // 连接间共享同一个版本号，和业务事务一起提交或回滚。浏览历史、队列进度和设置不影响卡片。
+    db.script(R"(
+        CREATE TABLE IF NOT EXISTS gallery_revision(id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL);
+        INSERT OR IGNORE INTO gallery_revision VALUES(1,0);
+    )");
+    const QByteArray tables[] =
+    {
+        "work", "source_info", "local_work", "dictionary", "library_root", "scan_run",
+        "media", "account", "account_work", "account_artist", "work_origin", "bookmark_item",
+        "file_ref", "file_location", "original"
+    };
+    const QByteArray actions[] =
+    {
+        "INSERT", "UPDATE", "DELETE"
+    };
+    for (const auto &table : tables)
+    {
+        for (const auto &action : actions)
+        {
+            db.script(("CREATE TRIGGER IF NOT EXISTS gallery_" + table + "_" + action
+                + " AFTER " + action + " ON " + table
+                + " BEGIN UPDATE gallery_revision SET value=value+1; END").constData());
+        }
+    }
+    // 新内容通过文件引用进入图库。不要跟踪 gallery_dirty 等派生表，读取图库本身也会重算它们。
+    db.script(R"(
+        CREATE TRIGGER IF NOT EXISTS gallery_content_update AFTER UPDATE ON blob_content BEGIN
+            UPDATE gallery_revision SET value=value+1;
+        END;
+    )");
+}
 }
 
 Database::Database(const QString &path, bool create, bool readOnly)
@@ -354,6 +388,7 @@ void Database::initialize()
             PRIMARY KEY(plan,pid), FOREIGN KEY(run,pid) REFERENCES discovery);
         CREATE INDEX IF NOT EXISTS pending_artist_bookmark ON artist_bookmark(wake,run) WHERE state='waiting';
     )");
+    trackGallery(*this);
     script("UPDATE scan_run SET state='paused' WHERE state='scanning'; UPDATE library SET clean_exit=0;"
            "UPDATE inspection SET state='paused' WHERE state='running';"
            "UPDATE relocation SET state='paused' WHERE state='running';");

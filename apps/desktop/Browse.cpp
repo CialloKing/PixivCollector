@@ -337,7 +337,7 @@ void MainWindow::showCollections()
 void MainWindow::browseCategory()
 {
     QSet<QString> categories;
-    const auto gallery = library_.gallery();
+    const auto &gallery = index_.catalog();
     for (const auto &card : gallery.cards)
     {
         for (const auto &path : card.marks.categories)
@@ -373,7 +373,7 @@ void MainWindow::showTags()
     auto *list = new QListWidget;
     column->addWidget(list);
     QMap<QString, int> counts;
-    const auto gallery = library_.gallery();
+    const auto &gallery = index_.catalog();
     for (const auto &card : gallery.cards)
     {
         for (const auto &tag : card.tags)
