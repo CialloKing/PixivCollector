@@ -1,5 +1,6 @@
 #include "Inspection.h"
 #include "library/Recognition.h"
+#include "library/ReadPool.h"
 #include "library/Animation.h"
 #include "library/Content.h"
 #include "scheduler/Tasks.h"
@@ -9,7 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
-#include <QThread>
+#include <QtConcurrentMap>
 
 namespace
 {
@@ -106,7 +107,7 @@ QString checkFile(Location file, bool deep, int rate, ScanControl &control)
         QCryptographicHash h(QCryptographicHash::Sha256);
         QElapsedTimer clock;
         clock.start();
-        // 串行读盘，按实际已读字节限速，等待时也接受暂停。
+        // 指定限速时一次只检查一个文件，按已读字节等待，期间仍可暂停。
         while (!input.atEnd() && !control.pause)
         {
             const auto chunk = input.read(256 * 1024);
@@ -225,31 +226,123 @@ QString check(Database &db, qint64 run, const QString &kind, qint64 id, qint64 w
         }
         return status == "文件缺失" ? "档案缺失" : status == "摘要不符" ? "档案不符" : status;
     }
-    Query row(db, R"(
-        SELECT f.id,r.path,r.identity,f.path,f.stamp,f.status,b.sha256,b.width,b.height,b.bytes,coalesce(page_no,-1)
-        FROM file_location f JOIN library_root r ON r.id=f.root_id JOIN blob_content b ON b.id=f.content_id WHERE f.id=?)", id);
-    if (!row.next())
+    return "引用变化";
+}
+
+struct Check
+{
+    qint64 id;
+    QString kind;
+    qint64 item;
+    qint64 work;
+    int page;
+    Location file;
+    QString status;
+    QString detail;
+};
+
+QList<Check> nextBatch(Database &db, qint64 run, int limit)
+{
+    // 分段取得文件快照，读盘前释放游标。页检查必须能看见前面文件检查提交的状态。
+    Query rows(db, R"(
+        SELECT f.id,r.path,r.identity,f.path,f.stamp,f.status,b.sha256,b.width,b.height,b.bytes,f.page_no,
+               i.id,i.kind,i.item,i.work,i.page
+        FROM inspection_item i LEFT JOIN file_location f ON i.kind='file' AND f.id=i.item
+        LEFT JOIN library_root r ON r.id=f.root_id LEFT JOIN blob_content b ON b.id=f.content_id
+        WHERE i.run=? AND i.status='' ORDER BY i.id LIMIT ?)", run, limit);
+    QList<Check> batch;
+    while (rows.next())
     {
-        return "引用变化";
+        const auto kind = rows.text(12);
+        if (!batch.isEmpty() && kind != batch.constFirst().kind)
+        {
+            break;
+        }
+        auto &item = batch.emplaceBack(rows.number(11), kind, rows.number(13), rows.number(14), int(rows.number(15)));
+        if (kind == "file")
+        {
+            item.file = readLocation(rows);
+        }
     }
-    const auto file = readLocation(row);
-    row.next();
-    detail = file.path();
-    // 已知损坏的文件即使长度和时间戳未变，也要重新核实内容才能恢复正常状态。
-    const auto status = checkFile(file, options.deep || file.status != "ok", options.rate, control);
-    if (!control.pause && status != "目录离线")
+    return batch;
+}
+
+void checkBatch(Database &db, qint64 run, QList<Check> &batch, QThreadPool &readers,
+                const Inspection &options, ScanControl &control)
+{
+    if (batch.constFirst().kind == "file")
     {
-        const QString value = status == "ok" ? "ok" : status == "文件缺失" ? "missing" : "unreadable";
-        Query(db, "UPDATE file_location SET status=? WHERE id=? AND stamp=? AND status<>?",
-            value, id, file.stamp, value).next();
+        const auto verify = [&](Check &item)
+        {
+            if (control.pause)
+            {
+                return;
+            }
+            const auto &file = item.file;
+            // 已知损坏的文件即使长度和时间戳未变，也要重新核实内容才能恢复正常状态。
+            const auto status = file.id ? checkFile(file, options.deep || file.status != "ok", options.rate, control)
+                                        : QString("引用变化");
+            if (!control.pause)
+            {
+                item.status = status;
+                item.detail = file.path();
+            }
+        };
+        if (batch.size() == 1)
+        {
+            verify(batch.first());
+        }
+        else
+        {
+            QtConcurrent::blockingMap(&readers, batch, verify);
+        }
     }
-    return status;
+    else
+    {
+        for (auto &item : batch)
+        {
+            if (control.pause)
+            {
+                break;
+            }
+            const auto status = check(db, run, item.kind, item.item, item.work, item.page, options, control, item.detail);
+            if (!control.pause)
+            {
+                item.status = status;
+            }
+        }
+    }
+
+    // 暂停时只提交已完成项。文件状态和巡检进度一起落库，未完成的项留给下次继续。
+    Transaction tx(db);
+    int completed = 0;
+    for (const auto &item : std::as_const(batch))
+    {
+        const auto &status = item.status;
+        if (status.isEmpty())
+        {
+            continue;
+        }
+        const auto &file = item.file;
+        if (file.id && status != "目录离线")
+        {
+            const QString value = status == "ok" ? "ok" : status == "文件缺失" ? "missing" : "unreadable";
+            Query(db, "UPDATE file_location SET status=? WHERE id=? AND stamp=? AND status<>?",
+                value, file.id, file.stamp, value).next();
+        }
+        Query(db, "UPDATE inspection_item SET status=?,detail=? WHERE id=?", status,
+            status == "ok" ? QString() : item.detail, item.id).next();
+        ++completed;
+    }
+    tx.commit();
+    control.processed += completed;
 }
 }
 
 qint64 inspectLibrary(const QString &path, const Inspection &request, ScanControl &control)
 {
     Database db(path);
+    db.enableStatementCache();
     const auto run = prepare(db, request);
     try
     {
@@ -266,27 +359,16 @@ qint64 inspectLibrary(const QString &path, const Inspection &request, ScanContro
             throw std::runtime_error("数据库完整性或外键校验失败。");
         }
         integrity.next();
+        QThreadPool readers;
+        readers.setMaxThreadCount(localReadThreads());
         while (!control.pause)
         {
-            Query next(db, "SELECT id,kind,item,work,page FROM inspection_item WHERE run=? AND status='' ORDER BY id LIMIT 1", run);
-            if (!next.next())
+            auto batch = nextBatch(db, run, options.rate > 0 ? 1 : 64);
+            if (batch.isEmpty())
             {
                 break;
             }
-            const auto item = next.number();
-            const auto kind = next.text(1);
-            const auto id = next.number(2);
-            const auto work = next.number(3);
-            const int page = int(next.number(4));
-            next.next();
-            QString detail;
-            const auto status = check(db, run, kind, id, work, page, options, control, detail);
-            if (!control.pause)
-            {
-                Query(db, "UPDATE inspection_item SET status=?,detail=? WHERE id=?", status,
-                    status == "ok" ? QString() : detail, item).next();
-                ++control.processed;
-            }
+            checkBatch(db, run, batch, readers, options, control);
         }
         Query(db, "UPDATE inspection SET state=? WHERE id=?", QString(control.pause ? "paused" : "done"), run).next();
         return run;
