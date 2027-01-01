@@ -34,6 +34,7 @@ flowchart TD
 | 路径 | 单一职责 |
 |---|---|
 | `apps/desktop/` | Qt 6 Widgets 主窗口、模型视图、快捷键、托盘、网页登录宿主与用户决策 |
+| [`apps/desktop/components/`](../apps/desktop/components/README.md) | Qt 通用控件、主题、布局和交互反馈，由桌面与独立预览工具共享 |
 | `apps/cli/` | 参数解析、标准输入输出、返回码、进度和取消 |
 | `src/core/` | 生命周期、命令分派、配置、事件类型和本地进程通信 |
 | `src/accounts/` | 账号身份、会话状态、WebView2 配置和 Windows 凭据保护 |

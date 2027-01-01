@@ -135,6 +135,7 @@ python tools/package.py out/windows-x64 out/packages --ffmpeg (Get-Command ffmpe
 | [产品需求](docs/PRD.md) | 作品、任务和原图完整度如何定义，五轮访谈作出了哪些决定 |
 | [系统架构](docs/ARCHITECTURE.md) | GUI、CLI 与核心如何协作，模块怎样分工，配置如何继承 |
 | [数据库设计](docs/DATABASE.md) | 多账号如何共享作品，同一页的历史版本与多个文件位置怎样关联 |
+| [桌面组件库](apps/desktop/components/README.md) | 如何运行独立预览、调整控件外观和复用布局 |
 | [桌面交互](docs/UI_DESIGN.md) | 如何浏览、搜索、阅读漫画、批量整理和审核相似图 |
 | [下载与调度](docs/DOWNLOAD.md) | 如何筛选多页作品、跟踪订阅、重评热度和恢复中断 |
 | [存储与归档](docs/STORAGE.md) | 如何导入旧目录、保存原件、核实第三方候选并恢复图库 |
