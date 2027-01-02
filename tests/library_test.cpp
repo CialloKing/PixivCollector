@@ -222,7 +222,18 @@ private slots:
             auto mismatch = second;
             mismatch.profile = first.profile;
             QVERIFY(!profiles.remembered(mismatch));
+            OAuthGrant grant;
+            grant.clientId = "collector-test";
+            grant.refreshToken = "local-test-value";
+            QVERIFY(profiles.remember(first, grant));
+            QVERIFY(!profiles.remembered(first) && !profiles.grant(mismatch).valid());
+            QCOMPARE(profiles.grant(first).refreshToken, grant.refreshToken);
+            QFile binding(profiles.folder(first.profile) + ".binding");
+            QVERIFY(binding.open(QIODevice::ReadOnly));
+            QVERIFY(!binding.readAll().contains(grant.refreshToken.toUtf8()));
+            binding.close();
             QVERIFY(profiles.forget(first.profile) && !profiles.remembered(first));
+            QVERIFY(!profiles.grant(first).valid());
             accounts.select("22");
             auto a = accounts.session("11");
             auto b = accounts.session("22");

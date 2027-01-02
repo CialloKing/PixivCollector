@@ -4,6 +4,15 @@
 
 struct Account;
 
+struct OAuthGrant
+{
+    QString clientId;
+    QString refreshToken;
+    QString clientSecret;
+
+    bool valid() const;
+};
+
 class Profiles
 {
 public:
@@ -13,8 +22,12 @@ public:
     QString folder(const QString &profile) const;
     bool remembered(const Account &account) const;
     bool remember(const Account &account) const;
+    OAuthGrant grant(const Account &account) const;
+    bool remember(const Account &account, const OAuthGrant &grant) const;
     bool forget(const QString &profile) const;
 
 private:
+    QByteArray load(const Account &account) const;
+    bool save(const Account &account, const QByteArray &bytes) const;
     QString root_;
 };
