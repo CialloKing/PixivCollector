@@ -136,6 +136,21 @@ void OAuth::received(QNetworkReply *reply)
     if (http != 200 || reply->error() != QNetworkReply::NoError)
     {
         // 不回显响应、错误地址或服务器提供的描述，避免包含授权材料。
+        if (http == 400 || http == 401)
+        {
+            const auto error = QJsonDocument::fromJson(reply->readAll()).object().value("error").toString();
+            if (error == "invalid_client" || error == "unauthorized_client")
+            {
+                fail("Pixiv 未接受此客户端。请核对自己的客户端配置或改用网页登录。");
+                return;
+            }
+            if (error == "invalid_grant")
+            {
+                fail(grant_.refreshToken.isEmpty() ? "授权码已失效或回调地址不符，请重新授权或改用网页登录。"
+                                                   : "刷新授权已失效，请重新登录。");
+                return;
+            }
+        }
         const bool transient = !http || http >= 500 || http == 408 || http == 200;
         fail(transient ? "暂时无法连接 Pixiv 授权服务，请稍后重试。"
             : "Pixiv 拒绝了授权，请核对客户端配置或重新授权。", transient ? 408 : 401);

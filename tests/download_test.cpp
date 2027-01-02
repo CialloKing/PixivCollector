@@ -31,6 +31,7 @@ public:
     QList<QNetworkRequest> requests;
     QByteArray json;
     QByteArray form;
+    QByteArray status = "200 OK";
 
     LocalOAuth()
     {
@@ -42,7 +43,7 @@ public:
                 if (socket->peek(8192).contains("\r\n\r\n"))
                 {
                     socket->readAll();
-                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+                    socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
                         + QByteArray::number(json.size()) + "\r\n\r\n" + json);
                     socket->disconnectFromHost();
                 }
@@ -161,6 +162,14 @@ private slots:
         QVERIFY(rejected.wait());
         QVERIFY(rejected.first().first().toString().isEmpty());
         QVERIFY(!accounts.active(accounts.session("42")) && accounts.list().size() == 1);
+        network.status = "400 Bad Request";
+        network.json = R"({"error":"invalid_client","error_description":"private-diagnostic"})";
+        auto *denied = OAuth::create(accounts, accounts.begin(), profiles, &network, &network);
+        QSignalSpy refusal(denied, &OAuth::finished);
+        denied->login(grant, code);
+        QVERIFY(refusal.wait());
+        const auto reason = refusal.first().last().toString();
+        QVERIFY(reason.contains("未接受此客户端") && !reason.contains("private-diagnostic"));
     }
 
     void backupEvidence()
