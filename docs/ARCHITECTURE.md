@@ -37,7 +37,7 @@ flowchart TD
 | [`apps/desktop/components/`](../apps/desktop/components/README.md) | Qt 通用控件、主题、布局和交互反馈，由桌面与独立预览工具共享 |
 | `apps/cli/` | 参数解析、标准输入输出、返回码、进度和取消 |
 | `src/core/` | 生命周期、命令分派、配置、事件类型和本地进程通信 |
-| `src/accounts/` | 账号身份、会话状态、WebView2 配置和 Windows 凭据保护 |
+| `src/accounts/` | 账号身份、会话状态、OAuth 授权与刷新、WebView2 配置和 Windows 凭据保护 |
 | `src/network/` | Qt Network 请求生命周期、代理、超时、全局带宽和来源限制 |
 | `src/providers/` | `pixiv/`、`danbooru/`、`gelbooru/` 分别处理来源特有的数据和错误 |
 | `src/scheduler/` | 调度、队列优先级、检查点、重试与热度重评 |

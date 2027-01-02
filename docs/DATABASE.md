@@ -110,7 +110,7 @@ Pixiv 账号与来源使用 `account`、`account_work`、`account_artist` 和 `w
 
 ### 任务与运维
 
-`task_run` 保存一次运行的账号、范围快照、游标和控制状态。`discovery` 按运行与 PID 合并，`task_artist` 保存每次关注列表。`task_page` 兼作逐页决定和下载日志，记录临时文件标识、目标与改名前摘要。`original` 绑定页、来源路径版本、文件和内容，`manifest` 保存作品 JSON 的位置与上次写入的摘要。`download_setting` 保存非敏感网络选项、预设、清单记录和临时文件的续传验证器。账号登录数据留在 WebView2，代理认证仅在进程内使用。
+`task_run` 保存一次运行的账号、范围快照、游标和控制状态。`discovery` 按运行与 PID 合并，`task_artist` 保存每次关注列表。`task_page` 兼作逐页决定和下载日志，记录临时文件标识、目标与改名前摘要。`original` 绑定页、来源路径版本、文件和内容，`manifest` 保存作品 JSON 的位置与上次写入的摘要。`download_setting` 保存非敏感网络选项、预设、清单记录和临时文件的续传验证器。App API 的分页只保存数字位置或收藏编号。网页 Cookie、OAuth 令牌和客户端密钥均不入库，代理认证仅在进程内使用。
 
 计划与运行通过以下记录关联。
 

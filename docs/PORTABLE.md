@@ -26,7 +26,7 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $expected) { th
 ## 故障排查
 
 - 缺 DLL、平台插件或图片无法解码时，请重新校验并完整解压，避免混用不同版本。界面中文、主题和图标内置。Qt 通用按钮可能显示英文。读图采用 Qt 和 Windows WIC，未附 libvips。
-- 登录需要程序旁的 WebView2Loader.dll 和系统 Evergreen Runtime。请按账号面板的[微软安装说明](https://developer.microsoft.com/microsoft-edge/webview2/)处理。离线导入、检索和阅读无需登录。
+- 默认 OAuth 在系统浏览器打开授权页。Android 公开参数预设尚未完成实站授权验证，若未返回可点「改用网页登录」。仅内置网页登录需要程序旁的 WebView2Loader.dll 和系统 Evergreen Runtime。请按账号面板的[微软安装说明](https://developer.microsoft.com/microsoft-edge/webview2/)处理。离线导入、检索和阅读无需登录。
 - 提示图库被占用时，先核对托盘、命令行任务和目录权限。不要手动清理正在使用的锁文件。盘符或目录改变时先重新定位并核实卷身份，勿直接删除离线记录。
 - 缩略图异常可在「存储与缓存」重建。来源盘离线时请先接回。转换失败时检查 FFmpeg 及配套 DLL 是否齐全、临时目录是否可写。请保留原帧和帧表。
 - 版本与许可见 `DEPENDENCIES.txt`、`licenses/` 和 `LICENSE`。本项目与 pixiv 官方无隶属关系。本地验证未覆盖真实站点可用性，名称、第三方分发条件及对应源码交付仍待复核。
