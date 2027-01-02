@@ -56,6 +56,7 @@ Verification Accounts::begin(const QString &uid)
         login.expectedUid = uid;
         login.profile = row.text();
         live_.remove(uid);
+        authorizations_.remove(uid);
     }
     pending_.insert(login.profile, login.attempt);
     return login;
@@ -69,7 +70,7 @@ void Accounts::cancel(const Verification &login)
     }
 }
 
-Account Accounts::verify(const Verification &login, const QString &uid, const QString &name)
+Account Accounts::verify(const Verification &login, const QString &uid, const QString &name, std::shared_ptr<OAuth> oauth)
 {
     if (login.attempt.isNull() || pending_.value(login.profile) != login.attempt)
     {
@@ -105,12 +106,22 @@ Account Accounts::verify(const Verification &login, const QString &uid, const QS
     item.selected = Query(db_, "SELECT 1 FROM account WHERE uid=? AND selected=1", uid).next();
     tx.commit();
     live_.insert(uid, login.attempt);
+    if (oauth)
+    {
+        authorizations_.insert(uid, std::move(oauth));
+    }
     return item;
+}
+
+OAuth *Accounts::oauth(const Session &session) const
+{
+    return active(session) ? authorizations_.value(session.uid).get() : nullptr;
 }
 
 void Accounts::signOut(const QString &uid)
 {
     live_.remove(uid);
+    authorizations_.remove(uid);
     Query row(db_, "SELECT profile FROM account WHERE uid=?", uid);
     if (row.next())
     {
@@ -140,6 +151,7 @@ void Accounts::expire(const Session &session)
     if (active(session))
     {
         live_.remove(session.uid);
+        authorizations_.remove(session.uid);
     }
 }
 

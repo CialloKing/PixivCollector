@@ -15,6 +15,7 @@ find_package(LibArchive REQUIRED)
 qt_standard_project_setup()
 add_library(collector_core STATIC
     src/accounts/Accounts.cpp
+    src/accounts/OAuth.cpp
     src/archive/Inspection.cpp
     src/archive/Backup.cpp
     src/archive/Personal.cpp

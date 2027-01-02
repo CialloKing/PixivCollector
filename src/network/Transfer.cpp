@@ -26,6 +26,19 @@ QNetworkProxy proxyFor(const QUrl &url, const QNetworkProxy &global, const QNetw
     return proxy;
 }
 
+int retryAfter(const QByteArray &header)
+{
+    const auto value = QString::fromLatin1(header);
+    bool numeric = false;
+    auto delay = value.toLongLong(&numeric);
+    if (!numeric)
+    {
+        const auto until = QDateTime::fromString(value, Qt::RFC2822Date);
+        delay = until.isValid() ? QDateTime::currentDateTimeUtc().secsTo(until) : 60;
+    }
+    return int(qBound(1LL, delay, qint64(INT_MAX)));
+}
+
 namespace
 {
 Result error(Result::State state, const QString &message, int seconds = 0)
@@ -42,15 +55,7 @@ Result classify(QNetworkReply *reply, int status)
     const auto code = reply->error();
     if (status == 429)
     {
-        const auto value = QString::fromLatin1(reply->rawHeader("Retry-After"));
-        bool numeric = false;
-        auto delay = value.toLongLong(&numeric);
-        if (!numeric)
-        {
-            const auto until = QDateTime::fromString(value, Qt::RFC2822Date);
-            delay = until.isValid() ? QDateTime::currentDateTimeUtc().secsTo(until) : 60;
-        }
-        return error(Result::Limited, "来源限流", int(qBound(1LL, delay, qint64(INT_MAX))));
+        return error(Result::Limited, "来源限流", retryAfter(reply->rawHeader("Retry-After")));
     }
     if (status == 407 || (code >= QNetworkReply::ProxyConnectionRefusedError && code <= QNetworkReply::UnknownProxyError))
     {

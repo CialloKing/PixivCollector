@@ -28,6 +28,7 @@ struct Result
 };
 
 QNetworkProxy proxyFor(const QUrl &url, const QNetworkProxy &global, const QNetworkProxy &overrideProxy);
+int retryAfter(const QByteArray &header);
 Result fetch(const QUrl &url, const QString &path, const QNetworkProxy &proxy, Budget &budget,
              const QByteArray &etag, const std::function<void(const QByteArray &)> &checkpoint);
 }

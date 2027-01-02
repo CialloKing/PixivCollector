@@ -2,9 +2,11 @@
 
 #include <QHash>
 #include <QUuid>
+#include <memory>
 #include <optional>
 
 class Database;
+class OAuth;
 
 struct Account
 {
@@ -49,7 +51,9 @@ public:
     void select(const QString &uid);
     Verification begin(const QString &uid = QString());
     void cancel(const Verification &login);
-    Account verify(const Verification &login, const QString &uid, const QString &name);
+    Account verify(const Verification &login, const QString &uid, const QString &name,
+        std::shared_ptr<OAuth> oauth = nullptr);
+    OAuth *oauth(const Session &session) const;
     void signOut(const QString &uid);
     void expire(const Session &session);
 
@@ -62,4 +66,5 @@ private:
     Database &db_;
     QHash<QString, QUuid> pending_;
     QHash<QString, QUuid> live_;
+    QHash<QString, std::shared_ptr<OAuth>> authorizations_;
 };

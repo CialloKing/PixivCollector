@@ -1,4 +1,5 @@
 #include "archive/Backup.h"
+#include "accounts/OAuth.h"
 #include "archive/Inspection.h"
 #include "library/Statistics.h"
 #include "library/Scan.h"
@@ -17,14 +18,95 @@
 #include <QtTest>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QNetworkReply>
 #include "network/Transfer.h"
 #include "scheduler/Engine.h"
+
+// 只在测试替换传输，生产代码没有可将凭据改发到其他站点的配置。
+class LocalOAuth final : public QNetworkAccessManager
+{
+public:
+    QTcpServer server;
+    QList<QNetworkRequest> requests;
+    QByteArray json;
+
+    LocalOAuth()
+    {
+        connect(&server, &QTcpServer::newConnection, this, [this]()
+        {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [this, socket]()
+            {
+                if (socket->peek(8192).contains("\r\n\r\n"))
+                {
+                    socket->readAll();
+                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+                        + QByteArray::number(json.size()) + "\r\n\r\n" + json);
+                    socket->disconnectFromHost();
+                }
+            });
+        });
+    }
+
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *data) override
+    {
+        requests.append(request);
+        auto local = request;
+        local.setUrl(QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())));
+        return QNetworkAccessManager::createRequest(op, local, data);
+    }
+};
 
 class DownloadTest : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void oauth()
+    {
+        QTemporaryDir dir;
+        LocalOAuth network;
+        QVERIFY(network.server.listen(QHostAddress::LocalHost));
+        Library library(dir.filePath("oauth.db"));
+        Profiles profiles(dir.path());
+        auto &accounts = library.accounts();
+        auto *auth = new OAuth(accounts, accounts.begin(), profiles, &network, &network);
+        QSignalSpy login(auth, &OAuth::finished);
+        network.json = R"({"access_token":"test","refresh_token":"one","token_type":"bearer","expires_in":3600,"user":{"id":42}})";
+        OAuthGrant grant;
+        grant.clientId = "local";
+        grant.refreshToken = "initial";
+        auth->login(grant);
+        QVERIFY(login.wait());
+        const auto session = accounts.session("42");
+        QCOMPARE(accounts.oauth(session), auth);
+        QCOMPARE(network.requests.first().url().host(), "oauth.secure.pixiv.net");
+        QVERIFY(!auth->request(QUrl("https://i.pximg.net/"), QByteArray()));
+        network.json.replace("one", "two");
+        auth->invalidate();
+        int ready = 0;
+        const auto check = [&](int status, int)
+        {
+            QCOMPARE(status, 200);
+            ++ready;
+        };
+        auth->ensureAccess(this, check);
+        auth->ensureAccess(this, check);
+        QTRY_COMPARE(ready, 2);
+        QCOMPARE(network.requests.size(), 2);
+        const auto account = accounts.list().first();
+        QCOMPARE(profiles.grant(account).refreshToken, "two");
+        accounts.signOut("42");
+        QVERIFY(!accounts.oauth(session));
+        auto *other = new OAuth(accounts, accounts.begin("42"), profiles, &network, &network);
+        QSignalSpy rejected(other, &OAuth::finished);
+        network.json.replace("42", "99");
+        other->login(profiles.grant(account));
+        QVERIFY(rejected.wait());
+        QVERIFY(rejected.first().first().toString().isEmpty());
+        QVERIFY(!accounts.active(accounts.session("42")) && accounts.list().size() == 1);
+    }
+
     void backupEvidence()
     {
         QTemporaryDir dir;
