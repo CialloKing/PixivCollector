@@ -12,7 +12,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification &request, const Profiles &profiles)
+OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const QString &uid, const Profiles &profiles)
     : QDialog(parent)
 {
     setWindowTitle("登录 Pixiv · OAuth 2.0");
@@ -53,6 +53,7 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
     help->setWordWrap(true);
     column->addWidget(help);
     auto *status = Style::label("", Style::Text::Muted);
+    status->setObjectName("oauthStatus");
     status->setTextFormat(Qt::PlainText);
     status->setWordWrap(true);
     column->addWidget(status);
@@ -77,10 +78,11 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
         form->setRowVisible(client, custom);
         form->setRowVisible(secret, custom);
         form->setRowVisible(refresh, !browser);
-        help->setText(browser ? "请在系统浏览器确认账号。授权需要 Pixiv 接受本机回调。如果浏览器无法返回或提示打开其他应用，可直接改用网页登录。"
-            : "应用将向 Pixiv 核对身份。刷新授权由当前 Windows 用户加密保存。请勿填写密码或其他应用的密钥。");
+        help->setText(!browser ? "刷新授权由当前 Windows 用户加密保存。请勿填写密码或其他应用的密钥。"
+            : custom ? "请使用已获准的客户端，确认登记的本机回调地址和端口与此电脑的设置一致。"
+            : "此预设只使用公开参数。Pixiv 可能不支持返回本机。若浏览器提示打开其他应用或没有返回，可立即改用网页登录。");
         start->setText(browser ? "打开浏览器授权" : "验证并登录");
-        status->setText(request.expectedUid.isEmpty() ? QString() : "请登录 UID " + request.expectedUid);
+        status->setText(uid.isEmpty() ? QString() : "请登录 UID " + uid);
     };
     connect(method, &QComboBox::currentIndexChanged, this, update);
     connect(preset, &QComboBox::currentIndexChanged, this, update);
@@ -91,7 +93,54 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
         reject();
     });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    connect(start, &QPushButton::clicked, this, [=, this, &accounts]()
+    const auto busy = [=](bool active)
+    {
+        method->setDisabled(active);
+        preset->setDisabled(active);
+        client->setDisabled(active);
+        start->setDisabled(active);
+        secret->setDisabled(active);
+        refresh->setDisabled(active);
+    };
+    const auto failed = [=](const QString &reason)
+    {
+        busy(false);
+        status->setText(reason);
+    };
+    const auto exchange = [=, this, &accounts](const OAuthGrant &grant, const OAuthCode &code)
+    {
+        // 只有拿到本次授权才开始核验。每次重试都要新建验证，避免沿用上次已取消的代次。
+        Verification request;
+        try
+        {
+            request = accounts.begin(uid);
+        }
+        catch (const std::exception &e)
+        {
+            failed(QString::fromUtf8(e.what()));
+            return;
+        }
+        auto *auth = OAuth::create(accounts, request, profiles, this);
+        connect(this, &QDialog::finished, auth, [&accounts, request]()
+        {
+            accounts.cancel(request);
+        });
+        connect(auth, &OAuth::finished, this, [this, auth, failed](const QString &actual, const QString &text)
+        {
+            if (actual.isEmpty())
+            {
+                auth->deleteLater();
+                failed(text);
+                return;
+            }
+            message = text;
+            verified = actual;
+            accept();
+        });
+        status->setText("正在核对 Pixiv 授权…");
+        auth->login(grant, code);
+    };
+    connect(start, &QPushButton::clicked, this, [=, this]()
     {
         OAuthGrant grant;
         grant.clientId = OAuthGrant::androidId;
@@ -110,56 +159,41 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
             status->setText("请核对客户端 ID 和授权信息。没有自己的客户端配置时，请选择网页登录。");
             return;
         }
-        method->setEnabled(false);
-        preset->setEnabled(false);
-        client->setEnabled(false);
-        start->setEnabled(false);
+        busy(true);
         secret->clear();
-        secret->setEnabled(false);
         refresh->clear();
-        refresh->setEnabled(false);
-        auto *auth = OAuth::create(accounts, request, profiles, this);
-        connect(auth, &OAuth::finished, this, [this](const QString &uid, const QString &text)
-        {
-            message = text;
-            verified = uid;
-            done(uid.isEmpty() ? Rejected : Accepted);
-        });
         if (!browser)
         {
-            status->setText("正在核对 Pixiv 授权…");
-            auth->login(grant);
+            exchange(grant, OAuthCode());
             return;
         }
         auto *callback = new OAuthBrowser(this);
-        auto *timeout = new QTimer(callback);
-        timeout->setSingleShot(true);
-        connect(timeout, &QTimer::timeout, this, [this]()
+        connect(callback, &OAuthBrowser::completed, this, [=](const OAuthCode &code)
         {
-            message = "浏览器授权超时，请重新登录。";
-            reject();
-        });
-        connect(callback, &OAuthBrowser::completed, this, [this, auth, grant, status, timeout](const OAuthCode &code)
-        {
-            timeout->stop();
+            callback->deleteLater();
             if (code.code.isEmpty())
             {
-                message = "未获得 Pixiv 授权。";
-                reject();
+                failed("未获得 Pixiv 授权。请重试或改用网页登录。");
                 return;
             }
-            status->setText("已收到授权，正在核对身份…");
-            auth->login(grant, code);
+            exchange(grant, code);
         });
         const auto port = qEnvironmentVariable("PIXIVCOLLECTOR_OAUTH_PORT").toUShort();
         const auto url = callback->start(grant.clientId, port);
         if (url.isEmpty() || !QDesktopServices::openUrl(url))
         {
-            message = "无法启动本机回调或系统浏览器，请检查端口和浏览器设置。";
-            reject();
+            callback->close();
+            callback->deleteLater();
+            failed(url.isEmpty() ? "无法监听本机回调端口，请检查端口设置或改用网页登录。"
+                                 : "无法打开系统浏览器，请检查默认浏览器或改用网页登录。");
             return;
         }
-        timeout->start(300000);
-        status->setText("请在浏览器中完成授权。五分钟内未收到回调会自动取消。");
+        QTimer::singleShot(300000, callback, [callback, failed]()
+        {
+            callback->close();
+            callback->deleteLater();
+            failed("五分钟内未收到回调。请重试或改用网页登录。");
+        });
+        status->setText("请在浏览器中完成授权。若无法返回，可直接改用网页登录，无需等待五分钟超时。");
     });
 }

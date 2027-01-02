@@ -22,9 +22,11 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QLabel>
 #include <QPushButton>
 #include <QPlainTextEdit>
@@ -43,6 +45,9 @@
 class DesktopTest : public QObject
 {
     Q_OBJECT
+
+signals:
+    void browserOpened(const QUrl &url);
 
 private slots:
     void components()
@@ -98,6 +103,32 @@ private slots:
         });
         accounts.findChild<QPushButton *>("addAccount")->click();
         QVERIFY(library.accounts().list().isEmpty());
+
+        // 拒绝后在同一窗口重试，不能重用旧回调或拉起真实浏览器。
+        OAuthDialog dialog(nullptr, library.accounts(), QString(), Profiles(dir.path()));
+        dialog.show();
+        auto *start = dialog.findChild<QPushButton *>("oauthStart");
+        QSignalSpy opened(this, &DesktopTest::browserOpened);
+        const auto open = [&]()
+        {
+            QDesktopServices::setUrlHandler("https", this, "browserOpened");
+            start->click();
+            QDesktopServices::unsetUrlHandler("https");
+        };
+        open();
+        QCOMPARE(opened.size(), 1);
+        const QUrlQuery first(opened.first().first().toUrl());
+        QTcpSocket denial;
+        const auto port = QUrl(first.queryItemValue("redirect_uri")).port();
+        denial.connectToHost(QHostAddress::LocalHost, port);
+        denial.write("GET /oauth/callback?error=access_denied&state=" + first.queryItemValue("state").toLatin1()
+            + " HTTP/1.1\r\nHost: 127.0.0.1:" + QByteArray::number(port) + "\r\n\r\n");
+        QTRY_VERIFY(start->isEnabled() && dialog.isVisible());
+        QVERIFY(dialog.findChild<QLabel *>("oauthStatus")->text().contains("未获得"));
+        open();
+        QCOMPARE(opened.size(), 2);
+        QVERIFY(QUrlQuery(opened.last().first().toUrl()).queryItemValue("state") != first.queryItemValue("state"));
+        dialog.close();
 
         OAuthBrowser callback;
         const auto url = callback.start(OAuthGrant::androidId);

@@ -353,7 +353,6 @@ void AccountDialog::reload(const QString &select)
 
 void AccountDialog::login(const QString &uid)
 {
-    auto request = accounts_.begin(uid);
     const auto showResult = [&](const QString &verified, const QString &message)
     {
         const auto focus = verified.isEmpty() ? uid : verified;
@@ -363,17 +362,16 @@ void AccountDialog::login(const QString &uid)
     };
     if (method_->currentIndex() == 0)
     {
-        OAuthDialog dialog(this, accounts_, request, profiles_);
+        OAuthDialog dialog(this, accounts_, uid, profiles_);
         dialog.exec();
-        accounts_.cancel(request);
         if (!dialog.webRequested)
         {
             showResult(dialog.verified, dialog.message);
             return;
         }
         method_->setCurrentIndex(1);
-        request = accounts_.begin(uid);
     }
+    const auto request = accounts_.begin(uid);
     if (!profiles_.forget(request.profile))
     {
         accounts_.cancel(request);
