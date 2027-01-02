@@ -13,6 +13,8 @@
 #include <QJsonDocument>
 #include <QMutex>
 #include <QRegularExpression>
+#include <QSemaphore>
+#include <QtConcurrentRun>
 #include <qt_windows.h>
 
 namespace
@@ -235,6 +237,7 @@ Result process(const Job &job, Transfer transfer, Database &db)
         QSize size;
         QString format;
         bool invalid = false;
+        QFuture<QString> digest;
         if (!animated)
         {
             QImageReader reader(path);
@@ -242,10 +245,38 @@ Result process(const Job &job, Transfer transfer, Database &db)
             format = QString::fromLatin1(reader.format()).replace("jpeg", "jpg");
             size = orientedSize(reader);
             const auto expected = page.value("bytes").toInteger(-1);
+            const auto bytes = QFileInfo(path).size();
             invalid = size.isEmpty() || format != QString(page.value("ext").toString()).replace("jpeg", "jpg")
-                || (expected >= 0 && expected != QFileInfo(path).size()) || reader.read().isNull();
+                || (expected >= 0 && expected != bytes);
+            // 大图解码与独立复读磁盘可以重叠。最多借用两个后台线程，满载时直接在下载线程校验。
+            static QSemaphore available(qBound(0, QThread::idealThreadCount() / 4, 2));
+            if (!invalid && !stamp.isEmpty() && bytes >= 1024 * 1024 && available.tryAcquire())
+            {
+                digest = QtConcurrent::run([path, slot = QSemaphoreReleaser(available)]()
+                {
+                    return fileDigest(path);
+                });
+            }
+            invalid = invalid || reader.read().isNull();
         }
-        if (stamp.isEmpty() || invalid || fileStamp(path) != stamp || fileDigest(path) != hash)
+        // 即使解码失败也要等待读盘任务退出，下一轮重试才能安全地改写临时文件。
+        if (digest.isValid())
+        {
+            try
+            {
+                const auto diskHash = digest.takeResult();
+                invalid = invalid || diskHash != hash;
+            }
+            catch (const QUnhandledException &error)
+            {
+                std::rethrow_exception(error.exception());
+            }
+        }
+        else if (!invalid && !stamp.isEmpty())
+        {
+            invalid = fileDigest(path) != hash;
+        }
+        if (stamp.isEmpty() || invalid || fileStamp(path) != stamp)
         {
             Query(db, "DELETE FROM download_setting WHERE key=?", key).next();
             Query(db, "UPDATE task_page SET digest='' WHERE id=?", job.id).next();
