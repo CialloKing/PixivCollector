@@ -96,6 +96,8 @@ add_library(collector_desktop STATIC
     apps/desktop/Inspector.cpp
     apps/desktop/Keys.cpp
     apps/desktop/LoginView.cpp
+    apps/desktop/OAuthBrowser.cpp
+    apps/desktop/OAuthDialog.cpp
     apps/desktop/PixivClient.cpp
     apps/desktop/Reader.cpp
     apps/desktop/Review.cpp

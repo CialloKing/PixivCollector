@@ -3,6 +3,7 @@
 #include "PixivClient.h"
 #include "Runtime.h"
 #include "accounts/Profiles.h"
+#include "accounts/OAuth.h"
 #include <QApplication>
 #include <QDir>
 #include <QJsonArray>
@@ -139,9 +140,32 @@ void restore(Accounts &accounts, const QString &uid, QWidget &host)
     Profiles profiles;
     for (const auto &account : accounts.list())
     {
-        if (account.uid != uid || !profiles.remembered(account) || !LoginView::available())
+        if (account.uid != uid)
         {
             continue;
+        }
+        const auto grant = profiles.grant(account);
+        if (grant.valid())
+        {
+            QEventLoop wait;
+            const auto login = accounts.begin(uid);
+            auto *auth = new OAuth(accounts, login, profiles, &wait);
+            QObject::connect(auth, &OAuth::finished, &wait, [&](const QString &actual, const QString &reason)
+            {
+                if (actual.isEmpty())
+                {
+                    print(stderr, reason);
+                }
+                wait.quit();
+            });
+            auth->login(grant);
+            wait.exec();
+            accounts.cancel(login);
+            return;
+        }
+        if (!profiles.remembered(account) || !LoginView::available())
+        {
+            return;
         }
         const auto login = accounts.begin(uid);
         QEventLoop wait;

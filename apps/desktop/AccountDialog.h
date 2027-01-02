@@ -8,6 +8,7 @@
 #include <functional>
 
 class QLabel;
+class QComboBox;
 class QPushButton;
 class QTableWidget;
 
@@ -41,6 +42,7 @@ private:
     QTableWidget *table_;
     QLabel *notice_;
     QLabel *runtime_;
+    QComboBox *method_;
     QPushButton *add_;
     QPushButton *login_;
     QPushButton *logout_;

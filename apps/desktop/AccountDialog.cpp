@@ -2,8 +2,10 @@
 #include "components/Views.h"
 #include "AccountDialog.h"
 #include "LoginView.h"
+#include "OAuthDialog.h"
 #include "Style.h"
 
+#include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QHeaderView>
@@ -140,6 +142,11 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
     auto *header = new QHBoxLayout;
     header->addWidget(Style::label("Pixiv 账号", Style::Text::Heading));
     header->addStretch();
+    header->addWidget(new QLabel("登录方式"));
+    method_ = new QComboBox;
+    method_->setObjectName("loginMethod");
+    method_->addItems(QStringList() << "OAuth 登录" << "网页登录");
+    header->addWidget(method_);
     add_ = Style::button("添加账号", "add", Style::Button::Primary);
     add_->setObjectName("addAccount");
     header->addWidget(add_);
@@ -149,7 +156,7 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
     column->addWidget(help);
     runtime_ = Style::label("", Style::Text::Note);
     runtime_->setWordWrap(true);
-    runtime_->setText("无法使用 WebView2。请检查程序旁的 WebView2Loader.dll 并"
+    runtime_->setText("网页登录无法使用 WebView2。请检查程序旁的 WebView2Loader.dll 并"
         "<a href='https://developer.microsoft.com/microsoft-edge/webview2/'>安装微软 Evergreen 运行时</a>。离线图库仍可用。");
     runtime_->setTextFormat(Qt::RichText);
     runtime_->setOpenExternalLinks(true);
@@ -184,6 +191,7 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
     column->addLayout(actions);
 
     connect(table_, &QTableWidget::itemSelectionChanged, this, &AccountDialog::updateActions);
+    connect(method_, &QComboBox::currentIndexChanged, this, &AccountDialog::updateActions);
     connect(done, &QPushButton::clicked, this, &QDialog::accept);
     connect(add_, &QPushButton::clicked, this, [this]()
     {
@@ -226,7 +234,7 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
         {
             const auto item = selected();
             if (Style::confirm(this, "退出本机账号",
-                    "将清理此账号在本机的浏览数据，保留图库与作品来源。" + remote, QMessageBox::No, Style::Button::Danger))
+                    "将清理此账号的本机授权和内置浏览数据，保留图库与作品来源。" + remote, QMessageBox::No, Style::Button::Danger))
             {
                 background(item, true);
             }
@@ -241,7 +249,7 @@ AccountDialog::AccountDialog(Accounts &accounts, QWidget *parent) : QDialog(pare
             const auto items = rows_;
             for (const auto &account : items)
             {
-                if (profiles_.remembered(account) && LoginView::available())
+                if (profiles_.grant(account).valid() || (profiles_.remembered(account) && LoginView::available()))
                 {
                     background(account, false);
                 }
@@ -277,7 +285,7 @@ void AccountDialog::manage()
 {
     available_ = LoginView::available();
     runtime_->setVisible(!available_);
-    add_->setEnabled(available_);
+    method_->setCurrentIndex(0);
     run([this]()
     {
         reload();
@@ -299,10 +307,12 @@ void AccountDialog::updateActions()
     switch_->setEnabled(exists && !item.selected);
     filter_->setEnabled(exists && !clearing_);
     login_->setText(live ? "核对会话" : "重新登录");
-    login_->setEnabled(available_ && idle);
+    const bool canLogin = method_->currentIndex() == 0 || available_;
+    add_->setEnabled(canLogin);
+    login_->setEnabled(idle && (live ? (accounts_.oauth(accounts_.session(item.uid)) != nullptr || available_) : canLogin));
     const auto folder = profiles_.folder(item.profile);
-    logout_->setEnabled(idle && (live || (!folder.isEmpty() && QDir(folder).exists())));
-    notice_->setText(exists ? messages_.value(item.uid, "在官方网页验证身份后才能联网。")
+    logout_->setEnabled(idle && (live || (!folder.isEmpty() && (QDir(folder).exists() || QFileInfo::exists(folder + ".binding")))));
+    notice_->setText(exists ? messages_.value(item.uid, "验证账号身份后才能联网。")
                             : "还没有账号。可直接使用本地图库，或添加账号登录 Pixiv。");
 }
 
@@ -317,7 +327,8 @@ void AccountDialog::reload(const QString &select)
     {
         const auto &item = rows_.at(i);
         const bool live = accounts_.active(accounts_.session(item.uid));
-        const auto state = pending_.contains(item.uid) ? "处理中" : live ? "已登录" : "需登录";
+        const auto state = pending_.contains(item.uid) ? "处理中" : !live ? "需登录"
+            : accounts_.oauth(accounts_.session(item.uid)) ? "已登录 · OAuth" : "已登录 · 网页";
         const auto date = QDateTime::fromMSecsSinceEpoch(item.verifiedAt).toString("yyyy-MM-dd HH:mm");
         table_->setItem(i, 0, new QTableWidgetItem(item.selected ? "当前" : ""));
         table_->setItem(i, 1, new QTableWidgetItem(item.label()));
@@ -343,6 +354,17 @@ void AccountDialog::reload(const QString &select)
 void AccountDialog::login(const QString &uid)
 {
     const auto request = accounts_.begin(uid);
+    if (method_->currentIndex() == 0)
+    {
+        OAuthDialog dialog(this, accounts_, request, profiles_);
+        dialog.exec();
+        accounts_.cancel(request);
+        const auto focus = dialog.verified.isEmpty() ? uid : dialog.verified;
+        messages_[focus] = dialog.message;
+        reload(focus);
+        notice_->setText(dialog.message);
+        return;
+    }
     if (!profiles_.forget(request.profile))
     {
         accounts_.cancel(request);
@@ -364,6 +386,44 @@ void AccountDialog::background(const Account &account, bool logout)
     {
         return;
     }
+    const auto folder = profiles_.folder(account.profile);
+    if (logout && !folder.isEmpty() && !QDir(folder).exists())
+    {
+        accounts_.signOut(uid);
+        messages_[uid] = (profiles_.forget(account.profile) ? QString("已清理本机授权。") : QString("本机授权清理失败。")) + remote;
+        reload(uid);
+        return;
+    }
+    const auto grant = profiles_.grant(account);
+    if (!logout && grant.valid())
+    {
+        const auto check = accounts_.begin(uid);
+        pending_.insert(uid);
+        messages_[uid] = "正在核对 OAuth 授权…";
+        auto *auth = new OAuth(accounts_, check, profiles_, this);
+        connect(auth, &OAuth::finished, this, [this, auth, uid](const QString &actual, const QString &reason)
+        {
+            if (actual.isEmpty() && auth->parent())
+            {
+                auth->deleteLater();
+            }
+            pending_.remove(uid);
+            messages_[uid] = reason;
+            run([this]()
+            {
+                reload();
+            });
+        }, Qt::SingleShotConnection);
+        auth->login(grant);
+        reload();
+        return;
+    }
+    if (!logout && accounts_.oauth(accounts_.session(uid)))
+    {
+        messages_[uid] = "本机未保存刷新授权，退出后可重新登录。";
+        reload(uid);
+        return;
+    }
     Verification request;
     bool forgotten = false;
     if (logout)
@@ -376,7 +436,6 @@ void AccountDialog::background(const Account &account, bool logout)
     {
         request = accounts_.begin(uid);
     }
-    const auto folder = profiles_.folder(account.profile);
     pending_.insert(uid);
     messages_[uid] = logout ? "正在清理本机登录数据…" : "正在核对网页身份…";
     run([this]()

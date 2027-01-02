@@ -39,11 +39,11 @@ QByteArray transform(QByteArray bytes, bool protect)
 }
 }
 
-bool OAuthGrant::valid() const
+bool OAuthGrant::valid(bool requireRefresh) const
 {
     static const QRegularExpression identifier(R"(\A[A-Za-z0-9._~-]{1,256}\z)");
     static const QRegularExpression value(R"(\A[!-~]{1,4096}\z)");
-    return identifier.match(clientId).hasMatch() && value.match(refreshToken).hasMatch()
+    return identifier.match(clientId).hasMatch() && (!requireRefresh || value.match(refreshToken).hasMatch())
         && (clientSecret.isEmpty() || value.match(clientSecret).hasMatch());
 }
 

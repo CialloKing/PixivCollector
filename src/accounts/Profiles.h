@@ -10,7 +10,7 @@ struct OAuthGrant
     QString refreshToken;
     QString clientSecret;
 
-    bool valid() const;
+    bool valid(bool requireRefresh = true) const;
 };
 
 class Profiles

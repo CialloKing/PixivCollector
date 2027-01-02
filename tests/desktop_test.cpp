@@ -8,6 +8,12 @@
 #include "PageCanvas.h"
 #include "Keys.h"
 #include "LoginView.h"
+#include "AccountDialog.h"
+#include "OAuthBrowser.h"
+#include "OAuthDialog.h"
+#include <QCryptographicHash>
+#include <QTcpSocket>
+#include <QUrlQuery>
 #include <QLineEdit>
 #include <QListWidget>
 #include "ArchiveDialog.h"
@@ -70,6 +76,49 @@ private slots:
         QVERIFY(!LoginView::allowed(QUrl("http://accounts.pixiv.net/")));
         QVERIFY(!LoginView::allowed(QUrl("https://www.pixiv.net:8443/")));
         QVERIFY(!LoginView::allowed(QUrl("file:///C:/test")));
+    }
+
+    void oauthBrowser()
+    {
+        QTemporaryDir dir;
+        Library library(dir.filePath("login.db"));
+        AccountDialog accounts(library.accounts(), nullptr);
+        auto *method = accounts.findChild<QComboBox *>("loginMethod");
+        QVERIFY(method && method->currentText() == "OAuth 登录" && method->itemText(1) == "网页登录");
+        QTimer::singleShot(0, &accounts, []()
+        {
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dynamic_cast<OAuthDialog *>(dialog));
+            dialog->close();
+        });
+        accounts.findChild<QPushButton *>("addAccount")->click();
+        QVERIFY(library.accounts().list().isEmpty());
+
+        OAuthBrowser callback;
+        const auto url = callback.start("local");
+        const QUrlQuery query(url);
+        const auto state = query.queryItemValue("state");
+        const auto address = "127.0.0.1:" + QByteArray::number(callback.serverPort());
+        QCOMPARE(query.queryItemValue("redirect_uri"), "http://" + address + "/oauth/callback");
+        QVERIFY(!state.isEmpty());
+        QSignalSpy done(&callback, &OAuthBrowser::completed);
+        const auto get = [&](const QByteArray &params)
+        {
+            QTcpSocket socket;
+            socket.connectToHost(QHostAddress::LocalHost, callback.serverPort());
+            socket.write("GET /oauth/callback?" + params + " HTTP/1.1\r\nHost: " + address + "\r\n\r\n");
+            QTRY_VERIFY(socket.bytesAvailable() > 0);
+        };
+        get("state=wrong&code=test");
+        get("state=" + state.toLatin1() + "&code=a&code=b");
+        QVERIFY(done.isEmpty());
+        get("state=" + state.toLatin1() + "&code=test");
+        QVERIFY(!callback.isListening() && done.size() == 1);
+        const auto code = done.first().first().value<OAuthCode>();
+        QCOMPARE(code.code, "test");
+        QCOMPARE(QCryptographicHash::hash(code.verifier.toLatin1(), QCryptographicHash::Sha256)
+            .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals),
+            query.queryItemValue("code_challenge").toLatin1());
     }
 
     void bookmarkFilters()
