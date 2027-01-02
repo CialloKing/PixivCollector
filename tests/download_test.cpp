@@ -94,7 +94,9 @@ private slots:
         network.json.replace("test", "renewed");
         QNetworkRequest stale;
         stale.setRawHeader("Authorization", "Bearer test");
-        auth->invalidate(stale);
+        QVERIFY(PixivApp::accessRejected(decode(R"({"error":{"message":"OAuth process failed. Check your Access Token."}})")));
+        QVERIFY(!PixivApp::accessRejected(decode(R"({"error":{"message":"invalid_request"}})")));
+        QVERIFY(auth->invalidate(stale));
         int ready = 0;
         const auto check = [&](int status, int)
         {
@@ -106,7 +108,7 @@ private slots:
         QTRY_COMPARE(ready, 2);
         QCOMPARE(network.requests.size(), 2);
         QVERIFY(network.form.contains("refresh_token=one") && !network.form.contains("code_verifier"));
-        auth->invalidate(stale);
+        QVERIFY(!auth->invalidate(stale));
         QVERIFY(auth->hasAccess());
         const auto account = accounts.list().first();
         QCOMPARE(profiles.grant(account).refreshToken, "two");

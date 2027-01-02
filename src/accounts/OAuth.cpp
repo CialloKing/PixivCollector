@@ -246,11 +246,13 @@ QNetworkReply *OAuth::request(const QUrl &url, const QByteArray &post)
     return send(network_, request, post);
 }
 
-void OAuth::invalidate(const QNetworkRequest &request)
+bool OAuth::invalidate(const QNetworkRequest &request)
 {
     // 较早请求的迟到拒绝不能让刚换到的令牌再次失效。
     if (request.rawHeader("Authorization") == "Bearer " + access_)
     {
         expires_ = 0;
+        return true;
     }
+    return false;
 }

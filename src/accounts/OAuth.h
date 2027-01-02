@@ -26,7 +26,7 @@ public:
     bool hasAccess() const;
     void ensureAccess(QObject *context, std::function<void(int, int)> ready);
     QNetworkReply *request(const QUrl &url, const QByteArray &post);
-    void invalidate(const QNetworkRequest &request);
+    bool invalidate(const QNetworkRequest &request);
 
 signals:
     void finished(const QString &uid, const QString &message);

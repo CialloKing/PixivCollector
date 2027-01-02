@@ -73,6 +73,17 @@ QJsonArray pages(const QJsonObject &art)
 }
 }
 
+bool accessRejected(const QJsonObject &data)
+{
+    // App API 也会用 400 报告访问令牌失效。只认错误字段，避免普通参数错误引发续期。
+    const auto error = data.value("error");
+    const auto fields = error.toObject();
+    const auto message = fields.value("message").toString(error.toString()).toLower();
+    return message == "invalid_token" || fields.value("reason") == "invalid_token"
+        || message.contains("invalid access token") || message.contains("access token has expired")
+        || (message.contains("oauth process") && (message.contains("access token") || message.contains("invalid_grant")));
+}
+
 Call call(const Request &request)
 {
     Call result;

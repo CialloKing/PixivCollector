@@ -254,10 +254,15 @@ void PixivClient::receiveOAuth(const QString &id, QNetworkReply *reply, bool ret
         return;
     }
     const auto http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    // 只读请求允许续期一次。写入结果不明时必须先由调度器重新核对。
-    if (http == 401 && !retry && !request.addBookmark)
+    if (http == 401 || (http == 400 && PixivApp::accessRejected(QJsonDocument::fromJson(reply->read(65536)).object())))
     {
-        active->invalidate(reply->request());
+        const bool current = active->invalidate(reply->request());
+        if (request.addBookmark || retry)
+        {
+            // 写操作交回调度器重查收藏状态。旧令牌的迟到响应不能让新会话退出。
+            finish(id, QJsonObject(), current && retry ? 401 : 408);
+            return;
+        }
         reply->deleteLater();
         channels_[id].reply = nullptr;
         channels_[id].timer->start(45000);
