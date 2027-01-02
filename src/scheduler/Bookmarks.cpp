@@ -1,5 +1,6 @@
 #include "Tasks.h"
 #include "providers/Pixiv.h"
+#include "providers/PixivApp.h"
 
 namespace
 {
@@ -171,17 +172,24 @@ Request Tasks::nextBookmarks()
     }
 
     auto pass = state.value("pass").toObject();
+    const bool oauth = library_.accounts().oauth(request.session);
+    if (pass.value("oauth").toBool() != oauth)
+    {
+        pass = QJsonObject();
+    }
     if (pass.isEmpty())
     {
+        pass.insert("oauth", oauth);
         pass.insert("cycle", QUuid::createUuid().toString(QUuid::Id128));
         pass.insert("start", now);
-        pass.insert("full", state.value("audit").toBool() || auditDue(state, now));
+        pass.insert("full", state.value("audit").toBool() || auditDue(state, now) || state.value("oauth").toBool() != oauth);
         pass.insert("visibility", "show");
     }
     request.run.id = -2;
     request.run.entry = "收藏同步";
     request.run.cursor = pass.value("cursor").toInt();
     request.run.options.insert("visibility", pass.value("visibility"));
+    request.run.options.insert("appCursor", pass.value("appCursor"));
     request.run.options.insert("sent", now);
     request.run.options.insert("ticket", QUuid::createUuid().toString(QUuid::Id128));
     request.url = Pixiv::request("收藏", request.run.uid, request.run.options, request.run.cursor);
@@ -248,16 +256,17 @@ void Tasks::receiveBookmarks(const Request &request, const QJsonObject &data, in
 void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonObject &state)
 {
     const auto &run = request.run;
-    const auto batch = Pixiv::list("收藏", run.options, data, run.cursor);
+    const bool oauth = library_.accounts().oauth(request.session);
+    const auto batch = oauth ? PixivApp::list(request, data) : Pixiv::list("收藏", run.options, data, run.cursor);
     const auto body = data.value("body").toObject();
     const auto total = body.value("total").toInt(-1);
     auto pass = state.value("pass").toObject();
     const auto scope = pass.value("visibility").toString();
     const int previous = pass.value(scope).toObject().value("total").toInt();
-    const bool shifted = run.cursor && total != previous;
+    const bool shifted = !oauth && run.cursor && total != previous;
     if (scope != run.options.value("visibility") || run.cursor != pass.value("cursor").toInt()
-        || !batch.warning.isEmpty() || total < 0 || batch.ids.size() > 48
-        || (batch.next > total && !(shifted && batch.ids.isEmpty())))
+        || !batch.warning.isEmpty() || batch.ids.size() > 48
+        || (!oauth && (total < 0 || (batch.next > total && !(shifted && batch.ids.isEmpty())))))
     {
         throw std::invalid_argument("收藏分页不完整，稍后重新核对");
     }
@@ -269,9 +278,10 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
         head.insert("total", total);
         pass.insert(scope, head);
     }
-    for (const auto &value : body.value("works").toArray())
+    const auto works = oauth ? data.value("illusts").toArray() : body.value("works").toArray();
+    for (const auto &value : works)
     {
-        const auto item = value.toObject();
+        const auto item = oauth ? PixivApp::bookmark(value.toObject()) : value.toObject();
         const auto hidden = item.value("bookmarkData").toObject().value("private");
         if (hidden.isBool() && hidden.toBool() != (scope == "hide"))
         {
@@ -292,13 +302,15 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
         const auto old = state.value(scope).toObject();
         const auto before = old.value("total").toInt();
         const auto delta = total - before;
-        if (!pass.value("full").toBool() && (delta < 0 || (before && batch.ids.value(delta) != old.value("pid"))
-            || (!before && !batch.complete)))
+        const bool gap = oauth ? !batch.complete && !batch.ids.contains(old.value("pid").toString())
+            : delta < 0 || (before && batch.ids.value(delta) != old.value("pid")) || (!before && !batch.complete);
+        if (!pass.value("full").toBool() && gap)
         {
             pass.insert("audit", true);
         }
     }
     pass.insert("cursor", shifted ? qMax(batch.next, total - (previous - run.cursor)) : batch.next);
+    pass.insert("appCursor", batch.nextBookmark);
     if (!batch.complete && pass.value("full").toBool())
     {
         state.insert("pass", pass);
@@ -312,6 +324,7 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
     if (scope == "show")
     {
         pass.insert("visibility", "hide");
+        pass.remove("appCursor");
         pass.insert("cursor", 0);
         state.insert("pass", pass);
         state.insert("message", "等待非公开清单");
@@ -327,7 +340,8 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
         state.insert("message", "收藏有变化，已保留原记录，稍后复核");
         return;
     }
-    if (!pass.value("partial").toBool())
+    // App API 不声明总数，无法从不可见作品和缺项推断取消收藏。以作品详情的明确状态为准。
+    if (!oauth && !pass.value("partial").toBool())
     {
         // 只有两份列表全部成功才能确认取消收藏。期间从详情新得到的记录留到下一轮复核。
         Query confirmed(db_, "SELECT count(*) FROM bookmark_item WHERE uid=? AND cycle=?",
@@ -348,6 +362,9 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
             AND NOT EXISTS(SELECT 1 FROM work_origin o WHERE o.uid=b.uid AND o.work_id=b.work_id
                 AND o.kind='自动收藏' AND o.last_seen>=?))",
             run.uid, pass.value("cycle").toString(), pass.value("start").toInteger()).next();
+    }
+    if (!pass.value("partial").toBool())
+    {
         state.insert("verified", now);
         // 短清单增量时也能读完，两次正式完整核对之间保留原来的随机预约。
         if (pass.value("full").toBool() || !state.contains("auditNominal"))
@@ -361,6 +378,7 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
         state.insert("audit", true);
     }
     const bool audit = state.value("audit").toBool();
+    state.insert("oauth", oauth);
     state.insert("show", pass.value("show"));
     state.insert("hide", pass.value("hide"));
     state.insert("checked", now);
@@ -372,6 +390,6 @@ void Tasks::bookmarkPage(const Request &request, const QJsonObject &data, QJsonO
     {
         reserveSync(state, false, now);
     }
-    state.insert("message", audit ? "清单有变化，等待完整核对" : "已同步");
+    state.insert("message", audit ? "清单有变化，等待完整核对" : oauth ? "已同步可见收藏" : "已同步");
     state.remove("pass");
 }

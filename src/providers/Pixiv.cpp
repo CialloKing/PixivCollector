@@ -11,8 +11,6 @@
 
 namespace Pixiv
 {
-namespace
-{
 QString id(const QJsonValue &v)
 {
     const QString key = v.toVariant().toString();
@@ -23,6 +21,8 @@ QString id(const QJsonValue &v)
     return key;
 }
 
+namespace
+{
 QString media(const QJsonValue &v)
 {
     const QUrl url(v.toString(), QUrl::StrictMode);

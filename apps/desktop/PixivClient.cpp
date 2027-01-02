@@ -1,6 +1,12 @@
 #include "PixivClient.h"
+#include "accounts/OAuth.h"
 #include "accounts/Profiles.h"
+#include "network/Transfer.h"
 #include "providers/Pixiv.h"
+#include "providers/PixivApp.h"
+
+#include <QJsonDocument>
+#include <QNetworkReply>
 
 PixivClient::PixivClient(Engine &engine, Accounts &accounts, QWidget *parent)
     : QObject(parent), engine_(engine), accounts_(accounts), host_(parent)
@@ -33,7 +39,24 @@ void PixivClient::finish(const QString &id, const QJsonObject &data, int status,
     const bool pending = channel.pending;
     const auto request = channel.request;
     channel.pending = false;
-    if (status == 200)
+    if (!channel.view)
+    {
+        auto *timer = channel.timer;
+        const auto reply = channel.reply;
+        channels_.remove(id);
+        timer->stop();
+        timer->deleteLater();
+        if (reply)
+        {
+            reply->disconnect(timer);
+            if (!reply->isFinished())
+            {
+                reply->abort();
+            }
+            reply->deleteLater();
+        }
+    }
+    else if (status == 200)
     {
         // 全库低速刷新间隔较长，保留已核验的页面，避免每次请求都重新访问首页。
         channel.timer->start(request.run.id < 0 ? 150000 : 20000);
@@ -124,6 +147,105 @@ void PixivClient::execute(const QString &id)
     finish(id, QJsonObject(), 0);
 }
 
+void PixivClient::sendOAuth(const QString &id, bool retry)
+{
+    const auto channel = channels_.value(id);
+    auto *auth = accounts_.oauth(channel.request.session);
+    if (!auth)
+    {
+        finish(id, QJsonObject(), 401);
+        return;
+    }
+    auto *timer = channel.timer;
+    auth->ensureAccess(timer, [this, id, timer, retry](int status, int delay)
+    {
+        if (channels_.value(id).timer != timer)
+        {
+            return;
+        }
+        const auto request = channels_.value(id).request;
+        auto *account = accounts_.oauth(request.session);
+        if (status != 200 || !account)
+        {
+            finish(id, QJsonObject(), account ? status : 401, delay);
+            return;
+        }
+        try
+        {
+            if (engine_.tasks.limited() || (retry && !engine_.tasks.reserveRequest()))
+            {
+                finish(id, QJsonObject(), 408);
+                return;
+            }
+            if (request.addBookmark && !engine_.tasks.canBookmark(request))
+            {
+                finish(id, QJsonObject(), 0);
+                return;
+            }
+            const auto call = PixivApp::call(request);
+            auto *reply = account->request(call.url, call.post);
+            if (!reply)
+            {
+                finish(id, QJsonObject(), 401);
+                return;
+            }
+            channels_[id].reply = reply;
+            timer->start(35000);
+            reply->setReadBufferSize(8388609);
+            connect(reply, &QNetworkReply::readyRead, timer, [reply]()
+            {
+                if (reply->bytesAvailable() > 8388608)
+                {
+                    reply->abort();
+                }
+            });
+            connect(reply, &QNetworkReply::finished, timer, [this, reply, id, request, retry]()
+            {
+                auto *active = accounts_.oauth(request.session);
+                if (!active)
+                {
+                    finish(id, QJsonObject(), 401);
+                    return;
+                }
+                const auto http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                // 只读请求允许续期一次。写入结果不明时必须先由调度器重新核对。
+                if (http == 401 && !retry && !request.addBookmark)
+                {
+                    reply->deleteLater();
+                    channels_[id].reply = nullptr;
+                    active->invalidate();
+                    sendOAuth(id, true);
+                    return;
+                }
+                if (http != 200 || reply->error() != QNetworkReply::NoError)
+                {
+                    finish(id, QJsonObject(), http == 200 ? 408 : http,
+                        http == 429 ? Network::retryAfter(reply->rawHeader("Retry-After")) : 0);
+                    return;
+                }
+                const auto json = QJsonDocument::fromJson(reply->readAll());
+                if (!json.isObject())
+                {
+                    finish(id, QJsonObject(), 422);
+                    return;
+                }
+                try
+                {
+                    finish(id, PixivApp::response(request, json.object()), 200);
+                }
+                catch (const std::exception &)
+                {
+                    finish(id, QJsonObject(), 422);
+                }
+            });
+        }
+        catch (const std::exception &)
+        {
+            finish(id, QJsonObject(), 422);
+        }
+    });
+}
+
 void PixivClient::send(const Request &request)
 {
     const auto id = request.run.id ? QString::number(request.run.id) + "/" + request.session.uid : QString("inspect");
@@ -141,15 +263,22 @@ void PixivClient::send(const Request &request)
         execute(id);
         return;
     }
-    auto *view = new LoginView(host_);
-    view->hide();
+    const bool oauth = accounts_.oauth(request.session);
+    auto *view = oauth ? nullptr : new LoginView(host_);
     channel.view = view;
-    channel.timer = new QTimer(view);
+    channel.timer = new QTimer(view ? static_cast<QObject *>(view) : this);
     channel.timer->setSingleShot(true);
     connect(channel.timer, &QTimer::timeout, this, [this, id]()
     {
         finish(id, QJsonObject(), 408);
     });
+    channel.timer->start(45000);
+    if (oauth)
+    {
+        sendOAuth(id);
+        return;
+    }
+    view->hide();
     connect(view, &LoginView::failed, this, [this, id](const QString &message)
     {
         finish(id, QJsonObject(), message.contains("过期") ? 401 : 408);
@@ -167,7 +296,6 @@ void PixivClient::send(const Request &request)
     {
         finish(id, data, status, delay);
     });
-    channel.timer->start(45000);
     for (const auto &account : accounts_.list())
     {
         if (account.uid == request.session.uid)

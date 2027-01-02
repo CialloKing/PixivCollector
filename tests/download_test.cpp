@@ -9,6 +9,7 @@
 #include "library/Availability.h"
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
+#include "providers/PixivApp.h"
 #include "providers/Booru.h"
 #include "scheduler/Tasks.h"
 #include "scheduler/Schedule.h"
@@ -96,6 +97,42 @@ private slots:
         QCOMPARE(network.requests.size(), 2);
         const auto account = accounts.list().first();
         QCOMPARE(profiles.grant(account).refreshToken, "two");
+
+        Tasks tasks(library);
+        QDir(dir.path()).mkdir("images");
+        tasks.create("作品", "42", library.addRoot(dir.filePath("images")), decode(R"({"mode":"预览","input":{"11":[]}})"));
+        const auto request = tasks.next(tasks.list().first());
+        const auto call = PixivApp::call(request);
+        QCOMPARE(call.url.path(), "/v1/illust/detail");
+        auto *reply = auth->request(call.url, call.post);
+        QVERIFY(reply && network.requests.last().rawHeader("Authorization") == "Bearer test");
+        reply->abort();
+        const auto detail = decode(R"({"illust":{"id":11,"user":{"id":8,"name":"甲"},"caption":"简介",
+            "page_count":2,"type":"illust","title":"海","total_bookmarks":20,"meta_pages":[
+            {"image_urls":{"original":"https:\/\/i.pximg.net/img-original/11_p0.png"}},
+            {"image_urls":{"original":"https:\/\/i.pximg.net/img-original/11_p1.jpg"}}]}})");
+        tasks.receive(request, PixivApp::response(request, detail));
+        Query pages(library.database(), "SELECT count(*) FROM task_page WHERE pid='11' AND state='preview'");
+        QVERIFY(pages.next() && pages.number() == 2);
+        const auto next = [&]()
+        {
+            tasks.save("bookmarks.last", "0");
+            tasks.save("pixiv.lastRequest", "0");
+            return tasks.nextBookmarks();
+        };
+        const auto start = next();
+        auto page = decode(R"({"illusts":[{"id":11}],"next_url":"https:\/\/app-api.pixiv.net/v1/user/bookmarks/illust?max_bookmark_id=9000000000"})");
+        tasks.receive(start, page);
+        const auto resume = next();
+        QVERIFY(PixivApp::call(resume).url.query().contains("max_bookmark_id=9000000000"));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, PixivApp::list(resume, page));
+        page.insert("next_url", "https://example.org/v1/user/bookmarks/illust?max_bookmark_id=123");
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, PixivApp::list(resume, page));
+        tasks.receive(resume, decode(R"({"illusts":[{"id":12}],"next_url":null})"));
+        const auto hidden = next();
+        QVERIFY(PixivApp::call(hidden).url.query().contains("restrict=private"));
+        tasks.receive(hidden, decode(R"({"illusts":[],"next_url":null})"));
+        QCOMPARE(GalleryIndex(library).select("heart", "bookmark:42", 0).cards.size(), 2);
         accounts.signOut("42");
         QVERIFY(!accounts.oauth(session));
         auto *other = new OAuth(accounts, accounts.begin("42"), profiles, &network, &network);

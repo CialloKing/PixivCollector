@@ -4,7 +4,9 @@
 #include "LoginView.h"
 #include <QPointer>
 
-// 按任务和执行账号隔离短期网页控件。空闲、退出账号或切换会话代次即释放。
+class QNetworkReply;
+
+// 按任务和执行账号隔离请求。空闲、退出账号或切换会话代次即释放。
 class PixivClient final : public QObject
 {
     Q_OBJECT
@@ -19,12 +21,14 @@ signals:
 private:
     void send(const Request &request);
     void execute(const QString &id);
+    void sendOAuth(const QString &id, bool retry = false);
     void tryInspection();
     void finish(const QString &id, const QJsonObject &data, int status, int delay = 0);
 
     struct Channel
     {
         QPointer<LoginView> view;
+        QPointer<QNetworkReply> reply;
         Request request;
         QTimer *timer = nullptr;
         bool pending = false;

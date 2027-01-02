@@ -323,7 +323,7 @@ void network(QWidget *parent, Engine &engine, const Run &run)
     ProxyFields general, pixiv;
     general.add(form, "全局代理", engine.globalProxy, false);
     pixiv.add(form, "Pixiv 原图", engine.pixivProxy, true);
-    form->addRow(Style::label("代理认证仅本次运行有效。登录和站点列表使用 WebView2 的系统网络。", Style::Text::Note));
+    form->addRow(Style::label("代理认证仅本次运行有效。网页登录、OAuth 和站点列表使用系统网络。", Style::Text::Note));
     auto *buttons = new QHBoxLayout;
     form->addRow(buttons);
     buttons->addStretch();

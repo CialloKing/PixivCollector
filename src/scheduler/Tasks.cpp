@@ -2,6 +2,7 @@
 #include "download/Input.h"
 #include "filter/Rules.h"
 #include "providers/Pixiv.h"
+#include "providers/PixivApp.h"
 #include "library/Recognition.h"
 #include "library/Content.h"
 #include "library/Animation.h"
@@ -287,6 +288,7 @@ qint64 Tasks::insert(const QString &entry, const QString &uid, qint64 root, QJso
     Rules::validate(options.value("filter").toObject());
     reviewDays(options.value("reviewDays").toString(defaultReview));
     options.insert("today", QDate::currentDate().toString(Qt::ISODate));
+    options.remove("appCursor");
     options.insert("mode", mode);
     const auto priority = options.value("priority").toInt(2);
     Query(db_, R"(
@@ -390,7 +392,13 @@ Request Tasks::next(const Run &run)
     }
     else if (!run.complete)
     {
-        request.url = Pixiv::request(run.entry, run.uid, run.options, run.cursor);
+        // 网页页号和 App API 的偏移量不能混用。换方式后从首页按已登记的 PID 去重。
+        if (run.cursor && run.options.contains("appCursor") != bool(library_.accounts().oauth(request.session)))
+        {
+            request.run.cursor = 0;
+            request.run.options.remove("appCursor");
+        }
+        request.url = Pixiv::request(run.entry, run.uid, run.options, request.run.cursor);
     }
     else
     {
@@ -418,7 +426,8 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
     int seen = int(count.number());
     auto options = run.options;
     options.insert("seen", seen);
-    auto batch = Pixiv::list(run.entry, options, data, run.cursor);
+    const bool oauth = library_.accounts().oauth(request.session);
+    auto batch = oauth ? PixivApp::list(request, data) : Pixiv::list(run.entry, options, data, run.cursor);
     const int limit = options.value("limit").toInt();
     const bool monitor = options.contains("owner");
     const bool baseline = options.value("baseline").toBool();
@@ -475,6 +484,16 @@ void Tasks::expand(const Request &request, const QJsonObject &data)
             batch.complete = false;
             batch.warning = "去重后清单与声明数量不符";
         }
+    }
+    if (oauth && !batch.complete)
+    {
+        Query(db_, "UPDATE task_run SET snapshot=json_set(snapshot,'$.appCursor',?) WHERE id=?",
+            batch.nextBookmark, run.id).next();
+    }
+    else
+    {
+        Query(db_, "UPDATE task_run SET snapshot=json_remove(snapshot,'$.appCursor') WHERE id=? AND json_type(snapshot,'$.appCursor') IS NOT NULL",
+            run.id).next();
     }
     Query(db_, "UPDATE task_run SET cursor=?,complete=?,message=? WHERE id=?",
         batch.next, batch.complete ? 1 : batch.warning.isEmpty() ? 0 : -1, batch.warning, run.id).next();
@@ -802,6 +821,15 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
                     pages.append(page);
                 }
                 plan(item, pages);
+            }
+            else if (!outside && library_.accounts().oauth(request.session) && work.value("type") != "ugoira")
+            {
+                // App API 的详情已含页地址。复用原图校验并省去第二次详情请求。
+                auto item = request;
+                item.work = work;
+                QJsonObject pages;
+                pages.insert("body", data.value("pages"));
+                plan(item, Pixiv::pages(work, pages));
             }
         }
         else

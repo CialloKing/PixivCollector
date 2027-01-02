@@ -37,7 +37,12 @@ QString bookmarkProgress(Tasks &tasks, const QJsonObject &state, bool active)
         text += scope == "hide" ? " · 非公开" : " · 公开";
         if (pass.contains(scope))
         {
-            text += QString(" %1/%2").arg(pass.value("cursor").toInt()).arg(pass.value(scope).toObject().value("total").toInt());
+            const auto total = pass.value(scope).toObject().value("total").toInt(-1);
+            text += QString(" %1").arg(pass.value("cursor").toInt());
+            if (total >= 0)
+            {
+                text += "/" + QString::number(total);
+            }
         }
     }
     return text;

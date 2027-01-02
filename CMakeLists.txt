@@ -28,6 +28,7 @@ add_library(collector_core STATIC
     src/download/Input.cpp
     src/filter/Rules.cpp
     src/providers/Pixiv.cpp
+    src/providers/PixivApp.cpp
     src/providers/Booru.cpp
     src/scheduler/Engine.cpp
     src/scheduler/Bookmarks.cpp
