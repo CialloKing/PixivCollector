@@ -87,12 +87,14 @@ private slots:
         QVERIFY(login.wait());
         QVERIFY(network.form.contains("grant_type=authorization_code") && network.form.contains("code=example%2Bcode"));
         QVERIFY(network.form.contains("code_verifier=") && !network.form.contains("client_secret"));
+        QVERIFY(network.form.contains("include_policy=true"));
         const auto session = accounts.session("42");
         QCOMPARE(accounts.oauth(session), auth);
         QCOMPARE(network.requests.first().url().host(), "oauth.secure.pixiv.net");
         QVERIFY(!auth->request(QUrl("https://i.pximg.net/"), QByteArray()));
         network.json.replace("one", "two");
         network.json.replace("test", "renewed");
+        network.json = "{\"response\":" + network.json + "}";
         QNetworkRequest stale;
         stale.setRawHeader("Authorization", "Bearer test");
         QVERIFY(PixivApp::accessRejected(decode(R"({"error":{"message":"OAuth process failed. Check your Access Token."}})")));
@@ -109,6 +111,7 @@ private slots:
         QTRY_COMPARE(ready, 2);
         QCOMPARE(network.requests.size(), 2);
         QVERIFY(network.form.contains("refresh_token=one") && !network.form.contains("code_verifier"));
+        QVERIFY(network.form.contains("include_policy=true"));
         QVERIFY(!auth->invalidate(stale));
         QVERIFY(auth->hasAccess());
         const auto account = accounts.list().first();
@@ -162,6 +165,12 @@ private slots:
         QVERIFY(rejected.wait());
         QVERIFY(rejected.first().first().toString().isEmpty());
         QVERIFY(!accounts.active(accounts.session("42")) && accounts.list().size() == 1);
+        network.json.replace("\"id\":99", "\"id\":42,\"require_policy_agreement\":true");
+        auto *pending = OAuth::create(accounts, accounts.begin("42"), profiles, &network, &network);
+        QSignalSpy agreement(pending, &OAuth::finished);
+        pending->login(profiles.grant(account));
+        QVERIFY(agreement.wait());
+        QVERIFY(agreement.first().last().toString().contains("条款") && !accounts.active(accounts.session("42")));
         network.status = "400 Bad Request";
         network.json = R"({"error":"invalid_client","error_description":"private-diagnostic"})";
         auto *denied = OAuth::create(accounts, accounts.begin(), profiles, &network, &network);

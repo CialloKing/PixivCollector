@@ -77,6 +77,7 @@ void OAuth::exchange(const OAuthCode &code)
     };
     add("client_id", grant_.clientId);
     add("get_secure_url", "1");
+    add("include_policy", "true");
     if (!grant_.clientSecret.isEmpty())
     {
         add("client_secret", grant_.clientSecret);
@@ -162,6 +163,12 @@ void OAuth::received(QNetworkReply *reply)
         data = data.value("response").toObject();
     }
     const auto user = data.value("user").toObject();
+    // 条款确认只能由用户在 Pixiv 完成，不能把待确认的授权交给后台任务。
+    if (user.value("require_policy_agreement").toBool())
+    {
+        fail("Pixiv 要求确认使用条款。请在 Pixiv 网页中查看并处理后重新登录。");
+        return;
+    }
     const auto uid = user.value("id").toVariant().toString();
     const auto type = data.value("token_type").toString();
     const auto lifetime = data.value("expires_in").toInt();
