@@ -30,6 +30,7 @@ public:
     QTcpServer server;
     QList<QNetworkRequest> requests;
     QByteArray json;
+    QByteArray form;
 
     LocalOAuth()
     {
@@ -52,6 +53,7 @@ public:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *data) override
     {
         requests.append(request);
+        form = data ? data->peek(8192) : QByteArray();
         auto local = request;
         local.setUrl(QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())));
         return QNetworkAccessManager::createRequest(op, local, data);
@@ -75,15 +77,21 @@ private slots:
         QSignalSpy login(auth, &OAuth::finished);
         network.json = R"({"access_token":"test","refresh_token":"one","token_type":"bearer","expires_in":3600,"user":{"id":42}})";
         OAuthGrant grant;
-        grant.clientId = "local";
-        grant.refreshToken = "initial";
-        auth->login(grant);
+        grant.clientId = OAuthGrant::androidId;
+        OAuthCode code;
+        code.code = "example+code";
+        code.verifier = QString(43, 'v');
+        code.redirect = "http://127.0.0.1:9001/oauth/callback";
+        auth->login(grant, code);
         QVERIFY(login.wait());
+        QVERIFY(network.form.contains("grant_type=authorization_code") && network.form.contains("code=example%2Bcode"));
+        QVERIFY(network.form.contains("code_verifier=") && !network.form.contains("client_secret"));
         const auto session = accounts.session("42");
         QCOMPARE(accounts.oauth(session), auth);
         QCOMPARE(network.requests.first().url().host(), "oauth.secure.pixiv.net");
         QVERIFY(!auth->request(QUrl("https://i.pximg.net/"), QByteArray()));
         network.json.replace("one", "two");
+        network.json.replace("test", "renewed");
         QNetworkRequest stale;
         stale.setRawHeader("Authorization", "Bearer test");
         auth->invalidate(stale);
@@ -97,17 +105,20 @@ private slots:
         auth->ensureAccess(this, check);
         QTRY_COMPARE(ready, 2);
         QCOMPARE(network.requests.size(), 2);
+        QVERIFY(network.form.contains("refresh_token=one") && !network.form.contains("code_verifier"));
+        auth->invalidate(stale);
+        QVERIFY(auth->hasAccess());
         const auto account = accounts.list().first();
         QCOMPARE(profiles.grant(account).refreshToken, "two");
 
         Tasks tasks(library);
         QDir(dir.path()).mkdir("images");
-        tasks.create("作品", "42", library.addRoot(dir.filePath("images")), decode(R"({"mode":"预览","input":{"11":[]}})"));
+        tasks.create("作品", "42", library.addRoot(dir.filePath("images")), decode(R"({"mode":"预览","input":{"11":[],"13":[]}})"));
         const auto request = tasks.next(tasks.list().first());
         const auto call = PixivApp::call(request);
         QCOMPARE(call.url.path(), "/v1/illust/detail");
         auto *reply = auth->request(call.url, call.post);
-        QVERIFY(reply && network.requests.last().rawHeader("Authorization") == "Bearer test");
+        QVERIFY(reply && network.requests.last().rawHeader("Authorization") == "Bearer renewed");
         reply->abort();
         const auto detail = decode(R"({"illust":{"id":11,"user":{"id":8,"name":"甲"},"caption":"简介",
             "page_count":2,"type":"illust","title":"海","total_bookmarks":20,"meta_pages":[
@@ -116,6 +127,10 @@ private slots:
         tasks.receive(request, PixivApp::response(request, detail));
         Query pages(library.database(), "SELECT count(*) FROM task_page WHERE pid='11' AND state='preview'");
         QVERIFY(pages.next() && pages.number() == 2);
+        const auto unavailable = tasks.next(tasks.list().first());
+        tasks.receive(unavailable, PixivApp::response(unavailable,
+            decode(R"({"illust":{"id":13,"user":{"id":8},"caption":"仍可见","page_count":1,"type":"illust"}})")));
+        QVERIFY(Query(library.database(), "SELECT 1 FROM source_info WHERE data LIKE '%仍可见%'").next());
         const auto next = [&]()
         {
             tasks.save("bookmarks.last", "0");

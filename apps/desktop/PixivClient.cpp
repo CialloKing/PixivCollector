@@ -84,6 +84,10 @@ void PixivClient::finish(const QString &id, const QJsonObject &data, int status,
 
 void PixivClient::inspect(const QString &uid, const QString &pid)
 {
+    if (channels_.value("inspect").pending)
+    {
+        stopInspection();
+    }
     // 运行编号从 1 开始。检查窗口借用独立的零号通道，不创建下载任务。
     Request request;
     request.session = accounts_.session(uid);
@@ -309,6 +313,11 @@ void PixivClient::send(const Request &request)
         finish(id, QJsonObject(), 408);
     });
     channel.timer->start(45000);
+    if (!accounts_.active(request.session))
+    {
+        finish(id, QJsonObject(), 401);
+        return;
+    }
     if (oauth)
     {
         sendOAuth(id);

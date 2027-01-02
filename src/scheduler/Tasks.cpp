@@ -824,12 +824,16 @@ void Tasks::receive(const Request &request, const QJsonObject &data, int status,
             }
             else if (!outside && library_.accounts().oauth(request.session) && work.value("type") != "ugoira")
             {
-                // App API 的详情已含页地址。复用原图校验并省去第二次详情请求。
+                // App API 的详情已含页地址。先提交资料，避免原图不可见时连简介和统计也被回滚。
+                tx.commit();
+                Transaction files(db_);
                 auto item = request;
                 item.work = work;
                 QJsonObject pages;
                 pages.insert("body", data.value("pages"));
                 plan(item, Pixiv::pages(work, pages));
+                files.commit();
+                return;
             }
         }
         else
