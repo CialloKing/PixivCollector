@@ -157,93 +157,129 @@ void PixivClient::sendOAuth(const QString &id, bool retry)
         return;
     }
     auto *timer = channel.timer;
-    auth->ensureAccess(timer, [this, id, timer, retry](int status, int delay)
+    const bool reserve = retry || !auth->hasAccess();
+    auth->ensureAccess(timer, [this, id, timer, retry, reserve](int status, int delay)
     {
         if (channels_.value(id).timer != timer)
         {
             return;
         }
-        const auto request = channels_.value(id).request;
-        auto *account = accounts_.oauth(request.session);
-        if (status != 200 || !account)
+        if (status != 200)
         {
-            finish(id, QJsonObject(), account ? status : 401, delay);
+            finish(id, QJsonObject(), status, delay);
             return;
         }
-        try
-        {
-            if (engine_.tasks.limited() || (retry && !engine_.tasks.reserveRequest()))
-            {
-                finish(id, QJsonObject(), 408);
-                return;
-            }
-            if (request.addBookmark && !engine_.tasks.canBookmark(request))
-            {
-                finish(id, QJsonObject(), 0);
-                return;
-            }
-            const auto call = PixivApp::call(request);
-            auto *reply = account->request(call.url, call.post);
-            if (!reply)
-            {
-                finish(id, QJsonObject(), 401);
-                return;
-            }
-            channels_[id].reply = reply;
-            timer->start(35000);
-            reply->setReadBufferSize(8388609);
-            connect(reply, &QNetworkReply::readyRead, timer, [reply]()
-            {
-                if (reply->bytesAvailable() > 8388608)
-                {
-                    reply->abort();
-                }
-            });
-            connect(reply, &QNetworkReply::finished, timer, [this, reply, id, request, retry]()
-            {
-                auto *active = accounts_.oauth(request.session);
-                if (!active)
-                {
-                    finish(id, QJsonObject(), 401);
-                    return;
-                }
-                const auto http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                // 只读请求允许续期一次。写入结果不明时必须先由调度器重新核对。
-                if (http == 401 && !retry && !request.addBookmark)
-                {
-                    reply->deleteLater();
-                    channels_[id].reply = nullptr;
-                    active->invalidate();
-                    sendOAuth(id, true);
-                    return;
-                }
-                if (http != 200 || reply->error() != QNetworkReply::NoError)
-                {
-                    finish(id, QJsonObject(), http == 200 ? 408 : http,
-                        http == 429 ? Network::retryAfter(reply->rawHeader("Retry-After")) : 0);
-                    return;
-                }
-                const auto json = QJsonDocument::fromJson(reply->readAll());
-                if (!json.isObject())
-                {
-                    finish(id, QJsonObject(), 422);
-                    return;
-                }
-                try
-                {
-                    finish(id, PixivApp::response(request, json.object()), 200);
-                }
-                catch (const std::exception &)
-                {
-                    finish(id, QJsonObject(), 422);
-                }
-            });
-        }
-        catch (const std::exception &)
-        {
-            finish(id, QJsonObject(), 422);
-        }
+        dispatchOAuth(id, retry, reserve);
     });
+}
+
+void PixivClient::dispatchOAuth(const QString &id, bool retry, bool reserve)
+{
+    const auto channel = channels_.value(id);
+    const auto &request = channel.request;
+    auto *auth = accounts_.oauth(request.session);
+    if (!auth)
+    {
+        finish(id, QJsonObject(), 401);
+        return;
+    }
+    auto *timer = channel.timer;
+    try
+    {
+        if (engine_.tasks.limited())
+        {
+            finish(id, QJsonObject(), 408);
+            return;
+        }
+        // 刷新可能唤醒多个任务，重新按全局时钟排队，避免它们同时发出。
+        if (reserve && !engine_.tasks.reserveRequest())
+        {
+            QTimer::singleShot(250, timer, [this, id, timer, retry]()
+            {
+                if (channels_.value(id).timer == timer)
+                {
+                    dispatchOAuth(id, retry, true);
+                }
+            });
+            return;
+        }
+        if ((request.addBookmark && !engine_.tasks.canBookmark(request))
+            || (request.run.id > 0 && !engine_.tasks.current(request.session, request.run.id, "discover", request.pid)))
+        {
+            finish(id, QJsonObject(), 0);
+            return;
+        }
+        const auto call = PixivApp::call(request);
+        auto *reply = auth->request(call.url, call.post);
+        if (!reply)
+        {
+            finish(id, QJsonObject(), 401);
+            return;
+        }
+        channels_[id].reply = reply;
+        timer->start(35000);
+        reply->setReadBufferSize(8388609);
+        connect(reply, &QNetworkReply::readyRead, timer, [reply]()
+        {
+            if (reply->bytesAvailable() > 8388608)
+            {
+                reply->abort();
+            }
+        });
+        connect(reply, &QNetworkReply::finished, timer, [this, reply, id, retry]()
+        {
+            if (channels_.value(id).reply == reply)
+            {
+                receiveOAuth(id, reply, retry);
+            }
+        });
+    }
+    catch (const std::exception &)
+    {
+        finish(id, QJsonObject(), 422);
+    }
+}
+
+void PixivClient::receiveOAuth(const QString &id, QNetworkReply *reply, bool retry)
+{
+    const auto request = channels_.value(id).request;
+    auto *active = accounts_.oauth(request.session);
+    if (!active)
+    {
+        finish(id, QJsonObject(), 401);
+        return;
+    }
+    const auto http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    // 只读请求允许续期一次。写入结果不明时必须先由调度器重新核对。
+    if (http == 401 && !retry && !request.addBookmark)
+    {
+        active->invalidate(reply->request());
+        reply->deleteLater();
+        channels_[id].reply = nullptr;
+        channels_[id].timer->start(45000);
+        sendOAuth(id, true);
+        return;
+    }
+    if (http != 200 || reply->error() != QNetworkReply::NoError)
+    {
+        finish(id, QJsonObject(), http == 200 ? 408 : http,
+            http == 429 ? Network::retryAfter(reply->rawHeader("Retry-After")) : 0);
+        return;
+    }
+    const auto json = QJsonDocument::fromJson(reply->readAll());
+    if (!json.isObject())
+    {
+        finish(id, QJsonObject(), 422);
+        return;
+    }
+    try
+    {
+        finish(id, PixivApp::response(request, json.object()), 200);
+    }
+    catch (const std::exception &)
+    {
+        finish(id, QJsonObject(), 422);
+    }
 }
 
 void PixivClient::send(const Request &request)

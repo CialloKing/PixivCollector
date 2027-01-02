@@ -71,7 +71,7 @@ private slots:
         Library library(dir.filePath("oauth.db"));
         Profiles profiles(dir.path());
         auto &accounts = library.accounts();
-        auto *auth = new OAuth(accounts, accounts.begin(), profiles, &network, &network);
+        auto *auth = OAuth::create(accounts, accounts.begin(), profiles, &network, &network);
         QSignalSpy login(auth, &OAuth::finished);
         network.json = R"({"access_token":"test","refresh_token":"one","token_type":"bearer","expires_in":3600,"user":{"id":42}})";
         OAuthGrant grant;
@@ -84,7 +84,9 @@ private slots:
         QCOMPARE(network.requests.first().url().host(), "oauth.secure.pixiv.net");
         QVERIFY(!auth->request(QUrl("https://i.pximg.net/"), QByteArray()));
         network.json.replace("one", "two");
-        auth->invalidate();
+        QNetworkRequest stale;
+        stale.setRawHeader("Authorization", "Bearer test");
+        auth->invalidate(stale);
         int ready = 0;
         const auto check = [&](int status, int)
         {
@@ -135,7 +137,7 @@ private slots:
         QCOMPARE(GalleryIndex(library).select("heart", "bookmark:42", 0).cards.size(), 2);
         accounts.signOut("42");
         QVERIFY(!accounts.oauth(session));
-        auto *other = new OAuth(accounts, accounts.begin("42"), profiles, &network, &network);
+        auto *other = OAuth::create(accounts, accounts.begin("42"), profiles, &network, &network);
         QSignalSpy rejected(other, &OAuth::finished);
         network.json.replace("42", "99");
         other->login(profiles.grant(account));

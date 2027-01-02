@@ -149,7 +149,7 @@ void restore(Accounts &accounts, const QString &uid, QWidget &host)
         {
             QEventLoop wait;
             const auto login = accounts.begin(uid);
-            auto *auth = new OAuth(accounts, login, profiles, &wait);
+            auto *auth = OAuth::create(accounts, login, profiles, &wait);
             QObject::connect(auth, &OAuth::finished, &wait, [&](const QString &actual, const QString &reason)
             {
                 if (actual.isEmpty())

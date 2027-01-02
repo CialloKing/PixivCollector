@@ -36,6 +36,13 @@ QNetworkReply *send(QNetworkAccessManager *network, const QNetworkRequest &reque
 }
 }
 
+OAuth *OAuth::create(Accounts &accounts, const Verification &login, const Profiles &profiles, QObject *parent,
+    QNetworkAccessManager *network)
+{
+    // 登录成功会转移对象所有权，不能在调用方栈上构造。
+    return new OAuth(accounts, login, profiles, parent, network);
+}
+
 OAuth::OAuth(Accounts &accounts, const Verification &login, const Profiles &profiles, QObject *parent,
     QNetworkAccessManager *network)
     : QObject(parent), accounts_(accounts), login_(login), profiles_(profiles),
@@ -144,21 +151,19 @@ void OAuth::received(QNetworkReply *reply)
     const auto type = data.value("token_type").toString();
     const auto lifetime = data.value("expires_in").toInt();
     const auto token = data.value("access_token").toString();
-    const auto old = grant_.refreshToken;
+    auto renewed = grant_;
     if (data.contains("refresh_token"))
     {
-        grant_.refreshToken = data.value("refresh_token").toString();
+        renewed.refreshToken = data.value("refresh_token").toString();
     }
     static const QRegularExpression bearer(R"(\A[A-Za-z0-9._~+/-]{1,4096}=*\z)");
     if (!validPid(uid) || (!account_.uid.isEmpty() && uid != account_.uid)
-        || !grant_.valid() || type.compare("bearer", Qt::CaseInsensitive) != 0
+        || !renewed.valid() || type.compare("bearer", Qt::CaseInsensitive) != 0
         || lifetime < 1 || !bearer.match(token).hasMatch())
     {
         fail("授权响应缺少有效凭据或身份不符，请重新登录。");
         return;
     }
-    access_ = token.toLatin1();
-    expires_ = QDateTime::currentSecsSinceEpoch() + lifetime - qMin(60, lifetime / 5);
     if (!account_.uid.isEmpty())
     {
         const auto session = accounts_.session(uid);
@@ -166,11 +171,17 @@ void OAuth::received(QNetworkReply *reply)
         {
             return;
         }
-        if (old != grant_.refreshToken && !profiles_.remember(account_, grant_))
+        if (grant_.refreshToken != renewed.refreshToken && !profiles_.remember(account_, renewed))
         {
             fail("无法更新本机授权，请重新登录。");
             return;
         }
+    }
+    grant_ = renewed;
+    access_ = token.toLatin1();
+    expires_ = QDateTime::currentSecsSinceEpoch() + lifetime - qMin(60, lifetime / 5);
+    if (!account_.uid.isEmpty())
+    {
         emit refreshed(200, 0);
         return;
     }
@@ -201,9 +212,14 @@ void OAuth::received(QNetworkReply *reply)
         : "已登录，但无法保存本机授权。下次启动需重新登录。");
 }
 
+bool OAuth::hasAccess() const
+{
+    return expires_ > QDateTime::currentSecsSinceEpoch();
+}
+
 void OAuth::ensureAccess(QObject *context, std::function<void(int, int)> ready)
 {
-    if (expires_ > QDateTime::currentSecsSinceEpoch())
+    if (hasAccess())
     {
         ready(200, 0);
         return;
@@ -230,7 +246,11 @@ QNetworkReply *OAuth::request(const QUrl &url, const QByteArray &post)
     return send(network_, request, post);
 }
 
-void OAuth::invalidate()
+void OAuth::invalidate(const QNetworkRequest &request)
 {
-    expires_ = 0;
+    // 较早请求的迟到拒绝不能让刚换到的令牌再次失效。
+    if (request.rawHeader("Authorization") == "Bearer " + access_)
+    {
+        expires_ = 0;
+    }
 }

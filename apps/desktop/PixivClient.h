@@ -22,6 +22,8 @@ private:
     void send(const Request &request);
     void execute(const QString &id);
     void sendOAuth(const QString &id, bool retry = false);
+    void dispatchOAuth(const QString &id, bool retry, bool reserve);
+    void receiveOAuth(const QString &id, QNetworkReply *reply, bool retry);
     void tryInspection();
     void finish(const QString &id, const QJsonObject &data, int status, int delay = 0);
 

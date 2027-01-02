@@ -406,7 +406,7 @@ void AccountDialog::background(const Account &account, bool logout)
         const auto check = accounts_.begin(uid);
         pending_.insert(uid);
         messages_[uid] = "正在核对 OAuth 授权…";
-        auto *auth = new OAuth(accounts_, check, profiles_, this);
+        auto *auth = OAuth::create(accounts_, check, profiles_, this);
         connect(auth, &OAuth::finished, this, [this, auth, uid](const QString &actual, const QString &reason)
         {
             if (actual.isEmpty() && auth->parent())

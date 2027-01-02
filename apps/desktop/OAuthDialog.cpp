@@ -118,7 +118,7 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
         secret->setEnabled(false);
         refresh->clear();
         refresh->setEnabled(false);
-        auto *auth = new OAuth(accounts, request, profiles, this);
+        auto *auth = OAuth::create(accounts, request, profiles, this);
         connect(auth, &OAuth::finished, this, [this](const QString &uid, const QString &text)
         {
             message = text;
