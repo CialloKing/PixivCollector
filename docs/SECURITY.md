@@ -26,13 +26,24 @@ PixivCollector 供个人在同一 Windows 用户下管理多个账号。图库�
 
 OAuth 浏览器授权使用随机 state 与 PKCE S256。只在 127.0.0.1 监听本次回调，核实请求路径、主机、端口和唯一的 state，接受一次成功或拒绝后关闭。用户取消、改用网页登录或超时后废弃本次验证。程序不注册其他应用的协议，不读取系统浏览器里的登录材料。公开 Android 预设不使用官方客户端密钥，也不声称 Pixiv 已为本程序开放回调。
 
-授权交换与续期仅向 `oauth.secure.pixiv.net` 发出。仅 `app-api.pixiv.net` 的业务请求附带访问令牌，不自动跟随重定向。图片传输不携带令牌。刷新时核对返回的 UID，每个账号同时只发起一次刷新，轮换后原子替换加密绑定。只读请求收到 401 可续期一次，收藏写入不会直接重放。退出本机账号不会清除系统浏览器的登录状态或撤销远端授权。
+授权交换与续期仅向 `oauth.secure.pixiv.net` 发出。仅 `app-api.pixiv.net` 的业务请求附带访问令牌，不自动跟随重定向。图片传输不携带令牌。刷新时核对返回的 UID，每个账号同时只发起一次刷新，轮换后原子替换加密绑定。只读请求收到 401 或明确报告访问令牌失效的 400 时可续期一次。普通参数错误不续期，收藏写入不直接重放。退出本机账号不会清除系统浏览器的登录状态或撤销远端授权。
 
 1. 用户选择[网页登录](VALIDATION-v0.4.0.md)时，创建与站点和本地随机账号标识绑定的 WebView2 配置，在官方网页上由用户完成登录和验证。显示当前站点域名。禁止向非预期网页暴露本地文件或高权限宿主接口。
 2. 明确指定 WebView2 的用户数据目录和每个账号的配置，避免浏览器数据随程序目录复制。重新打开账号时复用该配置。未识别身份前不启动该账号任务。[用户数据目录](https://learn.microsoft.com/zh-cn/microsoft-edge/webview2/concepts/user-data-folder) · [多配置文件](https://learn.microsoft.com/zh-cn/microsoft-edge/webview2/concepts/multi-profile-support)
 3. 通过允许的身份信息确认账号后绑定稳定站点用户 ID。若实际身份发生变化，提示选择正确账号，不将旧账号任务、私有收藏或会话关联到新身份。登录成功只代表网页会话可用，下载模块的访问能力单独验证。
 4. 正常关闭应用保留有效登录状态。过期或需要验证时，停止该账号的联网工作，界面提示重新登录。其他账号、扫描及本地查看继续运行。用户主动暂停的任务不因重新登录而自动恢复。
 5. 用户明确退出账号时，阻止新请求，取消或等待其在途操作，废弃迟到的授权结果。按站点支持程度处理线上退出，清理对应本地凭据和浏览数据，确认清理回调后再释放控件。将本机清理和远端会话撤销分别显示，失败不能报告成功。[WebView2 清理接口](https://learn.microsoft.com/zh-cn/microsoft-edge/webview2/reference/win32/icorewebview2profile2)
+
+### OAuth 实现对照
+
+| 参考项目与入口 | PixivCollector 的处理 |
+|---|---|
+| PixEz Flutter 的 `oauth_client.dart`、PiPixiv 的 `LoginUtil.kt` 和 `AuthManager.kt` | 浏览器授权每次生成新的 PKCE 验证串。交换和刷新均请求返回条款状态，遇到需确认条款的账号时暂停登录。 |
+| Pixiv-Shaft 的 `SingleFlightTokenRefresher.kt`、Pix-EzViewer 的 `AuthRefreshBoundary.kt` | 同账号并发请求共用一次刷新结果，只让当前令牌的错误使它失效。收藏写入出错后先检查远端状态。 |
+| PixivPy 的 `api.py`、pixiv-api-client 的 `index.js`、gallery-dl 的 `oauth.py` 和 `pixiv.py` | 分开处理授权码交换与刷新，兼容顶层和 `response` 内的授权响应。每次核对账号，按服务端给出的时长提前续期。 |
+| gppt 的 `oauth.py` 和 `token.py`、Pixiv OAuth Flow、pixiv-token 的 `pixiv_token_fetcher.py` | 将首次浏览器授权与后续按账号恢复分开。程序不接管其他应用的回调，不代填账号密码。刷新授权由 Windows 当前用户加密保存。 |
+
+公开的客户端标识只能说明使用了哪个预设。未登录检查中，第一跳转到 `accounts.pixiv.net/login`，跳转地址中保留了 PKCE 挑战值，未看到原始的本机回调地址和 `state`。服务端也可能单独保存这些值。只有实际完成回调、令牌交换和账号核对，才能确认此预设可用于登录。若无法返回，登录窗口允许直接切换到网页登录。
 
 ## 网络、代理与第三方站点
 
