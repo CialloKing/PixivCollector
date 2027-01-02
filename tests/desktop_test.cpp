@@ -89,14 +89,22 @@ private slots:
         {
             auto *dialog = QApplication::activeModalWidget();
             QVERIFY(dynamic_cast<OAuthDialog *>(dialog));
+            auto *preset = dialog->findChild<QComboBox *>("oauthPreset");
+            QVERIFY(preset && preset->count() == 2);
+            preset->setCurrentIndex(0);
+            QVERIFY(dialog->findChild<QLineEdit *>("oauthClientId")->isHidden());
+            QVERIFY(dialog->findChild<QPushButton *>("oauthUseWeb"));
             dialog->close();
         });
         accounts.findChild<QPushButton *>("addAccount")->click();
         QVERIFY(library.accounts().list().isEmpty());
 
         OAuthBrowser callback;
-        const auto url = callback.start("local");
+        const auto url = callback.start(OAuthGrant::androidId);
         const QUrlQuery query(url);
+        QCOMPARE(query.queryItemValue("client"), "pixiv-android");
+        QCOMPARE(query.queryItemValue("client_id"), OAuthGrant::androidId);
+        QVERIFY(!query.hasQueryItem("client_secret"));
         const auto state = query.queryItemValue("state");
         const auto address = "127.0.0.1:" + QByteArray::number(callback.serverPort());
         QCOMPARE(query.queryItemValue("redirect_uri"), "http://" + address + "/oauth/callback");

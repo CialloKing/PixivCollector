@@ -36,7 +36,8 @@ QUrl OAuthBrowser::start(const QString &clientId, quint16 port)
     const auto challenge = QCryptographicHash::hash(code_.verifier.toLatin1(), QCryptographicHash::Sha256);
     QUrl url("https://app-api.pixiv.net/web/v1/login");
     QUrlQuery query;
-    query.addQueryItem("client", qEnvironmentVariable("PIXIVCOLLECTOR_OAUTH_CLIENT", clientId));
+    query.addQueryItem("client", clientId == OAuthGrant::androidId ? QString("pixiv-android")
+        : qEnvironmentVariable("PIXIVCOLLECTOR_OAUTH_CLIENT", clientId));
     query.addQueryItem("client_id", clientId);
     query.addQueryItem("response_type", "code");
     query.addQueryItem("redirect_uri", code_.redirect);

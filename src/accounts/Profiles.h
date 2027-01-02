@@ -6,6 +6,9 @@ struct Account;
 
 struct OAuthGrant
 {
+    // 公开 client_id 只标识注册项，不能作为客户端认证凭据。
+    static constexpr auto androidId = "MOBrBDS8blbauoSck0ZfDbtuzpyT";
+
     QString clientId;
     QString refreshToken;
     QString clientSecret;

@@ -10,4 +10,5 @@ public:
 
     QString message = "已取消登录。";
     QString verified;
+    bool webRequested = false;
 };

@@ -45,6 +45,11 @@ OAuth::OAuth(Accounts &accounts, const Verification &login, const Profiles &prof
 
 void OAuth::login(const OAuthGrant &grant, const OAuthCode &code)
 {
+    if (!grant.valid(code.code.isEmpty()) || (!code.code.isEmpty() && (code.verifier.isEmpty() || code.redirect.isEmpty())))
+    {
+        fail("授权参数无效，请检查客户端配置。");
+        return;
+    }
     grant_ = grant;
     exchange(code);
 }
@@ -64,6 +69,7 @@ void OAuth::exchange(const OAuthCode &code)
         body += QUrl::toPercentEncoding(value);
     };
     add("client_id", grant_.clientId);
+    add("get_secure_url", "1");
     if (!grant_.clientSecret.isEmpty())
     {
         add("client_secret", grant_.clientSecret);

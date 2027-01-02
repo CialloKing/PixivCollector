@@ -1,5 +1,6 @@
 #include "OAuthDialog.h"
 #include "OAuthBrowser.h"
+#include "LoginView.h"
 #include "Style.h"
 
 #include <QComboBox>
@@ -23,7 +24,15 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
     auto *method = new QComboBox;
     method->addItems(QStringList() << "系统浏览器授权（PKCE）" << "使用已有的刷新令牌");
     form->addRow("授权方式", method);
+    auto *preset = new QComboBox;
+    preset->setObjectName("oauthPreset");
+    preset->addItems(QStringList() << "Pixiv Android（公开参数）" << "自定义客户端");
+    form->addRow("客户端", preset);
     auto *client = new QLineEdit(qEnvironmentVariable("PIXIVCOLLECTOR_OAUTH_CLIENT_ID"));
+    if (!client->text().isEmpty() && client->text() != OAuthGrant::androidId)
+    {
+        preset->setCurrentIndex(1);
+    }
     client->setObjectName("oauthClientId");
     client->setPlaceholderText("获准访问 Pixiv App API 的客户端 ID");
     client->setMaxLength(256);
@@ -48,6 +57,11 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
     status->setWordWrap(true);
     column->addWidget(status);
     auto *actions = new QHBoxLayout;
+    auto *web = new QPushButton("改用网页登录");
+    web->setObjectName("oauthUseWeb");
+    web->setEnabled(LoginView::available());
+    web->setAutoDefault(false);
+    actions->addWidget(web);
     auto *cancel = new QPushButton("取消");
     auto *start = Style::button("", "", Style::Button::Primary);
     start->setObjectName("oauthStart");
@@ -59,20 +73,33 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
     const auto update = [=]()
     {
         const bool browser = method->currentIndex() == 0;
+        const bool custom = preset->currentIndex() == 1;
+        form->setRowVisible(client, custom);
+        form->setRowVisible(secret, custom);
         form->setRowVisible(refresh, !browser);
-        help->setText(browser ? "需要 Pixiv 为此客户端启用本机回调。请在系统浏览器中确认账号和授权。没有客户端配置时，可在账号窗口选择「网页登录」。"
+        help->setText(browser ? "请在系统浏览器确认账号。授权需要 Pixiv 接受本机回调。如果浏览器无法返回或提示打开其他应用，可直接改用网页登录。"
             : "应用将向 Pixiv 核对身份。刷新授权由当前 Windows 用户加密保存。请勿填写密码或其他应用的密钥。");
         start->setText(browser ? "打开浏览器授权" : "验证并登录");
         status->setText(request.expectedUid.isEmpty() ? QString() : "请登录 UID " + request.expectedUid);
     };
     connect(method, &QComboBox::currentIndexChanged, this, update);
+    connect(preset, &QComboBox::currentIndexChanged, this, update);
     update();
+    connect(web, &QPushButton::clicked, this, [this]()
+    {
+        webRequested = true;
+        reject();
+    });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(start, &QPushButton::clicked, this, [=, this, &accounts]()
     {
         OAuthGrant grant;
-        grant.clientId = client->text().trimmed();
-        grant.clientSecret = secret->text().trimmed();
+        grant.clientId = OAuthGrant::androidId;
+        if (preset->currentIndex() == 1)
+        {
+            grant.clientId = client->text().trimmed();
+            grant.clientSecret = secret->text().trimmed();
+        }
         const bool browser = method->currentIndex() == 0;
         if (!browser)
         {
@@ -84,6 +111,7 @@ OAuthDialog::OAuthDialog(QWidget *parent, Accounts &accounts, const Verification
             return;
         }
         method->setEnabled(false);
+        preset->setEnabled(false);
         client->setEnabled(false);
         start->setEnabled(false);
         secret->clear();
